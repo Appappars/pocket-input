@@ -1,0 +1,188 @@
+package dev.pocketinput.agent
+
+import java.io.EOFException
+import java.io.IOException
+import java.io.InputStream
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.UUID
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
+
+internal object AgentWire {
+    val service = UUID.fromString("30b802f1-ee7a-4d5c-8b8f-ab600a5b9181")
+    val rx = UUID.fromString("30b802f2-ee7a-4d5c-8b8f-ab600a5b9181")
+    val tx = UUID.fromString("30b802f3-ee7a-4d5c-8b8f-ab600a5b9181")
+    val cccd = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
+    const val RFCOMM = 1
+    const val BLE = 2
+    const val CAP_CONTROL = 1
+    const val CAP_UNICODE = 2
+    const val CAP_POINTER = 4
+    const val CAP_LOCK = 8
+
+    const val NOOP = 0x00
+    const val MOTION = 0x01
+    const val MOTION16 = 0x02
+    const val BUTTON = 0x03
+    const val WHEEL = 0x04
+    const val KEY = 0x05
+    const val TEXT = 0x06
+    const val ABSOLUTE = 0x07
+    const val MODIFIERS = 0x08
+    const val CALIB_BEGIN = 0x10
+    const val CALIB_CORNER = 0x11
+    const val CALIB_END = 0x12
+    const val RECENTER = 0x13
+    const val HELLO = 0x16
+    const val HEARTBEAT = 0x20
+    const val ANCHOR = 0x21
+    const val ERROR = 0x22
+    const val ACK = 0x23
+    const val GEOMETRY = 0x24
+    const val STATUS = 0x25
+
+    data class Frame(val type: Int, val seq: Int, val payload: ByteArray) {
+        fun encode(): ByteArray = bytes(1, type, payload.size, seq) + payload
+    }
+
+    data class Command(
+        val type: Int,
+        val payload: ByteArray,
+        val reliable: Boolean = true,
+        val droppable: Boolean = false,
+    ) {
+        fun frame(seq: Int): Frame = Frame(type, seq, payload)
+    }
+
+    fun bytes(vararg values: Int): ByteArray = ByteArray(values.size) { values[it].toByte() }
+    fun u8(bytes: ByteArray, at: Int): Int = bytes[at].toInt() and 255
+    fun u16(bytes: ByteArray, at: Int): Int = u8(bytes, at) or (u8(bytes, at + 1) shl 8)
+
+    fun motion(dx: Int, dy: Int): Command {
+        val x = dx.coerceIn(-32768, 32767)
+        val y = dy.coerceIn(-32768, 32767)
+        return if (x in -127..127 && y in -127..127) {
+            Command(MOTION, bytes(x, y), reliable = false, droppable = true)
+        } else {
+            Command(MOTION16, bytes(x, x shr 8, y, y shr 8), reliable = false, droppable = true)
+        }
+    }
+
+    fun motionAxis(command: Command, axis: Int): Int = if (command.type == MOTION) {
+        command.payload[axis].toInt()
+    } else {
+        u16(command.payload, 2 * axis).toShort().toInt()
+    }
+
+    fun InputStream.exact(size: Int): ByteArray {
+        val result = ByteArray(size)
+        var offset = 0
+        while (offset < size) {
+            val read = read(result, offset, size - offset)
+            if (read < 0) throw EOFException()
+            offset += read
+        }
+        return result
+    }
+
+    fun readFrame(stream: InputStream): Frame {
+        val header = stream.exact(4)
+        val size = u8(header, 2)
+        if (u8(header, 0) != 1 || size !in 2..6) throw ProtocolException()
+        return Frame(u8(header, 1), u8(header, 3), stream.exact(size))
+    }
+
+    private fun readAuth(stream: InputStream, stage: Int): Pair<ByteArray, ByteArray> {
+        val header = stream.exact(4)
+        if (stage == 2 && header.contentEquals(bytes(1, ERROR, 2, 0))) {
+            if (u8(stream.exact(2), 0) == 4) throw AuthenticationException()
+        }
+        if (!header.contentEquals(bytes(0xA5, 1, 24, stage))) {
+            throw AuthenticationException(if (stage == 2) proofRejected() else null)
+        }
+        return stream.exact(16) to stream.exact(8)
+    }
+
+    fun authenticate(
+        input: InputStream,
+        write: (ByteArray) -> Unit,
+        key: ByteArray,
+        medium: Int,
+        nonce: () -> ByteArray = { ByteArray(16).also(SecureRandom()::nextBytes) },
+    ) {
+        val (windows, zeroTag) = readAuth(input, 0)
+        if (!MessageDigest.isEqual(zeroTag, ByteArray(8))) {
+            throw AuthenticationException(bytes(0xA5, 1, 24, 255) + ByteArray(24))
+        }
+        val android = nonce()
+        val transcript = bytes(medium) + windows + android
+        val tag = hmac(key, "pocketinput/v1/android", transcript)
+        write(bytes(0xA5, 1, 24, 1) + android + tag)
+        val (echo, proof) = readAuth(input, 2)
+        val validNonce = MessageDigest.isEqual(windows, echo)
+        val validProof = MessageDigest.isEqual(hmac(key, "pocketinput/v1/windows", transcript), proof)
+        if (!validNonce || !validProof) throw AuthenticationException(proofRejected())
+    }
+
+    private fun proofRejected() = Frame(ERROR, 0, bytes(4, 0)).encode()
+
+    private fun hmac(key: ByteArray, label: String, transcript: ByteArray): ByteArray {
+        val mac = Mac.getInstance("HmacSHA256")
+        mac.init(SecretKeySpec(key, "HmacSHA256"))
+        mac.update(label.toByteArray(Charsets.US_ASCII))
+        return mac.doFinal(transcript).copyOf(8)
+    }
+
+    fun textCommands(text: String): List<Command>? {
+        val commands = mutableListOf<Command>()
+        var start = 0
+        while (start < text.length) {
+            var end = minOf(start + 64, text.length)
+            if (text[end - 1].isHighSurrogate() && end < text.length) end--
+            var cursor = start
+            while (cursor < end) {
+                val char = text[cursor]
+                if (char == '\u0000') return null
+                if (char.isHighSurrogate()) {
+                    if (cursor + 1 >= end || !text[cursor + 1].isLowSurrogate()) return null
+                    cursor += 2
+                } else {
+                    if (char.isLowSurrogate()) return null
+                    cursor++
+                }
+            }
+            for (at in start until end step 2) {
+                val first = text[at].code
+                val second = if (at + 1 < end) text[at + 1].code else 0
+                val last = if (at + 2 >= end) 1 else 0
+                commands += Command(TEXT, bytes(at - start, first, first shr 8, second, second shr 8, last))
+            }
+            start = end
+        }
+        return commands
+    }
+
+    class ReceiveWindow {
+        private val frames = ArrayDeque<Frame>(32)
+        private var next = 0
+
+        /** Returns true for the first receipt in this connection. */
+        fun accept(frame: Frame): Boolean {
+            if (frame.seq == next) {
+                if (frames.size == 32) frames.removeFirst()
+                frames.addLast(frame)
+                next = (next + 1) and 255
+                return true
+            }
+            val original = frames.firstOrNull { it.seq == frame.seq } ?: throw ProtocolException()
+            if (original.type != frame.type || !original.payload.contentEquals(frame.payload)) {
+                throw ProtocolException()
+            }
+            return false
+        }
+    }
+}
+
+internal class ProtocolException : IOException()
+internal class AuthenticationException(val response: ByteArray? = null) : IOException()

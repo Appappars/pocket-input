@@ -1,0 +1,123 @@
+package dev.pocketinput.agent
+
+import dev.pocketinput.agent.AgentWire.bytes
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.io.PipedInputStream
+import java.io.PipedOutputStream
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
+
+class AgentSessionTest {
+    @Test
+    fun orderedUnicodeFragmentsRetryAndAreNotCarriedAcrossAnInputGeneration() {
+        val channel = FakeChannel()
+        val snapshots = LinkedBlockingQueue<AgentSession.Snapshot>()
+        val key = ByteArray(16) { it.toByte() }
+        AgentSession(channel, key.copyOf(), { snapshots.add(it) }, {}).use { agent ->
+            agent.start()
+            channel.authenticate(key)
+            assertNull(channel.next(40))
+            channel.send(AgentWire.HELLO, bytes(1, 1, 15))
+            assertNull(channel.next(40))
+            channel.send(AgentWire.STATUS, bytes(0, 0))
+            val active = await(snapshots) { it.id != 0L }
+
+            channel.ack(channel.expect(AgentWire.MODIFIERS))
+            channel.ack(channel.expect(AgentWire.BUTTON))
+            assertTrue(agent.enqueue(checkNotNull(AgentWire.textCommands("甲乙🙂")), active.id))
+            assertTrue(agent.enqueue(listOf(AgentWire.motion(4, 1)), active.id))
+            val first = channel.expect(AgentWire.TEXT)
+            val retry = channel.expect(AgentWire.TEXT)
+            assertArrayEquals(first.encode(), retry.encode())
+            channel.ack(retry)
+            val second = channel.expect(AgentWire.TEXT)
+            assertEquals(2, AgentWire.u8(second.payload, 0))
+            assertEquals(1, AgentWire.u8(second.payload, 5))
+            channel.ack(second)
+            channel.expect(AgentWire.MOTION)
+            assertTrue(agent.enqueue(listOf(AgentWire.Command(AgentWire.KEY, bytes(0, 42, 0))), active.id))
+            channel.ack(channel.expect(AgentWire.KEY))
+            await(snapshots) { it.sent >= 6 }
+
+            channel.send(AgentWire.STATUS, bytes(1, 3))
+            await(snapshots) { it.id == 0L && it.blocked == 3 }
+            assertFalse(agent.enqueue(listOf(AgentWire.motion(1, 1)), active.id))
+            channel.send(AgentWire.STATUS, bytes(0, 0))
+            val replacement = await(snapshots) { it.id != 0L }
+            assertNotEquals(active.id, replacement.id)
+            channel.ack(channel.expect(AgentWire.MODIFIERS))
+            channel.ack(channel.expect(AgentWire.BUTTON))
+            assertNull(channel.next(50))
+        }
+    }
+
+    private fun await(
+        snapshots: LinkedBlockingQueue<AgentSession.Snapshot>,
+        matches: (AgentSession.Snapshot) -> Boolean,
+    ): AgentSession.Snapshot {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
+        while (System.nanoTime() < deadline) {
+            val snapshot = checkNotNull(snapshots.poll(1, TimeUnit.SECONDS))
+            if (matches(snapshot)) return snapshot
+        }
+        error("Expected session state did not arrive")
+    }
+
+    private class FakeChannel : AgentChannel {
+        override val input = PipedInputStream()
+        private val toAgent = PipedOutputStream(input)
+        private val outbound = LinkedBlockingQueue<ByteArray>()
+        private var sequence = 0
+        override val address = "fake"
+        override val peer = "test PC"
+        override val medium = AgentWire.RFCOMM
+
+        override fun write(data: ByteArray) {
+            outbound.add(data)
+        }
+
+        fun authenticate(key: ByteArray) {
+            val nonce = ByteArray(16) { (20 + it).toByte() }
+            toAgent.write(bytes(0xA5, 1, 24, 0) + nonce + ByteArray(8))
+            toAgent.flush()
+            val reply = checkNotNull(next())
+            assertEquals(28, reply.size)
+            val mac = Mac.getInstance("HmacSHA256")
+            mac.init(SecretKeySpec(key, "HmacSHA256"))
+            val message = "pocketinput/v1/windows".toByteArray(Charsets.US_ASCII) +
+                bytes(medium) + nonce + reply.copyOfRange(4, 20)
+            toAgent.write(bytes(0xA5, 1, 24, 2) + nonce + mac.doFinal(message).copyOf(8))
+            toAgent.flush()
+            assertEquals(0, expect(AgentWire.HELLO).seq)
+        }
+
+        fun send(type: Int, payload: ByteArray) {
+            toAgent.write(AgentWire.Frame(type, sequence++, payload).encode())
+            toAgent.flush()
+        }
+
+        fun ack(frame: AgentWire.Frame) = send(AgentWire.ACK, bytes(frame.seq, 0, 0))
+
+        fun next(timeoutMillis: Long = 1_000L) = outbound.poll(timeoutMillis, TimeUnit.MILLISECONDS)
+
+        fun expect(type: Int): AgentWire.Frame {
+            val frame = AgentWire.readFrame(ByteArrayInputStream(checkNotNull(next()) { "No reply for type $type" }))
+            assertEquals(type, frame.type)
+            return frame
+        }
+
+        override fun close() {
+            toAgent.close()
+            input.close()
+        }
+    }
+}

@@ -23,6 +23,10 @@ enum class LinkCause {
     HOST_DISCONNECTED,
     HOST_UNAVAILABLE,
     SERVICE_FAILED,
+    AGENT_TRANSPORT,
+    AGENT_AUTH,
+    AGENT_PROTOCOL,
+    AGENT_INJECT,
 }
 
 data class LinkEvent(val atMs: Long, val state: LinkState, val cause: LinkCause?)
@@ -43,6 +47,9 @@ data class LinkSnapshot(
     val reportRatePerSec: Int = 0,
     val reportIntervalP50Ms: Float = 0f,
     val history: List<LinkEvent> = emptyList(),
+    val agentMedium: Int? = null,
+    val agentBlocked: Int? = null,
+    val agentRttMs: Long? = null,
 ) {
     val isConnected: Boolean get() = state == LinkState.CONNECTED
 }

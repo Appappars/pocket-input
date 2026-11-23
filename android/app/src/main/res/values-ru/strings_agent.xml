@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agent_route_hid">Bluetooth HID</string>
+    <string name="agent_route_agent">Агент Windows</string>
+    <string name="agent_connect_on_windows">Откройте Pocket Input на сопряжённом ПК и подключитесь к этому телефону.</string>
+    <string name="agent_create_key">Создать ключ сопряжения</string>
+    <string name="agent_replace_key">Заменить ключ сопряжения</string>
+    <string name="agent_replace_key_help">Для следующего подключения введите новый ключ на ПК.</string>
+    <string name="agent_pair_code_help">Введите этот ключ в приложении Pocket Input в трее на ПК.</string>
+    <string name="agent_pair_code_error">Не удалось сохранить ключ сопряжения.</string>
+    <string name="agent_enable_ble">Включить резервный канал Bluetooth LE</string>
+    <string name="agent_input_blocked">Ввод заблокирован на ПК</string>
+    <string name="agent_unlock_on_pc">Разблокируйте Windows и возобновите ввод через меню Pocket Input в трее.</string>
+    <string name="agent_transport_error">Соединение с агентом прервано.</string>
+    <string name="agent_auth_error">ПК не подтвердил ключ сопряжения.</string>
+    <string name="agent_injection_error">Windows отклонила ввод. Проверьте, запущено ли целевое приложение от имени администратора.</string>
+    <string name="agent_protocol_error">Агент отправил повреждённое или несовместимое сообщение.</string>
+    <string name="agent_medium_rfcomm">Bluetooth Classic</string>
+    <string name="agent_medium_ble">Bluetooth LE</string>
+    <string name="agent_rtt">Задержка подтверждения ввода: %1$d мс</string>
+    <string name="agent_pair_qr">QR-код ключа подключения</string>
+</resources>

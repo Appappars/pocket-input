@@ -1,0 +1,273 @@
+package dev.pocketinput.service
+
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import dev.pocketinput.agent.AgentTransport
+import dev.pocketinput.agent.AgentWire
+import dev.pocketinput.agent.AgentWire.bytes
+import dev.pocketinput.hid.HidTransport
+import dev.pocketinput.hid.LinkSnapshot
+
+
+internal enum class ControlRoute { HID, AGENT }
+
+internal class RoutedInput(context: Context, private val update: (LinkSnapshot) -> Unit) {
+    private val preferences = context.getSharedPreferences("input_route", Context.MODE_PRIVATE)
+    private val main = Handler(Looper.getMainLooper())
+    private val hid = HidTransport(context) { if (route == ControlRoute.HID && !drainingHid) publish(it) }
+    private val agent = AgentTransport(context) { if (route == ControlRoute.AGENT) publish(it) }
+    private var running = false
+    private var visible = false
+    private var drainingHid = false
+    private var hidDrainGeneration = 0L
+    private val finishHidDrain = Runnable { finishHidDrain() }
+
+    var route by mutableStateOf(
+        if (preferences.getString("route", null) == ControlRoute.AGENT.name) ControlRoute.AGENT else ControlRoute.HID,
+    )
+        private set
+
+    var link by mutableStateOf(LinkSnapshot())
+        private set
+
+    val hasAgentKey get() = agent.hasKey
+    val unicode get() = route == ControlRoute.AGENT &&
+        ((agent.snapshot?.capabilities ?: 0) and AgentWire.CAP_UNICODE != 0)
+    val pointerAvailable get() = geometry != null
+    val geometry get() = if (route == ControlRoute.AGENT && link.isConnected) agent.snapshot?.geometry else null
+    val anchor get() = if (geometry != null) agent.snapshot?.anchor else null
+
+    fun select(next: ControlRoute) {
+        if (next == route) return
+        val previous = route
+        route = next
+        preferences.edit().putString("route", route.name).apply()
+        publish(LinkSnapshot())
+        if (drainingHid) return
+        if (previous == ControlRoute.HID) {
+            hid.setInputEnabled(false)
+            if (hid.link.isConnected) {
+                drainingHid = true
+                val generation = ++hidDrainGeneration
+                main.postDelayed(finishHidDrain, 200)
+                hid.selfTest { if (generation == hidDrainGeneration) finishHidDrain() }
+                return
+            }
+            hid.stop()
+        } else {
+            agent.stop()
+        }
+        if (running) runRoute()
+    }
+
+    private fun finishHidDrain() {
+        if (!drainingHid) return
+        main.removeCallbacks(finishHidDrain)
+        ++hidDrainGeneration
+        hid.stop()
+        drainingHid = false
+        if (running) runRoute()
+    }
+
+    fun createAgentKey(): String? = agent.createKey()?.also {
+        if (route == ControlRoute.AGENT && running && visible && !drainingHid) agent.start()
+    }
+
+    fun start() {
+        running = true
+        runRoute()
+    }
+
+    private fun runRoute() {
+        if (drainingHid) return
+        if (route == ControlRoute.HID) {
+            hid.start()
+            hid.setInputEnabled(visible)
+        } else if (visible) {
+            agent.start()
+        }
+    }
+
+    fun stop() {
+        running = false
+        finishHidDrain()
+        if (route == ControlRoute.HID) hid.stop() else agent.stop()
+    }
+
+    fun close() {
+        running = false
+        finishHidDrain()
+        hid.close()
+        agent.stop()
+    }
+
+    fun setInputEnabled(enabled: Boolean) {
+        val changed = visible != enabled
+        visible = enabled
+        if (drainingHid) return
+        if (route == ControlRoute.HID) {
+            hid.setInputEnabled(enabled)
+        } else if (changed && running) {
+            if (enabled) agent.start() else agent.stop()
+        }
+    }
+
+    fun refreshBluetooth() {
+        if (drainingHid) return
+        if (route == ControlRoute.HID) hid.refreshBluetooth()
+        else if (running && visible) agent.reevaluate()
+    }
+
+    fun refreshBondedHost() {
+        if (route == ControlRoute.HID) hid.refreshBondedHost() else agent.refreshBond()
+    }
+
+    fun retry() {
+        if (drainingHid) return
+        if (route == ControlRoute.HID) hid.retry()
+        else if (running && visible) {
+            agent.stop()
+            agent.start()
+        }
+    }
+
+    fun serviceStartFailed() {
+        if (route == ControlRoute.HID) hid.serviceStartFailed()
+    }
+
+    private fun activeAgent(expected: Long? = null) =
+        if (route == ControlRoute.AGENT && (expected == null || expected == link.sessionId)) {
+            agent.active(link.sessionId)
+        } else null
+
+    private fun publish(snapshot: LinkSnapshot) {
+        link = snapshot
+        update(snapshot)
+    }
+
+    fun tap(button: Int = 1) {
+        if (route == ControlRoute.HID) hid.tap(button) else activeAgent()?.tap(button)
+    }
+
+    fun pressButton(bit: Int) {
+        if (route == ControlRoute.HID) hid.pressButton(bit)
+        else if (bit in 1..5) activeAgent()?.setButtons(1 shl (bit - 1), true)
+    }
+
+    fun releaseButton(bit: Int) {
+        if (route == ControlRoute.HID) hid.releaseButton(bit)
+        else if (bit in 1..5) activeAgent()?.setButtons(1 shl (bit - 1), false)
+    }
+
+    fun releaseAllButtons() {
+        if (route == ControlRoute.HID) hid.releaseAllButtons() else activeAgent()?.setButtons(0x1F, false)
+    }
+
+    fun cancelPointerHold(keepLeft: Boolean) {
+        if (route == ControlRoute.HID) hid.cancelPointerHold(keepLeft) else activeAgent()?.cancelPointer(keepLeft)
+    }
+
+    fun resetInput() {
+        if (route == ControlRoute.HID) hid.resetInput() else agent.stop()
+    }
+
+    fun sendMotion(dx: Int, dy: Int) {
+        if (route == ControlRoute.HID) {
+            hid.sendMotion(dx, dy)
+        } else if (dx != 0 || dy != 0) {
+            activeAgent()?.enqueue(listOf(AgentWire.motion(dx, dy)))
+        }
+    }
+
+    fun scroll(horizontal: Int, vertical: Int) {
+        if (route == ControlRoute.HID) hid.scroll(horizontal, vertical) else wheel(horizontal, vertical, false)
+    }
+
+    fun zoom(units: Int) {
+        if (route == ControlRoute.HID) hid.zoom(units) else wheel(0, units, true)
+    }
+
+    private fun wheel(horizontal: Int, vertical: Int, zoom: Boolean) {
+        val active = activeAgent() ?: return
+        var x = horizontal
+        var y = vertical
+        val commands = mutableListOf<AgentWire.Command>()
+        while (x != 0 || y != 0) {
+            if (commands.size == 256) return
+            val dx = x.coerceIn(-127, 127)
+            val dy = y.coerceIn(-127, 127)
+            commands += AgentWire.Command(AgentWire.WHEEL, if (zoom) bytes(dx, dy, 1) else bytes(dx, dy))
+            x -= dx
+            y -= dy
+        }
+        active.enqueue(commands)
+    }
+
+    fun cancelScroll() {
+        if (route == ControlRoute.HID) hid.cancelScroll() else activeAgent()?.cancelWheel()
+    }
+
+    fun keyTap(usage: Int, mods: Int = 0, expectedSessionId: Long? = null): Boolean =
+        if (route == ControlRoute.HID) hid.keyTap(usage, mods, expectedSessionId)
+        else activeAgent(expectedSessionId)?.enqueue(listOf(key(usage, mods))) ?: false
+
+    fun keyTaps(keys: List<Pair<Int, Int>>, expectedSessionId: Long, expectedKeyboardRevision: Long): Boolean =
+        if (route == ControlRoute.HID) hid.keyTaps(keys, expectedSessionId, expectedKeyboardRevision)
+        else agentEdit(keys.map { (usage, mods) -> key(usage, mods) }, expectedSessionId, expectedKeyboardRevision)
+
+    fun agentEdit(commands: List<AgentWire.Command>, expectedSessionId: Long, expectedKeyboardRevision: Long): Boolean =
+        route == ControlRoute.AGENT && expectedKeyboardRevision == link.keyboardRevision &&
+            (activeAgent(expectedSessionId)?.enqueue(commands, expectedSessionId) ?: false)
+
+    fun keyUp(expectedSessionId: Long? = null) {
+        if (route == ControlRoute.HID) hid.keyUp(expectedSessionId) else activeAgent(expectedSessionId)?.resetKeys()
+    }
+
+    fun selfTest(onResult: (Boolean) -> Unit) {
+        if (route == ControlRoute.HID) hid.selfTest(onResult) else onResult(false)
+    }
+
+    fun beginCalibration(mode: Int, display: Int) =
+        pointerCommand(AgentWire.CALIB_BEGIN, bytes(mode, display))
+
+    fun calibrationCorner(corner: Int, yaw: Int, pitch: Int) =
+        pointerCommand(AgentWire.CALIB_CORNER, bytes(corner, yaw, yaw shr 8, pitch, pitch shr 8))
+
+    fun endCalibration(status: Int, residual: Int) =
+        pointerCommand(AgentWire.CALIB_END, bytes(status, residual, residual shr 8))
+
+    fun recenter(dx: Int, dy: Int, src: Int) =
+        pointerCommand(AgentWire.RECENTER, bytes(dx, dx shr 8, dy, dy shr 8, src))
+
+    fun absoluteMotion(x: Int, y: Int, display: Int): Boolean {
+        val move = absoluteCommand(x, y, display, droppable = true) ?: return false
+        return activeAgent()?.enqueue(listOf(move)) == true
+    }
+
+    fun pointerClick(x: Int, y: Int, display: Int): Boolean {
+        val move = absoluteCommand(x, y, display, droppable = false) ?: return false
+        return activeAgent()?.tap(1, move) == true
+    }
+
+    private fun absoluteCommand(x: Int, y: Int, display: Int, droppable: Boolean): AgentWire.Command? {
+        val monitor = geometry?.displays?.firstOrNull { it.id == display } ?: return null
+        if (x !in 0 until monitor.width || y !in 0 until monitor.height) return null
+        return AgentWire.Command(
+            type = AgentWire.ABSOLUTE,
+            payload = bytes(x, x shr 8, y, y shr 8, display, if (droppable) 0 else 1),
+            reliable = false,
+            droppable = droppable,
+        )
+    }
+
+    private fun pointerCommand(type: Int, payload: ByteArray): Boolean =
+        pointerAvailable && activeAgent()?.enqueue(listOf(AgentWire.Command(type, payload))) == true
+
+    companion object {
+        fun key(usage: Int, modifiers: Int = 0) = AgentWire.Command(AgentWire.KEY, bytes(modifiers, usage, 0))
+    }
+}

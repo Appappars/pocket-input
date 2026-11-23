@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agent_route_hid">Bluetooth HID</string>
+    <string name="agent_route_agent">Windows agent</string>
+    <string name="agent_connect_on_windows">Open Pocket Input on the paired PC and connect to this phone.</string>
+    <string name="agent_create_key">Create pairing key</string>
+    <string name="agent_replace_key">Replace pairing key</string>
+    <string name="agent_replace_key_help">Enter the new key on the PC to reconnect.</string>
+    <string name="agent_pair_code_help">Enter this key in the Pocket Input tray app on the PC.</string>
+    <string name="agent_pair_qr">Pairing key QR code</string>
+    <string name="agent_pair_code_error">Could not save the pairing key.</string>
+    <string name="agent_enable_ble">Enable Bluetooth LE fallback</string>
+    <string name="agent_input_blocked">Input blocked on the PC</string>
+    <string name="agent_unlock_on_pc">Resume input from the Pocket Input tray menu after unlocking Windows.</string>
+    <string name="agent_transport_error">The agent connection closed.</string>
+    <string name="agent_auth_error">The PC did not prove it has the pairing key.</string>
+    <string name="agent_injection_error">Windows rejected the input. Check whether the target app is running as an administrator.</string>
+    <string name="agent_protocol_error">The agent sent an invalid or incompatible message.</string>
+    <string name="agent_medium_rfcomm">Bluetooth Classic</string>
+    <string name="agent_medium_ble">Bluetooth LE</string>
+    <string name="agent_rtt">Last input round trip: %1$d ms</string>
+</resources>

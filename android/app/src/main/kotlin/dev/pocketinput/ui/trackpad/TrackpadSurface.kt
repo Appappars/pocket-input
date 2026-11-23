@@ -35,7 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import dev.pocketinput.data.SettingsState
-import dev.pocketinput.hid.HidTransport
+import dev.pocketinput.service.RoutedInput
 import dev.pocketinput.hid.LinkState
 
 private const val BUTTON_LEFT = 1
@@ -48,8 +48,8 @@ private const val KEY_TAB = 0x2B
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-fun TrackpadSurface(
-    transport: HidTransport,
+internal fun TrackpadSurface(
+    transport: RoutedInput,
     settings: SettingsState,
     modifier: Modifier = Modifier,
     leftLatched: Boolean = false,

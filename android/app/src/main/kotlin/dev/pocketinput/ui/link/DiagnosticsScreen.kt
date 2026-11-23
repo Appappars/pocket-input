@@ -26,15 +26,16 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.pocketinput.R
-import dev.pocketinput.hid.HidTransport
+import dev.pocketinput.agent.AgentWire
+import dev.pocketinput.service.RoutedInput
 import dev.pocketinput.hid.LinkState
 import java.util.Date
 
 private enum class ProbeResult { IDLE, PENDING, SENT, FAILED }
 
 @Composable
-fun DiagnosticsScreen(
-    transport: HidTransport,
+internal fun DiagnosticsScreen(
+    transport: RoutedInput,
     onBack: () -> Unit,
     onOpenConnection: () -> Unit,
     onStopSession: () -> Unit,
@@ -54,10 +55,18 @@ fun DiagnosticsScreen(
             Text(stringResource(snapshot.state.label()), style = MaterialTheme.typography.titleMedium)
             snapshot.cause?.let { Text(stringResource(it.label())) }
             snapshot.peer?.let { Text(it) }
+            when (snapshot.agentMedium) {
+                AgentWire.RFCOMM -> Text(stringResource(R.string.agent_medium_rfcomm))
+                AgentWire.BLE -> Text(stringResource(R.string.agent_medium_ble))
+                else -> Unit
+            }
+            snapshot.agentRttMs?.let { Text(stringResource(R.string.agent_rtt, it)) }
         }
 
         if (snapshot.isConnected) {
-            if (snapshot.sampleCount > 0) {
+            if (snapshot.agentMedium != null) {
+                Text(stringResource(R.string.link_session_reports, snapshot.sentOk, snapshot.sendFailed))
+            } else if (snapshot.sampleCount > 0) {
                 Text(stringResource(R.string.link_recent_reports, snapshot.sampleCount, snapshot.recentFailures))
                 Text(stringResource(R.string.link_queue_delay, snapshot.queueP95Ms))
                 Text(stringResource(R.string.link_session_reports, snapshot.sentOk, snapshot.sendFailed))
@@ -67,26 +76,28 @@ fun DiagnosticsScreen(
                 Text(stringResource(R.string.link_no_reports))
             }
 
-            Button(
-                onClick = {
-                    probe = ProbeResult.PENDING
-                    transport.selfTest { sent -> probe = if (sent) ProbeResult.SENT else ProbeResult.FAILED }
-                },
-                enabled = probe != ProbeResult.PENDING,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(stringResource(R.string.link_probe))
+            if (snapshot.agentMedium == null) {
+                Button(
+                    onClick = {
+                        probe = ProbeResult.PENDING
+                        transport.selfTest { sent -> probe = if (sent) ProbeResult.SENT else ProbeResult.FAILED }
+                    },
+                    enabled = probe != ProbeResult.PENDING,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(stringResource(R.string.link_probe))
+                }
+                Text(
+                    text = stringResource(when (probe) {
+                        ProbeResult.IDLE -> R.string.link_probe_help
+                        ProbeResult.PENDING -> R.string.link_probe_pending
+                        ProbeResult.SENT -> R.string.link_probe_sent
+                        ProbeResult.FAILED -> R.string.link_probe_failed
+                    }),
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
-            Text(
-                text = stringResource(when (probe) {
-                    ProbeResult.IDLE -> R.string.link_probe_help
-                    ProbeResult.PENDING -> R.string.link_probe_pending
-                    ProbeResult.SENT -> R.string.link_probe_sent
-                    ProbeResult.FAILED -> R.string.link_probe_failed
-                }),
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                style = MaterialTheme.typography.bodySmall,
-            )
         } else {
             Button(onClick = onOpenConnection, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.link_recover_action))

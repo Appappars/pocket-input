@@ -30,4 +30,8 @@ internal fun LinkCause.label(): Int = when (this) {
     LinkCause.HOST_DISCONNECTED -> R.string.link_cause_disconnected
     LinkCause.HOST_UNAVAILABLE -> R.string.link_cause_host_unavailable
     LinkCause.SERVICE_FAILED -> R.string.link_cause_service_failed
+    LinkCause.AGENT_TRANSPORT -> R.string.agent_transport_error
+    LinkCause.AGENT_AUTH -> R.string.agent_auth_error
+    LinkCause.AGENT_PROTOCOL -> R.string.agent_protocol_error
+    LinkCause.AGENT_INJECT -> R.string.agent_injection_error
 }

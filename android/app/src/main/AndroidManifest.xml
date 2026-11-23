@@ -11,6 +11,7 @@
 
     <!-- Runtime Bluetooth permissions (API 31+) -->
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
     <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />
     <!-- Foreground service: без FOREGROUND_SERVICE startForeground падает SecurityException
          (находка эмулятора, фаза 0). Для type=connectedDevice на API 34 нужен и второй. -->

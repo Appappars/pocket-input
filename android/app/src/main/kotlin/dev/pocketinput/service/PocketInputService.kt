@@ -27,7 +27,7 @@ import dev.pocketinput.hid.LinkState
 import dev.pocketinput.ui.link.label
 
 class PocketInputService : Service() {
-    lateinit var transport: HidTransport
+    internal lateinit var transport: RoutedInput
         private set
 
     inner class LocalBinder : Binder() {
@@ -54,7 +54,7 @@ class PocketInputService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        transport = HidTransport(this, ::linkChanged)
+        transport = RoutedInput(this, ::linkChanged)
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL_ID, getString(R.string.notif_title), NotificationManager.IMPORTANCE_LOW),
         )
@@ -90,7 +90,7 @@ class PocketInputService : Service() {
         stopPending = true
         val generation = ++stopGeneration
         updateInputEnabled()
-        if (transport.link.isConnected) {
+        if (transport.route == ControlRoute.HID && transport.link.isConnected) {
             transport.resetInput()
             main.postDelayed(stopTimeout, STOP_TIMEOUT_MS)
             transport.selfTest {

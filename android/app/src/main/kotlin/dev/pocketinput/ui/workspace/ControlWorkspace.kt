@@ -52,6 +52,8 @@ internal fun ControlWorkspace(
     onSelectInput: (Boolean) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenDiagnostics: () -> Unit,
+    onOpenConnection: () -> Unit,
+    onOpenPointer: (() -> Unit)?,
     content: @Composable BoxScope.() -> Unit,
 ) {
     BoxWithConstraints(modifier = Modifier.fillMaxSize().imePadding()) {
@@ -68,7 +70,7 @@ internal fun ControlWorkspace(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     ModeTabs(inputSelected, onSelectInput, Modifier.weight(1f))
-                    WorkspaceMenu(onOpenSettings, onOpenDiagnostics)
+                    WorkspaceMenu(onOpenSettings, onOpenDiagnostics, onOpenConnection, onOpenPointer)
                 }
             } else {
                 Row(
@@ -99,7 +101,7 @@ internal fun ControlWorkspace(
                             )
                         }
                     }
-                    WorkspaceMenu(onOpenSettings, onOpenDiagnostics)
+                    WorkspaceMenu(onOpenSettings, onOpenDiagnostics, onOpenConnection, onOpenPointer)
                 }
                 ModeTabs(inputSelected, onSelectInput, Modifier.fillMaxWidth())
             }
@@ -141,7 +143,12 @@ private fun ModeTabs(inputSelected: Boolean, onSelectInput: (Boolean) -> Unit, m
 }
 
 @Composable
-private fun WorkspaceMenu(onOpenSettings: () -> Unit, onOpenDiagnostics: () -> Unit) {
+private fun WorkspaceMenu(
+    onOpenSettings: () -> Unit,
+    onOpenDiagnostics: () -> Unit,
+    onOpenConnection: () -> Unit,
+    onOpenPointer: (() -> Unit)?,
+) {
     var open by remember { mutableStateOf(false) }
     val label = stringResource(R.string.workspace_menu)
     val color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -165,6 +172,22 @@ private fun WorkspaceMenu(onOpenSettings: () -> Unit, onOpenDiagnostics: () -> U
             }
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            if (onOpenPointer != null) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.pointer_title)) },
+                    onClick = {
+                        open = false
+                        onOpenPointer()
+                    },
+                )
+            }
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.connect_title)) },
+                onClick = {
+                    open = false
+                    onOpenConnection()
+                },
+            )
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.link_diagnostics)) },
                 onClick = {

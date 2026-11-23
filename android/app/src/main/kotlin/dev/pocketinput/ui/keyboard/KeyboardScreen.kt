@@ -70,7 +70,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import dev.pocketinput.R
 import dev.pocketinput.data.SettingsState
-import dev.pocketinput.hid.HidTransport
+import dev.pocketinput.service.RoutedInput
 import dev.pocketinput.hid.LinkState
 import dev.pocketinput.ui.trackpad.TrackpadSurface
 import kotlinx.coroutines.flow.first
@@ -78,7 +78,7 @@ import kotlinx.coroutines.flow.first
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun KeyboardScreen(
-    transport: HidTransport,
+    transport: RoutedInput,
     settings: SettingsState,
     onLayoutChange: (String) -> Unit,
 ) {
@@ -155,15 +155,28 @@ internal fun KeyboardScreen(
             field = value
             return
         }
-        val edit = planKeyboardEdit(queuedText, value.text, russianLayout)
-        if (edit.keys.isNotEmpty() && !submitKeys(edit.keys)) return
-        queueRejected = false
-        skipped = edit.skippedCharacters
-        queuedText = edit.queuedText
-        if (edit.droppedPrefix != 0 || previousEditorText != null) {
-            trimRevision = imeText.discardPrefix(prefixInIme(edit.droppedPrefix), previousEditorText)
+        val droppedPrefix: Int
+        if (transport.unicode) {
+            val edit = planAgentKeyboardEdit(queuedText, value.text)
+            if (edit == null || (edit.commands.isNotEmpty() && !transport.agentEdit(edit.commands, sessionId, editRevision))) {
+                queueRejected = true
+                return
+            }
+            droppedPrefix = edit.droppedPrefix
+            skipped = 0
+            queuedText = edit.localText
+        } else {
+            val edit = planKeyboardEdit(queuedText, value.text, russianLayout)
+            if (edit.keys.isNotEmpty() && !submitKeys(edit.keys)) return
+            droppedPrefix = edit.droppedPrefix
+            skipped = edit.skippedCharacters
+            queuedText = edit.queuedText
         }
-        field = value.withEditableTail(edit)
+        queueRejected = false
+        if (droppedPrefix != 0 || previousEditorText != null) {
+            trimRevision = imeText.discardPrefix(prefixInIme(droppedPrefix), previousEditorText)
+        }
+        field = value.withoutPrefix(droppedPrefix)
     }
 
     fun resetEditor() {
@@ -213,7 +226,8 @@ internal fun KeyboardScreen(
         skipped > 0 -> R.string.kb_input_skipped
         else -> null
     }
-    val layoutLabel = stringResource(R.string.kb_pc_layout, if (russianLayout) "RU" else "EN")
+    val layoutLabel = if (transport.unicode) stringResource(R.string.kb_android_keyboard)
+    else stringResource(R.string.kb_pc_layout, if (russianLayout) "RU" else "EN")
     val keysLabel = stringResource(R.string.kb_special_keys)
     val density = LocalDensity.current
     var editorHeightPx by remember { mutableIntStateOf(0) }
@@ -310,6 +324,7 @@ internal fun KeyboardScreen(
                 )
                 KeyboardCommandPanel(
                     panel = visiblePanel,
+                    unicode = transport.unicode,
                     russianLayout = russianLayout,
                     compact = compact,
                     onClose = { panel = null },

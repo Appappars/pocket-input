@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pointer_title">Pointer</string>
+    <string name="pointer_back">Back</string>
+    <string name="pointer_sensor_unavailable">This phone has no rotation sensor for pointing.</string>
+    <string name="pointer_agent_unavailable">Check the RFCOMM connection and unlock input in the Windows tray.</string>
+    <string name="pointer_setup">Rest your elbow and hold the phone about 60 cm from the monitor. Aim with the top edge of the phone.</string>
+    <string name="pointer_ready">Aim the top edge of the phone at the monitor.</string>
+    <string name="pointer_aim_at_screen">Aim at the monitor before clicking.</string>
+    <string name="pointer_waiting_marker">Waiting for the mark on the monitor…</string>
+    <string name="pointer_aim_corner">Aim at the marked corner. Corner %1$d of 4.</string>
+    <string name="pointer_aim_center">Aim at the center mark to check calibration.</string>
+    <string name="pointer_aim_recenter">Aim at the mark to realign the pointer.</string>
+    <string name="pointer_finishing">Waiting for Windows to finish calibration…</string>
+    <string name="pointer_finish_timeout">Windows has not confirmed calibration. Go back and check the agent connection.</string>
+    <string name="pointer_calibrate">Start calibration</string>
+    <string name="pointer_recalibrate">Calibrate again</string>
+    <string name="pointer_recenter">Recenter</string>
+    <string name="pointer_click">Click</string>
+    <string name="pointer_record_aim">Record aim</string>
+    <string name="pointer_cancel">Cancel calibration</string>
+    <string name="pointer_smoothing">Smooth movement</string>
+    <string name="pointer_primary_display">Main monitor (%1$d × %2$d)</string>
+    <string name="pointer_display_number">Monitor %1$d (%2$d × %3$d)</string>
+    <string name="pointer_marker_timeout">Windows did not send the next mark. Try again.</string>
+    <string name="pointer_calibration_timeout">Calibration timed out. Start again when ready.</string>
+    <string name="pointer_sample_missing">Aim steadily at the mark and tap again.</string>
+    <string name="pointer_corners_invalid">Calibration could not distinguish the corners. Aim at each mark in order and try again.</string>
+    <string name="pointer_center_retry">The center check missed by %1$d px. Keep your elbow still and try again.</string>
+    <string name="pointer_center_invalid">The center check missed the mark. Keep your elbow still and start calibration again.</string>
+    <string name="pointer_shift_too_large">The pointer moved too far to recenter. Calibrate again.</string>
+    <string name="pointer_calibrated">Calibration complete.</string>
+    <string name="pointer_recentered">Pointer recentered.</string>
+</resources>

@@ -40,6 +40,7 @@ internal enum class KeyboardPanel { KEYS, SYMBOLS, LAYOUT }
 @Composable
 internal fun KeyboardCommandPanel(
     panel: KeyboardPanel,
+    unicode: Boolean,
     russianLayout: Boolean,
     compact: Boolean,
     onClose: () -> Unit,
@@ -55,7 +56,7 @@ internal fun KeyboardCommandPanel(
         when (panel) {
             KeyboardPanel.KEYS -> R.string.kb_commands_title
             KeyboardPanel.SYMBOLS -> R.string.kb_symbols
-            KeyboardPanel.LAYOUT -> R.string.kb_layout_title
+            KeyboardPanel.LAYOUT -> if (unicode) R.string.kb_android_keyboard else R.string.kb_layout_title
         },
     )
     val closeLabel = stringResource(R.string.kb_close_panel)
@@ -106,7 +107,7 @@ internal fun KeyboardCommandPanel(
                     }
                 }
             }
-            if (panel != KeyboardPanel.SYMBOLS) {
+            if (panel != KeyboardPanel.SYMBOLS && !unicode) {
                 if (panel == KeyboardPanel.KEYS) PanelLabel(stringResource(R.string.kb_layout_title))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     CommandKey("RU", { onLayout(true) }, Modifier.width(48.dp), russianLayout)
