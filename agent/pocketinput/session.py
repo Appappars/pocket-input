@@ -1,0 +1,304 @@
+"""The authenticated connection and its bounded, single-owner input queue."""
+
+import logging
+import struct
+import threading
+import time
+from collections import deque
+from dataclasses import dataclass
+from queue import Empty, SimpleQueue
+
+from .injector import InjectionFailure, InputSession
+from .protocol import (
+    CAP_INPUT,
+    CAP_POINTER,
+    CAP_STATUS,
+    CAP_TEXT,
+    MOTION,
+    POINTER,
+    RELIABLE,
+    Error,
+    Kind,
+    ProtocolError,
+    Reader,
+    Sequencer,
+    Writer,
+    authenticate,
+)
+
+LOG = logging.getLogger(__name__)
+BACKPRESSURE = 32
+ALLOWED = RELIABLE | MOTION | {Kind.WHEEL, Kind.NOOP, Kind.HEARTBEAT, Kind.ACK, Kind.ERROR}
+
+
+@dataclass
+class Work:
+    frame: object
+    settings: object
+
+
+def droppable(frame):
+    return frame.kind in MOTION and not (frame.kind == Kind.ABS and frame.data[5] & 1)
+
+
+class InputLane:
+    def __init__(self, injector, marker):
+        self.injector = injector
+        self.marker = marker
+        self.condition = threading.Condition()
+        self.permitted = threading.Event()
+        self.invalidate_requested = threading.Event()
+        self.injector.permitted = self.enabled
+        self.pending: deque[Work] = deque()
+        self.session = None
+        self.cleanup = False
+        self.stop = False
+        self.stop_deadline = 0.0
+        self.results = SimpleQueue()
+        self.settings = None
+        self.last_fault = None
+        self.thread = threading.Thread(target=self._run, name="input", daemon=True)
+        self.thread.start()
+
+    def enable(self, settings, monitors) -> bool:
+        with self.condition:
+            if (self.stop or self.cleanup or self.session is not None or self.invalidate_requested.is_set()
+                    or not self.injector.backend.interactive()):
+                return False
+            self.session = InputSession(self.injector, monitors, self.marker)
+            self.settings = settings
+            self.last_fault = None
+            self.results = SimpleQueue()
+            self.permitted.set()
+            return True
+
+    def _invalidate(self):
+        self.permitted.clear()
+        self.pending.clear()
+        if self.session is not None:
+            self.session.clear()
+            self.session = None
+            self.cleanup = True
+        self.condition.notify_all()
+
+    def disable(self):
+        self.invalidate_requested.set()
+        self.permitted.clear()
+        if self.condition.acquire(blocking=False):
+            try:
+                self.condition.notify_all()
+            finally:
+                self.condition.release()
+
+    def enabled(self):
+        return self.permitted.is_set() and not self.invalidate_requested.is_set() and not self.stop
+
+    def cleanup_pending(self):
+        with self.condition:
+            return self.cleanup
+
+    def submit(self, frame, settings):
+        with self.condition:
+            if self.session is None:
+                raise ProtocolError(self.last_fault or Error.BUSY, frame.kind)
+            self.settings = settings
+            dropped = False
+            if len(self.pending) == BACKPRESSURE:
+                movement = next((i for i, work in enumerate(self.pending) if droppable(work.frame)), None)
+                if movement is not None:
+                    del self.pending[movement]
+                    dropped = True
+                elif droppable(frame):
+                    return True
+                else:
+                    self._invalidate()
+                    raise ProtocolError(Error.BUSY, frame.kind)
+            self.pending.append(Work(frame, settings))
+            self.condition.notify()
+            return dropped
+
+    def _perform(self):
+        if self.invalidate_requested.is_set():
+            self.invalidate_requested.clear()
+            self._invalidate()
+        maintenance = getattr(self.injector.backend, "maintenance", None)
+        if maintenance:
+            maintenance()
+        if self.cleanup:
+            try:
+                self.injector.release()
+            except InjectionFailure:
+                return
+            self.cleanup = False
+        if self.session is None:
+            return
+        now = time.monotonic()
+        if self.session.step is not None and now >= self.session.calibration_deadline:
+            self.session.clear()
+        if self.session.text.pending and now >= self.session.text.deadline:
+            raise ProtocolError(Error.LENGTH, Kind.TEXT)
+        self.injector.expire_mods(now, self.settings.sticky_timeout_s)
+        if self.pending:
+            work = self.pending.popleft()
+            response = self.session.handle(work.frame, work.settings)
+            if response or work.frame.kind in RELIABLE or work.frame.kind == Kind.WHEEL:
+                self.results.put((work.frame, response))
+
+    def _run(self):
+        while True:
+            with self.condition:
+                try:
+                    self._perform()
+                except (ProtocolError, InjectionFailure) as error:
+                    if not self.invalidate_requested.is_set():
+                        self.last_fault = error.code if isinstance(error, ProtocolError) else Error.INJECT
+                        self.results.put(error)
+                    self._invalidate()
+                except Exception:
+                    LOG.exception("input_worker_failed")
+                    self.last_fault = Error.INJECT
+                    self.results.put(InjectionFailure())
+                    self._invalidate()
+                clipboard_pending = bool(getattr(self.injector.backend, "clipboard", None))
+                if self.stop and ((not self.cleanup and not clipboard_pending)
+                                  or time.monotonic() >= self.stop_deadline):
+                    return
+                if not self.pending:
+                    self.condition.wait(0.05 if self.session is not None else 0.25)
+
+    def close(self):
+        self.stop_deadline = time.monotonic() + 0.75
+        self.stop = True
+        self.disable()
+        self.thread.join(2)
+        if self.cleanup:
+            LOG.warning("input_release_deferred_desktop_unavailable")
+        if getattr(self.injector.backend, "clipboard", None):
+            LOG.warning("clipboard_restore_blocked_at_shutdown")
+
+
+def send_geometry(writer, monitors):
+    for index, monitor in enumerate(monitors):
+        flags = int(monitor.primary) | (2 if index == len(monitors) - 1 else 0)
+        writer.send(Kind.GEOMETRY, struct.pack("<HHBB", monitor.width, monitor.height, index, flags))
+
+
+def session(stream, device, controller):
+    reader, writer = Reader(stream), Writer(stream)
+    incoming = Sequencer()
+    monitors = controller.backend.monitors() if stream.mode == "rfcomm" else []
+    available = CAP_INPUT | CAP_TEXT | CAP_STATUS | (CAP_POINTER if monitors else 0)
+    caps = authenticate(stream, reader, writer, device.key, available, incoming)
+    if not caps & CAP_INPUT:
+        raise ProtocolError(Error.VERSION)
+    controller.authenticated(device.name, stream.mode)
+    lane = controller.lane
+    state = None
+    cleanup_deadline = None
+    now = time.monotonic()
+    started = last_rx = last_input = now
+    ping = refresh = now
+    results = None
+
+    def drain():
+        if results is None:
+            return
+        while True:
+            try:
+                result = results.get_nowait()
+            except Empty:
+                return
+            if isinstance(result, Exception):
+                raise result
+            frame, response = result
+            if response is not None:
+                writer.send(*response)
+            if frame.kind in RELIABLE or frame.kind == Kind.WHEEL:
+                payload = bytes((frame.seq, 0, 0))
+                incoming.remember_ack(frame, payload)
+                writer.send(Kind.ACK, payload)
+
+    try:
+        settings = controller.settings
+        while not controller.cancelled():
+            now = time.monotonic()
+            if now - last_rx > 4:
+                raise TimeoutError
+            if now >= refresh:
+                settings = controller.reload(device)
+                if stream.mode == "rfcomm" and controller.backend.monitors() != monitors:
+                    raise ProtocolError(Error.BUSY, Kind.GEOMETRY)
+                refresh = now + 1
+            if state == 0 and now - last_input >= settings.idle_lock_s:
+                controller.idle_lock()
+            reason = controller.lock_reason()
+            if reason == 0 and not controller.backend.interactive():
+                controller.set_windows_locked(True)
+                reason = 2
+            drain()
+            if state != reason or (reason == 0 and not lane.enabled()):
+                if reason == 0:
+                    if lane.enable(settings, monitors):
+                        results = lane.results
+                        last_input = now
+                    else:
+                        reason = 4
+                else:
+                    lane.disable()
+                    results = None
+                    cleanup_deadline = now + 0.2
+                if state != reason:
+                    state = reason
+                    controller.link_state(reason)
+                    if caps & CAP_STATUS:
+                        writer.send(Kind.STATUS, bytes((int(reason != 0), reason)))
+                    if not reason and caps & CAP_POINTER:
+                        send_geometry(writer, monitors)
+            if cleanup_deadline is not None and now >= cleanup_deadline:
+                cleanup_deadline = None
+                if lane.cleanup_pending():
+                    raise ProtocolError(Error.INJECT)
+            if now >= ping:
+                uptime = 1 + (int((now - started) * 1000) % 65535)
+                writer.send(Kind.HEARTBEAT, struct.pack("<HB", uptime, 255))
+                ping = now + 1
+            try:
+                frame = reader.frame()
+            except TimeoutError:
+                continue
+            frame.validate()
+            if frame.kind not in ALLOWED:
+                raise ProtocolError(Error.TYPE, frame.kind)
+            if frame.kind in POINTER and not caps & CAP_POINTER:
+                raise ProtocolError(Error.TYPE, frame.kind)
+            if frame.kind == Kind.TEXT and not caps & CAP_TEXT:
+                raise ProtocolError(Error.TYPE, Kind.TEXT)
+            new, saved = incoming.accept(frame)
+            last_rx = time.monotonic()
+            if not new:
+                if saved is not None:
+                    writer.send(Kind.ACK, saved)
+                continue
+            if frame.kind in {Kind.NOOP, Kind.HEARTBEAT, Kind.ACK}:
+                continue
+            if frame.kind == Kind.ERROR:
+                raise ProtocolError(Error.BUSY, frame.data[0])
+            if state != 0 or controller.lock_reason():
+                # A frame may be in flight when the status is published; ignore it.
+                continue
+            if lane.submit(frame, settings):
+                controller.count("motion_dropped")
+            controller.count("frames")
+            last_input = last_rx
+    except (ProtocolError, InjectionFailure) as error:
+        code = error.code if isinstance(error, ProtocolError) else Error.INJECT
+        arg = error.arg if isinstance(error, ProtocolError) else 0
+        try:
+            writer.send(Kind.ERROR, bytes((code, arg)))
+        except OSError:
+            pass
+        if isinstance(error, InjectionFailure):
+            raise ProtocolError(Error.INJECT) from None
+        raise
+    finally:
+        lane.disable()

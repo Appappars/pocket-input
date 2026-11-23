@@ -1,0 +1,39 @@
+# Windows agent
+
+The portable EXE runs in the interactive Windows 10 or 11 user session. Start it after pairing the phone through Windows Bluetooth settings. Use **Trust a phone** in the system tray to enter the key shown on the Android connection screen. The agent keeps this profile in `%APPDATA%\PocketInput\agent.yaml`, with the key protected by Windows DPAPI. Diagnostic logs rotate under `%LOCALAPPDATA%\PocketInput\logs`.
+
+The app uses secure RFCOMM by default. BLE GATT is available for keyboard and trackpad when the phone supports advertising and both sides can use the system Bluetooth bond. Set the optional BLE address in the trust dialog if the paired device uses a different BLE address.
+
+Use **Pause input** or **Ctrl+Alt+Pause** to stop input from Windows. A user pause, an idle lock or a Windows lock closes the active Bluetooth input session. Reconnect establishes a fresh session and displays the locked status until you choose **Unlock input**.
+
+Unicode and Auto send UTF-16 through Windows SendInput. If a specific application expects paste, select **Clipboard** in the tray before typing. The agent temporarily stages text, checks the foreground window and restores the previous clipboard if Windows still reports the same clipboard sequence. Clipboard contents that cannot be preserved cause the paste to be declined.
+
+The pointer needs RFCOMM and one selected monitor. Aim at the four Windows markers, then capture the center for the independent check. Use the center marker again to recenter after changing position. Display or session changes require recalibration.
+
+## Build and check
+
+From the repository root, use Windows Python 3.11 or later:
+
+```powershell
+python -m pip install -e './agent[dev]'
+python -m pytest agent/tests
+python -m pocketinput --diagnose
+python -m PyInstaller --onefile --windowed --name PocketInput-Agent --collect-submodules winrt --hidden-import pystray._win32 --recursive-copy-metadata pocketinput-agent agent/launch.py
+```
+
+A packaged smoke test can run without a tray, input or Bluetooth pairing:
+
+```powershell
+$report = Join-Path $PWD 'agent-smoke.txt'
+$run = Start-Process '.\dist\PocketInput-Agent.exe' -ArgumentList '--diagnose-output', ('"' + $report + '"') -WindowStyle Hidden -Wait -PassThru
+$run.ExitCode
+Get-Content -LiteralPath $report
+```
+
+The unit tests exercise authenticated framing, duplicate ACKs and rollover, Unicode delivery, negative virtual monitor origins, release after interrupted input, DPAPI, and Win32 Bluetooth socket configuration. The packaged smoke test checks native ABI and dependency loading. A physical Android/Windows pair is required for Bluetooth service discovery and GATT, actual input delivery, sleep/lock recovery, focus and clipboard compatibility, and pointer accuracy.
+
+## Signed Windows releases
+
+Update checking requires the trusted 32-byte Ed25519 public key in `%APPDATA%\PocketInput\update-key.hex`. The project release owner supplies this key independently of the update files.
+
+Publish the portable executable as `PocketInput-Agent.exe` in the `agent-vX.Y.Z` GitHub release. Include `pocket-input-agent-update.json` with `version`, the lowercase hex SHA-256 `sha256`, and the hex Ed25519 `signature` over the ASCII string `Pocket Input Windows update v1\n<version>\n<sha256>\n`, with literal line feeds. The update check reads the manifest from the latest GitHub release of this project. Installation requires a newer signed version, downloads a matching executable into the user's update directory, and preserves the previous executable beside the installed one for manual rollback.

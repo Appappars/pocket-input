@@ -1,6 +1,6 @@
 # PocketInput 🖱⌨
 
-Turn your Android phone into a Bluetooth HID mouse and keyboard for Windows — no app to install on the PC, no drivers, works in BIOS/UAC/login screen.
+Turn an Android phone into a Bluetooth mouse and keyboard for Windows. Use the system HID connection or run the portable Windows agent for Unicode input and a motion-controlled pointer.
 
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.0-7F52FF?logo=kotlin)](https://kotlinlang.org)
 [![API](https://img.shields.io/badge/API%2028+-44CC11?logo=android)](https://developer.android.com)
@@ -13,13 +13,14 @@ Turn your Android phone into a Bluetooth HID mouse and keyboard for Windows — 
 | | |
 |---|---|
 | **Trackpad** | Tap, drag & drop, right-click (long press), two-finger scroll, pinch zoom, edge auto-move while dragging |
-| **Keyboard** | Powered by your phone's IME — swipe, autocorrect, any language. Backspace, Enter, Tab, Esc, arrow keys, all via HID |
+| **Keyboard** | Phone IME, control keys and shortcuts. Agent mode sends Unicode text, including Cyrillic, CJK and emoji. |
 | **Gesture tuning** | Adjust double-tap window, hold-to-drag delay, long-press threshold, tap slop — all from settings |
 | **Diagnostics** | See your report rate (Hz), queue delay, send failures, connection history — measure, don't guess |
 | **Scroll** | Invert, adjust gain, fine-grained control |
 | **Modifiers** | Tap Ctrl/Shift/Alt/Win to arm for the next key, double-tap to latch |
 | **Themes** | Light and dark |
-| **Zero-install on PC** | Standard Bluetooth HID — Windows sees a keyboard + mouse, no drivers, works everywhere |
+| **HID** | Standard Bluetooth keyboard and mouse. The PC uses its built-in HID driver. |
+| **Windows agent** | Authenticated Bluetooth input, diagnostics in the tray, and an IMU pointer with one-monitor calibration. |
 
 ## How it works
 
@@ -38,13 +39,24 @@ The gesture recogniser is a **pure Kotlin state machine** (JVM-tested, no Androi
 - **Historical sample replay.** The gesture machine used to receive one touch position per frame (~60 Hz). It now reads `PointerInputChange.historical` to recover the panel's full 120–480 Hz sample rate.
 - **Pure gesture state machine.** `IDLE / TAP / POINTER / DRAG / TWO_FINGER / SWIPE` modes, 32+ JVM tests.
 
+## Connecting to the Windows agent
+
+1. Pair the phone and PC in the Bluetooth settings of both devices.
+2. Run `PocketInput-Agent.exe` on Windows. On the phone, open Pocket Input and choose the Windows agent connection.
+3. Create a connection key on the phone. Open the Windows tray menu, select **Trust a phone**, choose the paired phone, and enter its key.
+4. Wait for the phone to show an active connection, then open the trackpad, keyboard or pointer.
+
+Keep Pocket Input visible on the phone while controlling the PC. The agent runs as the signed-in user. **Ctrl+Alt+Pause** pauses input from Windows. The tray menu also lets you reconnect, unlock input, remove trust and open diagnostics.
+
+The Windows agent has a local allowlist. Bluetooth RFCOMM is the primary channel. BLE GATT is available for trackpad and keyboard on compatible paired devices.
+
 ## Requirements
 
 - **Phone:** Android 9 (API 28)+ with Bluetooth LE
-- **PC:** Windows 8.1+ with Bluetooth (a USB dongle works too)
+- **PC:** Bluetooth. The portable agent targets Windows 10 or 11.
 - **Pairing:** Start from the PC — "Add Bluetooth device" while the app shows the connection screen
 
-> **Cyrillic / non-Latin text** — HID sends physical key positions, not letters. Cyrillic works when the PC has the matching layout active. Full Unicode input is planned for the PC agent (phase 2).
+HID sends physical key positions. Its text follows the active Windows keyboard layout.
 
 ## Building
 
@@ -63,6 +75,20 @@ Requires:
 - JDK 21
 - Android SDK 34 (`platforms;android-34`, `build-tools;34.0.0`)
 - Gradle 8.10
+
+### Windows
+
+Run these commands from the repository root in a Windows Python environment:
+
+```powershell
+python -m pip install -e './agent[dev]'
+python -m pytest agent/tests
+python -m pocketinput --diagnose
+python -m PyInstaller --onefile --windowed --name PocketInput-Agent --collect-submodules winrt --hidden-import pystray._win32 --recursive-copy-metadata pocketinput-agent agent/launch.py
+```
+
+The last command creates `dist/PocketInput-Agent.exe`. For build checks and signed release publishing, see [Windows agent notes](agent/README.md).
+The [implementation plan](spec/PC-AGENT-PLAN.md) and [Bluetooth contract](spec/PC-AGENT-WIRE.md) define the agent scope and supersede the corresponding sections of the original design.
 
 ## Measuring latency on the PC
 
@@ -83,17 +109,16 @@ python tools/hid_latency.py --seconds 30 --csv out.csv
 |---|---|---|
 | **0** | Bluetooth HID registration, basic mouse + keyboard | ✅ Done |
 | **1** | Full trackpad + keyboard app UI, IME integration, gesture settings, diagnostics | ✅ Done |
-| **2** | PC agent with Unicode injection and screen-element snapping | 📋 Planned |
-| **3** | IMU laser pointer with touch calibration | 📋 Planned |
-| **4** | ARCore 6DoF pointer | 📋 Planned |
+| **2** | Windows agent with authenticated Bluetooth and Unicode | Development builds available, hardware verification pending |
+| **3** | IMU pointer with four-corner calibration and one-point recentering | Development builds available, hardware verification pending |
+| **4** | ARCore 6DoF pointer | Planned for a later mobile release |
 
 ## Project structure
 
 ```
 pocket-input/
 ├── android/          # Android app (Kotlin + Compose)
-├── agent/            # PC agent (planned)
-├── proto/            # Protocol buffers (planned)
+├── agent/            # Windows agent (Python and Win32)
 ├── spec/             # Design specification (Russian)
 ├── docs/             # Measurement reports, design docs
 └── tools/            # Windows utilities:

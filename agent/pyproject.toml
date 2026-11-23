@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pocketinput-agent"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = [
+    "bleak>=1.1,<4",
+    "cryptography>=44,<50",
+    "Pillow>=11,<13",
+    "pystray==0.19.5",
+    "PyYAML>=6.0.2,<7",
+]
+
+[project.scripts]
+pocketinput-agent = "pocketinput.__main__:main"
+
+[project.optional-dependencies]
+dev = ["pytest>=8,<10", "PyInstaller>=6.15,<7"]
+
+[tool.setuptools.packages.find]
+include = ["pocketinput*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
