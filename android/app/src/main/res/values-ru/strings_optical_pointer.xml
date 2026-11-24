@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pointer_instrument_aim">Наведение</string>
+    <string name="optical_pointer_title">Контур с камеры</string>
+    <string name="optical_pointer_no_link">Подключитесь к обновлённому агенту Windows по классическому Bluetooth, чтобы показать метку.</string>
+    <string name="optical_pointer_permission">Разрешите доступ к задней камере, чтобы увидеть метку. Этот экран только измеряет положение.</string>
+    <string name="optical_pointer_camera_error">Не удалось открыть заднюю камеру.</string>
+    <string name="optical_pointer_starting">Запускаем заднюю камеру…</string>
+    <string name="optical_pointer_expired">Метка закрылась. Покажите её снова, чтобы продолжить.</string>
+    <string name="optical_pointer_idle">Покажите метку и направьте заднюю камеру на монитор.</string>
+    <string name="optical_pointer_waiting">Ждём метку на экране Windows…</string>
+    <string name="optical_pointer_searching">Наведитесь на метку целиком. Подойдите ближе или поверните камеру к монитору.</string>
+    <string name="optical_pointer_outline">Линия показывает границы изображения на мониторе.</string>
+    <string name="optical_pointer_outline_clipped">Границы монитора выходят из кадра. Отойдите чуть дальше, сохраняя метку в кадре.</string>
+    <string name="optical_pointer_hide">Скрыть метку</string>
+    <string name="optical_pointer_position_missing">Контур найден. Чтобы оценить положение телефона, слегка поверните камеру вбок и вниз, оставив метку целиком в кадре.</string>
+    <string name="optical_pointer_position_title">Оценка положения телефона</string>
+    <string name="optical_pointer_position_values">Вправо %1$+d%% · Вниз %2$+d%% · До экрана %3$d%%</string>
+    <string name="optical_pointer_position_units" formatted="false">Отсчёт от центра экрана. 100% — одна ширина монитора.</string>
+</resources>

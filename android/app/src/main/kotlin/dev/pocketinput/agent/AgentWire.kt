@@ -23,6 +23,7 @@ internal object AgentWire {
     const val CAP_POINTER_FEEDBACK = 0x10
     const val CAP_POINTER_LIVE = 0x20
     const val CAP_POINTER_SPATIAL = 0x40
+    const val CAP_POINTER_OPTICAL = 0x80
 
     const val NOOP = 0x00
     const val MOTION = 0x01

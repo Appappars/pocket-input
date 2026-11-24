@@ -46,6 +46,7 @@ internal fun SpatialPointerRoute(
     transport: RoutedInput,
     geometry: PointerGeometry?,
     onCalibrated: () -> Unit,
+    onOpenOptical: (() -> Unit)?,
     onClose: () -> Unit,
 ) {
     val displays = geometry?.takeIf { it.spatialPointer }?.displays.orEmpty().filter { spatialMarkerSide(it) >= 80 }
@@ -61,7 +62,7 @@ internal fun SpatialPointerRoute(
         )
     } else {
         key(geometry.sessionId, display) {
-            ConnectedSpatialPointer(transport, geometry, displays, display, { selected = it }, onCalibrated, onClose)
+            ConnectedSpatialPointer(transport, geometry, displays, display, { selected = it }, onCalibrated, onOpenOptical, onClose)
         }
     }
 }
@@ -74,6 +75,7 @@ private fun ConnectedSpatialPointer(
     display: PointerDisplay,
     onSelectDisplay: (Int) -> Unit,
     onCalibrated: () -> Unit,
+    onOpenOptical: (() -> Unit)?,
     onClose: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -185,6 +187,7 @@ private fun ConnectedSpatialPointer(
     SpatialPointerScreen(
         status = status, displays = displays, selectedDisplay = display, onSelectDisplay = onSelectDisplay,
         canClick = phase == SpatialPhase.ACTIVE && canClick, onBack = onClose,
+        onOpenOptical = onOpenOptical,
         onStart = {
             if ((phase == SpatialPhase.IDLE || phase == SpatialPhase.ACTIVE) && connected() &&
                 geometry.feedback != PointerFeedback.CALIBRATING && transport.beginCalibration(2, display.id)
@@ -213,7 +216,7 @@ private fun ConnectedSpatialPointer(
             }
         },
         onInstall = { installRequest++ },
-        preview = if (!permission) null else { modifier ->
+        preview = if (!permission || status == SpatialPointerStatus.UNSUPPORTED) null else { modifier ->
             SpatialCamera(
                 bitmap, permission, acquisition,
                 onStatus = { cameraStatus = it },

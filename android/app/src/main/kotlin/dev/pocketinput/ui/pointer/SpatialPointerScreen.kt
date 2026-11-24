@@ -77,6 +77,7 @@ internal fun SpatialPointerScreen(
     onRequestPermission: () -> Unit,
     onInstall: () -> Unit,
     onCancelCalibration: () -> Unit,
+    onOpenOptical: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     BackHandler(onBack = onBack)
@@ -100,6 +101,9 @@ internal fun SpatialPointerScreen(
                 status, selectedDisplay != null, canClick, onStart, onClick, onRequestPermission, onInstall,
                 onCancelCalibration,
             )
+            if (status == SpatialPointerStatus.UNSUPPORTED && onOpenOptical != null) {
+                Button(onOpenOptical, Modifier.fillMaxWidth()) { Text(stringResource(R.string.optical_pointer_title)) }
+            }
         }
     }
 }

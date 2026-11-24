@@ -44,6 +44,7 @@ import dev.pocketinput.ui.connect.ConnectScreen
 import dev.pocketinput.ui.keyboard.KeyboardScreen
 import dev.pocketinput.ui.link.DiagnosticsScreen
 import dev.pocketinput.ui.pointer.RotationPointerRoute
+import dev.pocketinput.ui.pointer.optical.OpticalPointerRoute
 import dev.pocketinput.ui.pointer.rememberPointerCalibration
 import dev.pocketinput.ui.pointer.spatial.SpatialPointerRoute
 import dev.pocketinput.ui.settings.SettingsScreen
@@ -52,7 +53,7 @@ import dev.pocketinput.ui.trackpad.TrackpadScreen
 import dev.pocketinput.ui.workspace.ControlWorkspace
 
 class MainActivity : ComponentActivity() {
-    private enum class Screen { CONNECT, TRACKPAD, KEYBOARD, POINTER, SPATIAL_POINTER, SETTINGS, DIAGNOSTICS }
+    private enum class Screen { CONNECT, TRACKPAD, KEYBOARD, POINTER, SPATIAL_POINTER, OPTICAL_POINTER, SETTINGS, DIAGNOSTICS }
 
     private lateinit var store: SettingsStore
     private var service: PocketInputService? by mutableStateOf(null)
@@ -239,14 +240,18 @@ class MainActivity : ComponentActivity() {
                             Screen.POINTER -> RotationPointerRoute(
                                 transport, pointerGeometry, pointerCalibration,
                                 onOpenCamera = { goTo(Screen.SPATIAL_POINTER) },
+                                onOpenOptical = { goTo(Screen.OPTICAL_POINTER) },
                                 onConnect = { goTo(Screen.CONNECT) },
                                 onClose = { goTo(controlScreen) },
                             )
 
                             Screen.SPATIAL_POINTER -> SpatialPointerRoute(
                                 transport, pointerGeometry, onCalibrated = pointerCalibration::clear,
+                                onOpenOptical = ({ goTo(Screen.OPTICAL_POINTER) }).takeIf { pointerGeometry?.opticalReference == true },
                                 onClose = { goTo(Screen.POINTER) },
                             )
+
+                            Screen.OPTICAL_POINTER -> OpticalPointerRoute(transport, pointerGeometry) { goTo(Screen.POINTER) }
 
                             Screen.DIAGNOSTICS -> DiagnosticsScreen(
                                 transport = transport,

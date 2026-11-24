@@ -18,7 +18,7 @@ internal object PointerLevelSlot
 
 @Composable
 internal fun PointerLayout(content: @Composable () -> Unit) {
-    val minimumLevelHeight = with(LocalDensity.current) { (180 * fontScale.coerceAtLeast(1f)).dp }
+    val minimumLevelHeight = with(LocalDensity.current) { (288 * fontScale.coerceAtLeast(1f)).dp }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         Layout(
             modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())

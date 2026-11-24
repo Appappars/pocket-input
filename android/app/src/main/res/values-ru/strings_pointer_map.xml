@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pointer_map_title">Углы наведения · %1$d × %2$d</string>
+    <string name="pointer_map_angle_only">Замеряем углы. Положение телефона не измеряется.</string>
+    <string name="pointer_map_plot">График углов наведения. Записано углов: %1$d из 4.</string>
+    <string name="pointer_map_legend">Число — замер · Перекрестие — наведение</string>
+    <string name="pointer_map_legend_rejected">× Отклонено · Перекрестие — наведение</string>
+    <string name="pointer_map_overlap">Угол %1$d почти совпадает с углом %2$d.</string>
+    <string name="pointer_map_degrees">%1$.1f°</string>
+    <string name="pointer_map_orientation">Крен %1$s · Наклон %2$s</string>
+    <string name="pointer_map_orientation_waiting">Ожидаем данные датчика ориентации</string>
+    <string name="pointer_map_orientation_unavailable">недоступен</string>
+</resources>

@@ -16,6 +16,7 @@ internal data class PointerGeometry(
     val liveFeedback: Boolean = false,
     val appliedAtNanos: Long? = null,
     val spatialPointer: Boolean = false,
+    val opticalReference: Boolean = false,
 )
 
 internal enum class PointerFeedback { NEEDS_CALIBRATION, CALIBRATING, READY, MOVEMENT_APPLIED }
@@ -108,34 +109,35 @@ internal class PointerCalibration private constructor(
                 rows[2 * index] = doubleArrayOf(x, y, 1.0, 0.0, 0.0, 0.0, -u * x, -u * y, u)
                 rows[2 * index + 1] = doubleArrayOf(0.0, 0.0, 0.0, x, y, 1.0, -v * x, -v * y, v)
             }
-            val coefficients = solve(rows) ?: return null
+            val coefficients = solvePointerEquations(rows) ?: return null
             val calibration = PointerCalibration(plane, coefficients)
             return calibration.takeIf {
                 directions.zip(targets).all { (ray, target) -> (it.project(ray)?.distanceTo(target) ?: 1.0) < 0.01 }
             }
         }
 
-        private fun solve(rows: Array<DoubleArray>): DoubleArray? {
-            for (column in rows.indices) {
-                val pivot = (column until rows.size).maxBy { abs(rows[it][column]) }
-                if (abs(rows[pivot][column]) < 1e-6) return null
-                val old = rows[column]
-                rows[column] = rows[pivot]
-                rows[pivot] = old
-                for (index in column + 1 until rows.size) {
-                    val factor = rows[index][column] / rows[column][column]
-                    for (entry in column..rows.size) rows[index][entry] -= factor * rows[column][entry]
-                }
-            }
-            val result = DoubleArray(rows.size)
-            for (index in rows.indices.reversed()) {
-                var rightSide = rows[index].last()
-                for (column in index + 1 until rows.size) rightSide -= rows[index][column] * result[column]
-                result[index] = rightSide / rows[index][index]
-            }
-            return result
+    }
+}
+
+internal fun solvePointerEquations(rows: Array<DoubleArray>): DoubleArray? {
+    for (column in rows.indices) {
+        val pivot = (column until rows.size).maxBy { abs(rows[it][column]) }
+        if (abs(rows[pivot][column]) < 1e-6) return null
+        val old = rows[column]
+        rows[column] = rows[pivot]
+        rows[pivot] = old
+        for (index in column + 1 until rows.size) {
+            val factor = rows[index][column] / rows[column][column]
+            for (entry in column..rows.size) rows[index][entry] -= factor * rows[column][entry]
         }
     }
+    val result = DoubleArray(rows.size)
+    for (index in rows.indices.reversed()) {
+        var rightSide = rows[index].last()
+        for (column in index + 1 until rows.size) rightSide -= rows[index][column] * result[column]
+        result[index] = rightSide / rows[index][index]
+    }
+    return result.takeIf { it.all(Double::isFinite) }
 }
 
 private class RayPlane(private val forward: PointerRay, private val right: PointerRay, private val up: PointerRay) {

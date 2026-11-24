@@ -10,6 +10,7 @@ internal fun RotationPointerRoute(
     geometry: PointerGeometry?,
     calibration: PointerCalibrationState,
     onOpenCamera: () -> Unit,
+    onOpenOptical: () -> Unit,
     onConnect: () -> Unit,
     onClose: () -> Unit,
 ) {
@@ -27,6 +28,7 @@ internal fun RotationPointerRoute(
         onMove = { x, y, display -> current() && transport.absoluteMotion(x, y, display) },
         onClick = { x, y, display -> current() && transport.pointerClick(x, y, display) },
         onOpenCamera = onOpenCamera.takeIf { geometry?.spatialPointer == true },
+        onOpenOptical = onOpenOptical.takeIf { geometry?.opticalReference == true },
         onConnect = onConnect,
         onClose = onClose,
     )

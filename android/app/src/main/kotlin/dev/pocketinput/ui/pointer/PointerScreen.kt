@@ -4,9 +4,6 @@ import android.hardware.Sensor
 import android.hardware.SensorManager
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -30,8 +27,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -60,6 +55,7 @@ internal fun PointerScreen(
     onMove: (x: Int, y: Int, display: Int) -> Boolean,
     onClick: (x: Int, y: Int, display: Int) -> Boolean,
     onOpenCamera: (() -> Unit)?,
+    onOpenOptical: (() -> Unit)?,
     onConnect: () -> Unit,
     onClose: () -> Unit,
 ) {
@@ -102,7 +98,7 @@ internal fun PointerScreen(
                     PointerControls(
                         geometry, display, anchor, manager, rotation, resumed, calibrationState,
                         onBegin, onCorner, onEnd, onRecenter, onMove, onClick,
-                        onOpenCamera,
+                        onOpenCamera, onOpenOptical,
                         chooseDisplay = { selection = it },
                     )
                 }
@@ -128,6 +124,7 @@ private fun PointerControls(
     onMove: (Int, Int, Int) -> Boolean,
     onClick: (Int, Int, Int) -> Boolean,
     onOpenCamera: (() -> Unit)?,
+    onOpenOptical: (() -> Unit)?,
     chooseDisplay: (Int) -> Unit,
 ) {
     val calibration = calibrationState.calibration?.takeIf { it.display == display.id }?.model
@@ -136,6 +133,7 @@ private fun PointerControls(
     val finishing = calibrationState.awaiting || pending != null
     var notice by remember { mutableStateOf<PointerNotice?>(null) }
     var cornerIssue by remember(run?.started) { mutableStateOf<PointerCornerCapture.Issue?>(null) }
+    var rejectedRay by remember(run?.started) { mutableStateOf<PointerRay?>(null) }
     var smooth by remember { mutableStateOf(true) }
     var sensorReady by remember { mutableStateOf(false) }
     val samples = remember { PointerSamples() }
@@ -143,7 +141,7 @@ private fun PointerControls(
     val motion = remember(calibration, smooth, run, pending, resumed) { PointerMotion() }
     var motionStatus by remember(motion) { mutableStateOf(PointerStatus.VERIFYING) }
     val currentGeometry by rememberUpdatedState(geometry)
-    var level by remember(run?.started) { mutableStateOf<PointerLevelReading?>(null) }
+    var liveSample by remember(run?.started) { mutableStateOf<PointerSample?>(null) }
     val expected = run
     val target = anchor?.takeIf {
         expected != null && it.revision > expected.afterRevision && it.flags == expected.marker &&
@@ -186,7 +184,7 @@ private fun PointerControls(
             val sample = samples.latest()
             if (sensorReady && sample == null) sensorReady = false
             if (run != null) {
-                level = sample?.levelReading()
+                liveSample = sample
             } else {
                 motion.observeReceipt(currentGeometry.appliedAtNanos)
                 motionStatus = trackingStatus(
@@ -244,6 +242,7 @@ private fun PointerControls(
         val sample = if (touchTime == null) samples.latest() else samples.at(touchTime)
         val ray = sample?.ray
         cornerIssue = null
+        rejectedRay = null
         if (ray == null) {
             notice = PointerNotice(R.string.pointer_sample_missing)
             return
@@ -261,7 +260,10 @@ private fun PointerControls(
             }
         } else if (expected.marker < 4) {
             when (val result = checkPointerCorner(expected.rays, expected.points, ray, target.point)) {
-                is PointerCornerCapture.Issue -> cornerIssue = result
+                is PointerCornerCapture.Issue -> {
+                    cornerIssue = result
+                    rejectedRay = ray
+                }
                 is PointerCornerCapture.Accepted -> if (onCorner(expected.marker, ray.yawHundredths(), ray.pitchHundredths())) {
                     run = expected.copy(
                         afterRevision = target.revision,
@@ -321,13 +323,20 @@ private fun PointerControls(
         )
     }
     if (expected != null) cornerIssue?.let { CornerCaptureFeedback(it) }
-    if (!finishing && (expected == null || cornerIssue != null) && onOpenCamera != null) {
-        TextButton(onClick = onOpenCamera) { Text(stringResource(R.string.spatial_pointer_title)) }
+    if (!finishing && (expected == null || cornerIssue != null)) {
+        if (onOpenCamera != null && expected == null) {
+            TextButton(onClick = onOpenCamera) { Text(stringResource(R.string.spatial_pointer_title)) }
+        }
+        if (onOpenOptical != null) {
+            TextButton(onClick = onOpenOptical) { Text(stringResource(R.string.optical_pointer_title)) }
+        }
     }
     when {
         finishing -> Unit
         expected != null -> {
-            PointerLevel(level, Modifier.layoutId(PointerLevelSlot))
+            PointerCalibrationInstrument(
+                display, expected.rays, liveSample, rejectedRay, expected.marker, Modifier.layoutId(PointerLevelSlot),
+            )
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 key(target?.revision) {
                     CaptureButton(sensorReady && resumed && target != null, ::capture)
@@ -400,27 +409,6 @@ private fun CornerCaptureFeedback(issue: PointerCornerCapture.Issue) {
     )
 }
 
-@Composable
-private fun CaptureButton(enabled: Boolean, capture: (Long?) -> Unit) {
-    val touch = remember { TouchTime() }
-    Button(
-        enabled = enabled,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 88.dp).pointerInput(enabled) {
-            if (enabled) awaitEachGesture {
-                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                // Motion events use uptime, while sensor samples include time spent asleep.
-                touch.at = SystemClock.elapsedRealtimeNanos() - (SystemClock.uptimeMillis() - down.uptimeMillis) * 1_000_000
-                if (waitForUpOrCancellation(PointerEventPass.Initial) == null) touch.at = null
-            }
-        },
-        onClick = {
-            capture(touch.at)
-            touch.at = null
-        },
-    ) { Text(stringResource(R.string.pointer_record_aim)) }
-}
-
-private class TouchTime(var at: Long? = null)
 
 private data class CalibrationRun(
     val mode: Int,
