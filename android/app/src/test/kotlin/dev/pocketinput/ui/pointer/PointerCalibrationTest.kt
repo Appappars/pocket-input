@@ -12,6 +12,17 @@ import org.junit.Test
 
 class PointerCalibrationTest {
     @Test
+    fun applyingTheSameRestoredModelKeepsItsHeadingRequirement() {
+        val state = PointerCalibrationState(multiDisplay = true, absoluteHeading = true)
+        val saved = fit()
+        assertTrue(state.beginRestore())
+        state.completeRestore(mapOf(0 to saved))
+        state.submit(0, saved, afterAcceptance = 3, reliableHeading = false)
+        assertTrue(state.accept(4))
+        assertTrue(state.needsReliableHeading(0))
+    }
+
+    @Test
     fun savedCalibrationWaitsForConfirmationAndCanRetryAfterFailureOrCameraUse() {
         val state = PointerCalibrationState(multiDisplay = true, absoluteHeading = true)
         val models = mapOf(0 to fit(), 1 to fit(rotation = 0.5))

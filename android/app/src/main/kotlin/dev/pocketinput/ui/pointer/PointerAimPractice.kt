@@ -1,6 +1,7 @@
 package dev.pocketinput.ui.pointer
 
 import dev.pocketinput.agent.AgentWire
+import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.sqrt
 
@@ -8,8 +9,8 @@ internal data class PointerPracticeSample(val target: PointerPoint, val ray: Poi
 
 internal data class PointerPracticeResult(
     val beforeError: Double,
-    val afterError: Double?,
-    val calibration: PointerCalibration?,
+    val afterError: Double,
+    val calibration: PointerCalibration,
     val headingReady: Boolean,
 )
 
@@ -28,40 +29,20 @@ internal fun evaluatePointerPractice(
         Observation(sample.target, ray, prediction)
     }
     if (observations.map { it.target }.toSet().size != samples.size) return null
-    val fit = observations.filterIndexed { index, _ -> index % 2 == 0 }
-    val check = observations.filterIndexed { index, _ -> index % 2 == 1 }
-    if (!screen.coversQuadrants(fit) || !screen.coversQuadrants(check)) return null
+    if (!screen.coversQuadrants(observations) || !screen.hasMeasuredSpread(observations)) return null
 
-    val errorsBefore = check.map { it.error }
-    val before = rms(errorsBefore)
-    val translation = PracticeCorrection(fit.map { it.residual }.let { deltas ->
-        PointerPoint(median(deltas.map { it.x }), median(deltas.map { it.y }))
-    })
-    val candidates = listOfNotNull(translation, fitAffine(fit, screen, translation.offset))
-    val eligible = candidates.mapNotNull { correction ->
-        val model = correction.applyTo(base, screen) ?: return@mapNotNull null
-        val errors = check.map { observation ->
-            model.project(observation.ray)?.distanceTo(observation.target) ?: return@mapNotNull null
-        }
-        if (errors.zip(errorsBefore).any { (after, original) -> after > original + maxOf(3.0, original * 0.10) }) {
-            return@mapNotNull null
-        }
-        val after = rms(errors)
-        if (before - after >= maxOf(1.5, before * 0.15)) Candidate(model, after) else null
-    }
-    // Prefer translation when adding scale and shear makes little difference to the held-out targets.
-    val best = eligible.reduceOrNull { current, next ->
-        if (current.error - next.error > maxOf(1.0, current.error * 0.15)) next else current
-    }
-    return PointerPracticeResult(before, best?.error, best?.calibration, samples.all { it.headingReady })
+    val before = rms(observations.map { it.error }).takeIf(Double::isFinite) ?: return null
+    val unchanged = PointerPracticeResult(before, before, base, samples.all { it.headingReady })
+    val refined = fitCorrection(observations, screen).boundedTo(screen).applyTo(base, screen) ?: return unchanged
+    val errors = observations.map { refined.project(it.ray)?.distanceTo(it.target) ?: return unchanged }
+    val after = rms(errors).takeIf(Double::isFinite) ?: return unchanged
+    return unchanged.copy(afterError = after, calibration = refined)
 }
 
 private data class Observation(val target: PointerPoint, val ray: PointerRay, val prediction: PointerPoint) {
     val residual get() = target - prediction
     val error get() = target.distanceTo(prediction)
 }
-
-private data class Candidate(val calibration: PointerCalibration, val error: Double)
 
 private class PracticeScreen(val width: Double, val height: Double) {
     val center = PointerPoint((width - 1) / 2, (height - 1) / 2)
@@ -75,6 +56,34 @@ private class PracticeScreen(val width: Double, val height: Double) {
 
     fun coversQuadrants(points: List<Observation>) =
         points.map { (point) -> (point.x < center.x) to (point.y < center.y) }.toSet().size == 4
+
+    fun hasMeasuredSpread(points: List<Observation>): Boolean {
+        // Drop either extreme so one accidental hit cannot make a missing rotation axis look valid.
+        val x = points.map { it.prediction.x }.sorted()
+        val y = points.map { it.prediction.y }.sorted()
+        val xRange = x[1]..x[x.lastIndex - 1]
+        val yRange = y[1]..y[y.lastIndex - 1]
+        if (xRange.endInclusive - xRange.start < width * 0.12 ||
+            yRange.endInclusive - yRange.start < height * 0.12) return false
+
+        val medianX = median(x)
+        val medianY = median(y)
+        var xx = 0.0
+        var yy = 0.0
+        var xy = 0.0
+        for (shot in points) {
+            val dx = (shot.prediction.x.coerceIn(xRange) - medianX) / width
+            val dy = (shot.prediction.y.coerceIn(yRange) - medianY) / height
+            xx += dx * dx
+            yy += dy * dy
+            xy += dx * dy
+        }
+        // Near-perfect correlation means the phone moved along only one line, even if both coordinates changed.
+        return xy * xy <= 0.98 * xx * yy
+    }
+
+    fun normalized(point: PointerPoint) =
+        PointerPoint((point.x - center.x) / width, (point.y - center.y) / height)
 }
 
 private val ZeroPoint = PointerPoint(0.0, 0.0)
@@ -84,9 +93,16 @@ private data class PracticeCorrection(
     val across: PointerPoint = ZeroPoint,
     val down: PointerPoint = ZeroPoint,
 ) {
+    fun boundedTo(screen: PracticeScreen): PracticeCorrection {
+        // An affine displacement peaks at a corner. The gradient bound also preserves the screen axes.
+        val peak = screen.corners.maxOf { delta(it, screen).distanceTo(ZeroPoint) }
+        val gradient = hypot(across.distanceTo(ZeroPoint) / screen.width, down.distanceTo(ZeroPoint) / screen.height)
+        val factor = minOf(1.0, screen.correctionLimit / peak, 0.07 / gradient)
+        return PracticeCorrection(offset.scaled(factor), across.scaled(factor), down.scaled(factor))
+    }
+
     fun applyTo(base: PointerCalibration, screen: PracticeScreen): PointerCalibration? {
-        // This screen-space correction has its maximum magnitude at one of the monitor corners.
-        if (screen.corners.any { delta(it, screen).distanceTo(ZeroPoint) > screen.correctionLimit }) return null
+        if (screen.corners.all { delta(it, screen).distanceTo(ZeroPoint) < 0.5 }) return null
         val a = 1 + across.x / screen.width
         val b = down.x / screen.height
         val c = across.y / screen.width
@@ -108,25 +124,35 @@ private data class PracticeCorrection(
         return result
     }
 
-    private fun delta(point: PointerPoint, screen: PracticeScreen): PointerPoint {
-        val (x, y) = point - screen.center
-        return offset + PointerPoint(
-            across.x * x / screen.width + down.x * y / screen.height,
-            across.y * x / screen.width + down.y * y / screen.height,
-        )
-    }
+    fun delta(point: PointerPoint, screen: PracticeScreen): PointerPoint =
+        screen.normalized(point).let { (x, y) -> offset + across.scaled(x) + down.scaled(y) }
 }
 
-private fun fitAffine(fit: List<Observation>, screen: PracticeScreen, offset: PointerPoint): PracticeCorrection? {
-    val deviations = fit.map { it.residual.distanceTo(offset) }
-    val scale = maxOf(3.0, median(deviations) * 1.5)
+private fun PointerPoint.scaled(factor: Double) = PointerPoint(x * factor, y * factor)
+
+private fun fitCorrection(points: List<Observation>, screen: PracticeScreen): PracticeCorrection {
+    val offset = PointerPoint(median(points.map { it.residual.x }), median(points.map { it.residual.y }))
+    val cutoff = (median(points.map { it.residual.distanceTo(offset) }) * 1.5).coerceIn(3.0, 18.0)
+    var correction = PracticeCorrection(offset)
+    repeat(5) {
+        correction = fitIteration(points, screen, correction, cutoff) ?: return correction
+    }
+    return correction
+}
+
+private fun fitIteration(
+    points: List<Observation>, screen: PracticeScreen, prior: PracticeCorrection, cutoff: Double,
+): PracticeCorrection? {
     val left = Array(3) { DoubleArray(3) }
     val horizontal = DoubleArray(3)
     val vertical = DoubleArray(3)
-    for ((index, observation) in fit.withIndex()) {
-        val (x, y) = observation.prediction - screen.center
-        val features = doubleArrayOf(1.0, x / screen.width, y / screen.height)
-        val weight = minOf(1.0, scale / maxOf(1.0, deviations[index]))
+    for (observation in points) {
+        val (x, y) = screen.normalized(observation.prediction)
+        val features = doubleArrayOf(1.0, x, y)
+        val error = observation.residual.distanceTo(prior.delta(observation.prediction, screen))
+        // Huber weighting reduces the pull of a missed shot. Off-screen predictions also get less leverage.
+        val leverage = maxOf(1.0, 2 * abs(x), 2 * abs(y))
+        val weight = minOf(1.0, cutoff / maxOf(1.0, error)) / (leverage * leverage)
         for (row in features.indices) {
             val weighted = features[row] * weight
             for (column in features.indices) left[row][column] += weighted * features[column]
@@ -134,9 +160,9 @@ private fun fitAffine(fit: List<Observation>, screen: PracticeScreen, offset: Po
             vertical[row] += weighted * observation.residual.y
         }
     }
-    // Shrink scale and shear toward identity when the four fitting targets carry little evidence.
-    left[1][1] += 0.025
-    left[2][2] += 0.025
+    // Ridge the scale and cross-axis terms toward the existing calibration.
+    left[1][1] += 0.035
+    left[2][2] += 0.035
     val x = solvePointerEquations(Array(3) { left[it] + horizontal[it] }) ?: return null
     val y = solvePointerEquations(Array(3) { left[it] + vertical[it] }) ?: return null
     return PracticeCorrection(PointerPoint(x[0], y[0]), PointerPoint(x[1], y[1]), PointerPoint(x[2], y[2]))

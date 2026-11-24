@@ -1,10 +1,12 @@
 package dev.pocketinput.ui.pointer
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.Button
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -33,28 +35,34 @@ internal fun PointerCalibrationView(
     rejected: PointerRay?,
     notice: PointerNotice?,
     acceptCenter: (() -> Unit)?,
-    practice: PointerPracticeResult?,
-    applyPractice: () -> Unit,
+    practiceAim: PointerPoint?,
+    practiceWaitingForHeading: Boolean,
+    retryPractice: (() -> Unit)?,
     capture: (Long?) -> Unit,
     restart: () -> Unit,
     cancel: () -> Unit,
 ) {
-    val improved = run.practiceComplete && practice?.calibration != null
     PointerCaptureLayout(
         instructions = {
             if (run.practiceComplete) {
-                Text(stringResource(R.string.pointer_practice_result), style = MaterialTheme.typography.titleLarge)
+                val status = if (retryPractice == null) R.string.pointer_practice_applying
+                else R.string.pointer_practice_apply_failed
+                Text(
+                    stringResource(status),
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                )
             } else if (run.isPractice) {
-                PointerPracticeInstructions(run.practiceSamples.size, target != null, sensorReady)
+                PointerPracticeInstructions(run.practiceSamples.size, target != null, sensorReady, practiceWaitingForHeading)
             } else {
                 PointerMeasurementGuide(run.marker, target != null, sensorReady)
             }
             if (issue != null) CornerCaptureFeedback(issue)
             if (notice != null) PointerNoticeText(notice)
-            if (!run.practiceComplete || improved) {
+            if (!run.practiceComplete || retryPractice != null) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = cancel) {
-                        Text(stringResource(if (improved) R.string.pointer_practice_keep_action else R.string.pointer_cancel))
+                        Text(stringResource(R.string.pointer_cancel))
                     }
                     if (acceptCenter != null) {
                         TextButton(onClick = acceptCenter, modifier = Modifier.weight(1f)) {
@@ -72,24 +80,30 @@ internal fun PointerCalibrationView(
         },
         instrument = {
             when {
-                run.practiceComplete -> PointerPracticeSummary(practice)
-                run.isPractice -> PointerPracticeBoard(display, run.practiceSamples, target)
+                run.isPractice -> PointerPracticeBoard(display, run.practiceSamples, target, practiceAim)
                 else -> PointerCalibrationInstrument(
                     display, run.rays, liveSample, rejected, run.marker, center, opticalControl, Modifier.fillMaxSize(),
                 )
             }
         },
         primaryAction = {
-            if (run.practiceComplete) {
+            if (run.practiceComplete && retryPractice != null) {
                 Button(
-                    onClick = if (improved) applyPractice else cancel,
+                    onClick = retryPractice,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
                 ) {
-                    Text(stringResource(if (improved) R.string.pointer_practice_apply else R.string.pointer_practice_done))
+                    Text(stringResource(R.string.pointer_practice_retry))
+                }
+            } else if (run.practiceComplete) {
+                Box(
+                    Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
             } else key(target?.revision) {
                 val label = if (run.mode == 1) R.string.pointer_recenter_at_marker else R.string.pointer_record_aim
-                CaptureButton(sensorReady && target != null, label, capture)
+                CaptureButton(sensorReady && target != null && !practiceWaitingForHeading, label, capture)
             }
         },
     )

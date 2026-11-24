@@ -73,7 +73,11 @@ internal fun rememberPointerCalibration(
 
 internal data class CalibratedPointer(val display: Int, val model: PointerCalibration)
 internal data class PointerNotice(val text: Int, val value: Double? = null)
-internal data class PendingCalibration(val proposal: PointerCalibrationState.Proposal, val notice: PointerNotice)
+internal data class PendingCalibration(
+    val proposal: PointerCalibrationState.Proposal,
+    val notice: PointerNotice,
+    val practice: PointerPracticeResult? = null,
+)
 
 internal class PointerCalibrationState(
     private val multiDisplay: Boolean = false,
@@ -107,11 +111,13 @@ internal class PointerCalibrationState(
     val calibrations get() = if (proposal == null) committed else emptyMap()
     val calibration get() = calibrations.entries.lastOrNull()?.let { CalibratedPointer(it.key, it.value) }
 
+    fun needsReliableHeading(display: Int): Boolean = display in restoredDisplayIds
+
     fun aimDisplays(displays: List<PointerDisplay>, selected: PointerDisplay, acrossDisplays: Boolean): List<RotationAimDisplay> {
         val models = calibrations
         return displays.mapNotNull { display ->
             if (display != selected && !acrossDisplays) return@mapNotNull null
-            models[display.id]?.let { RotationAimDisplay(display, it, needsReliableHeading = display.id in restoredDisplayIds) }
+            models[display.id]?.let { RotationAimDisplay(display, it, needsReliableHeading(display.id)) }
         }
     }
 
@@ -130,13 +136,14 @@ internal class PointerCalibrationState(
         val pending = proposal ?: return false
         if (count <= pending.afterAcceptance) return false
         val (display, model) = pending.calibration
+        if (committed[display] !== model) restoredDisplayIds -= display
         val retained = if (multiDisplay) committed - display else emptyMap()
         committed = retained + (display to model)
         if (pending.reliableHeading) {
             val saved = if (multiDisplay) persistableCalibrations else emptyMap()
             persistableCalibrations = saved + (display to model)
         }
-        restoredDisplayIds = if (multiDisplay) restoredDisplayIds - display else emptySet()
+        if (!multiDisplay) restoredDisplayIds = restoredDisplayIds.intersect(committed.keys)
         proposal = null
         awaiting = false
         return true
