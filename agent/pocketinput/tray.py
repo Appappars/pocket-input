@@ -210,7 +210,7 @@ def _icon_image(state):
 
 
 def run(controller, store):
-    from tkinter import Text, messagebox, ttk
+    from tkinter import TclError, Text, messagebox, ttk
 
     import pystray
 
@@ -224,28 +224,43 @@ def run(controller, store):
     events = _WinEvents(controller)
     item, menu = pystray.MenuItem, pystray.Menu
     dialog_open = False
+    active_dialog = None
+    stopping = False
     log_directory = Path(os.environ["LOCALAPPDATA"]) / "PocketInput" / "logs" if "LOCALAPPDATA" in os.environ else None
     update_results = queue.SimpleQueue()
     update_busy = None
 
     def action(function):
         def invoke(icon, _item):
-            nonlocal dialog_open
-            if dialog_open:
+            nonlocal active_dialog, dialog_open
+            if dialog_open or stopping:
                 return
             dialog_open = True
             try:
                 function()
             except (ConfigError, OSError) as error:
-                icon.notify(translate(_text(error))[:240], APP_NAME)
+                if not stopping:
+                    icon.notify(translate(_text(error))[:240], APP_NAME)
+            except TclError:
+                if not stopping:
+                    raise
             finally:
+                active_dialog = None
                 dialog_open = False
-            icon.refresh()
+                if stopping:
+                    icon.finish_stop()
+            if not stopping:
+                icon.refresh()
         return invoke
+
+    def open_dialog(title):
+        nonlocal active_dialog
+        active_dialog = _dialog(title)
+        return active_dialog
 
     def pair_phone(parent=None):
         if parent is None:
-            dialog = _dialog(translate("Connect a phone…"))
+            dialog = open_dialog(translate("Connect a phone…"))
         else:
             from tkinter import Toplevel
 
@@ -263,7 +278,7 @@ def run(controller, store):
                                              parent=dialog, default=messagebox.NO)
         finally:
             dialog.destroy()
-        if not confirmed:
+        if not confirmed or stopping:
             return
         selected = store.load().selected
         if selected and selected.address == device.address:
@@ -277,7 +292,7 @@ def run(controller, store):
         return summary(controller.snapshot(), translate, events.warnings())
 
     def diagnostics():
-        dialog = _dialog(translate("Diagnostics…"))
+        dialog = open_dialog(translate("Diagnostics…"))
         panel = ttk.Frame(dialog, padding=12)
         panel.pack(fill="both", expand=True)
         details = ttk.Label(panel, justify="left")
@@ -312,7 +327,7 @@ def run(controller, store):
         dialog.wait_window()
 
     def copy():
-        dialog = _dialog(APP_NAME)
+        dialog = open_dialog(APP_NAME)
         dialog.withdraw()
         try:
             dialog.clipboard_clear()
@@ -470,9 +485,18 @@ def run(controller, store):
                 self.update_menu()
             super()._on_notify(wparam, lparam)
 
-        def _on_stop(self, wparam, lparam):
+        def _on_stop(self, _wparam, _lparam):
+            nonlocal stopping
+            stopping = True
+            if active_dialog is not None:
+                # Tk's nested wait can hold WM_QUIT until the dialog is destroyed.
+                active_dialog.destroy()
+                return
+            self.finish_stop()
+
+        def finish_stop(self):
             events.detach(self._hwnd)
-            super()._on_stop(wparam, lparam)
+            super()._on_stop(0, 0)
 
     try:
         icon = TrayIcon()
