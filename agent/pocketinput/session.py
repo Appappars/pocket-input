@@ -14,6 +14,7 @@ from .protocol import (
     CAP_INPUT,
     CAP_POINTER,
     CAP_POINTER_FEEDBACK,
+    CAP_POINTER_LIVE,
     CAP_STATUS,
     CAP_TEXT,
     MOTION,
@@ -31,6 +32,7 @@ from .protocol import (
 
 LOG = logging.getLogger(__name__)
 BACKPRESSURE = 32
+POINTER_RECEIPT_INTERVAL_S = 0.5
 ALLOWED = RELIABLE | MOTION | {Kind.WHEEL, Kind.NOOP, Kind.HEARTBEAT, Kind.ACK, Kind.ERROR}
 
 
@@ -38,6 +40,12 @@ ALLOWED = RELIABLE | MOTION | {Kind.WHEEL, Kind.NOOP, Kind.HEARTBEAT, Kind.ACK, 
 class Work:
     frame: object
     settings: object
+
+
+@dataclass(frozen=True)
+class PointerUpdate:
+    state: PointerState
+    last_motion: float | None
 
 
 def droppable(frame):
@@ -97,11 +105,16 @@ class InputLane:
         return self.permitted.is_set() and not self.invalidate_requested.is_set() and not self.stop
 
     @property
-    def pointer_state(self):
+    def pointer_update(self):
         current = self.session
         if current is not None and current.monitors and self.enabled():
-            return current.pointer_state
+            return PointerUpdate(current.pointer_state, current.last_pointer_motion)
         return None
+
+    @property
+    def pointer_state(self):
+        update = self.pointer_update
+        return update.state if update is not None else None
 
     def cleanup_pending(self):
         with self.condition:
@@ -144,19 +157,26 @@ class InputLane:
             return
         now = time.monotonic()
         if self.session.step is not None and now >= self.session.calibration_deadline:
-            self.session.finish_calibration(accepted=False)
-            self.results.put(self.session.pointer_state)
+            self.session.finish_calibration(accepted=False, reason="timeout")
+            self.results.put(PointerUpdate(self.session.pointer_state, self.session.last_pointer_motion))
+        self.session.report_pointer_stall(now)
         if self.session.text.pending and now >= self.session.text.deadline:
             raise ProtocolError(Error.LENGTH, Kind.TEXT)
         self.injector.expire_mods(now, self.settings.sticky_timeout_s)
         if self.pending:
             work = self.pending.popleft()
             previous = self.session.pointer_state
-            response = self.session.handle(work.frame, work.settings)
+            try:
+                response = self.session.handle(work.frame, work.settings)
+            except (ProtocolError, InjectionFailure) as error:
+                if work.frame.kind in POINTER and self.enabled():
+                    reason = error.code.name if isinstance(error, ProtocolError) else "INJECT"
+                    LOG.warning("pointer_command_failed command=%s reason=%s", Kind(work.frame.kind).name, reason)
+                raise
             if response or work.frame.kind in RELIABLE or work.frame.kind == Kind.WHEEL:
                 self.results.put((work.frame, response))
             if self.session.pointer_state != previous:
-                self.results.put(self.session.pointer_state)
+                self.results.put(PointerUpdate(self.session.pointer_state, self.session.last_pointer_motion))
 
     def _run(self):
         while True:
@@ -204,7 +224,9 @@ def session(stream, device, controller, *, confirm_pairing=None, pairing_cancell
     reader, writer = Reader(stream, cancelled), Writer(stream)
     incoming = Sequencer()
     monitors = controller.backend.monitors() if stream.mode == "rfcomm" else []
-    available = CAP_INPUT | CAP_TEXT | CAP_STATUS | ((CAP_POINTER | CAP_POINTER_FEEDBACK) if monitors else 0)
+    available = CAP_INPUT | CAP_TEXT | CAP_STATUS
+    if monitors:
+        available |= CAP_POINTER | CAP_POINTER_FEEDBACK | CAP_POINTER_LIVE
     caps = authenticate(stream, reader, writer, device.key, available, incoming)
     if not caps & CAP_INPUT:
         raise ProtocolError(Error.VERSION)
@@ -233,10 +255,23 @@ def session(stream, device, controller, *, confirm_pairing=None, pairing_cancell
     ping = refresh = now
     results = None
     pointer_feedback = caps & CAP_POINTER and caps & CAP_POINTER_FEEDBACK
+    pointer_live = pointer_feedback and caps & CAP_POINTER_LIVE
+    reported_motion = None
+    receipt_sent_at = None
 
-    def send_pointer_state(value):
+    def send_pointer_state(value, motion_at=None):
+        nonlocal reported_motion, receipt_sent_at
         if pointer_feedback:
             writer.send(Kind.POINTER_STATUS, bytes((value, 0)))
+            reported_motion = motion_at if value == PointerState.MOVEMENT_APPLIED else None
+            receipt_sent_at = time.monotonic() if reported_motion is not None else None
+
+    def report_recent_motion(now):
+        if not pointer_live or receipt_sent_at is None or now - receipt_sent_at < POINTER_RECEIPT_INTERVAL_S:
+            return
+        if ((update := lane.pointer_update) is not None and update.state == PointerState.MOVEMENT_APPLIED
+                and update.last_motion is not None and update.last_motion != reported_motion):
+            send_pointer_state(update.state, update.last_motion)
 
     def drain():
         if results is None:
@@ -248,9 +283,9 @@ def session(stream, device, controller, *, confirm_pairing=None, pairing_cancell
                 return
             if isinstance(result, Exception):
                 raise result
-            if isinstance(result, PointerState):
+            if isinstance(result, PointerUpdate):
                 if lane.enabled() and not controller.lock_reason():
-                    send_pointer_state(result)
+                    send_pointer_state(result.state, result.last_motion)
                 continue
             frame, response = result
             if response is not None:
@@ -278,6 +313,8 @@ def session(stream, device, controller, *, confirm_pairing=None, pairing_cancell
                 controller.set_windows_locked(True)
                 reason = 2
             drain()
+            if state == 0 and not reason:
+                report_recent_motion(now)
             if state != reason or (reason == 0 and not lane.enabled()):
                 if reason == 0:
                     if lane.enable(settings, input_monitors):
@@ -288,6 +325,7 @@ def session(stream, device, controller, *, confirm_pairing=None, pairing_cancell
                 else:
                     lane.disable()
                     results = None
+                    receipt_sent_at = reported_motion = None
                     cleanup_deadline = now + 0.2
                 if state != reason:
                     state = reason

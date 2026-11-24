@@ -1,3 +1,4 @@
+import logging
 import struct
 from types import SimpleNamespace
 
@@ -58,7 +59,8 @@ def test_absolute_position_accounts_for_negative_desktop_origin():
     assert absolute_position(monitors, 0, 1919, 1079) == (65535, 65535)
 
 
-def test_pointer_feedback_requires_calibration_and_a_successful_move_on_that_display():
+def test_pointer_feedback_requires_calibration_and_a_successful_move_on_that_display(caplog):
+    caplog.set_level(logging.INFO, logger="pocketinput.injector")
     backend = Backend()
     monitors = [Monitor(0, 0, 1920, 1080, True), Monitor(1920, 0, 1920, 1080)]
     marker = SimpleNamespace(show=lambda *_: None, hide=lambda: True)
@@ -82,6 +84,11 @@ def test_pointer_feedback_requires_calibration_and_a_successful_move_on_that_dis
         handle(Kind.CAL_CORNER, bytes((step, 0, 0, 0, 0)))
     handle(Kind.CAL_END, finish)
     assert pointer.pointer_state == PointerState.READY
+    assert pointer.last_pointer_motion is None
+    stalled_at = pointer.first_motion_deadline
+    pointer.report_pointer_stall(stalled_at)
+    pointer.report_pointer_stall(stalled_at + 1)
+    assert caplog.messages.count("pointer_no_applied_movement_after_calibration") == 1
     with pytest.raises(ProtocolError) as failure:
         handle(Kind.CAL_BEGIN, b"\x01\x01")
     assert failure.value.code == Error.BUSY
@@ -91,13 +98,24 @@ def test_pointer_feedback_requires_calibration_and_a_successful_move_on_that_dis
     with pytest.raises(InjectionFailure):
         move(0)
     assert pointer.pointer_state == PointerState.READY
+    assert pointer.last_pointer_motion is None
     backend.limit = None
     move(0)
+    move(0)
     assert pointer.pointer_state == PointerState.MOVEMENT_APPLIED
+    assert pointer.last_pointer_motion is not None
+    assert caplog.messages.count("pointer_first_movement_applied") == 1
+    last_motion = pointer.last_pointer_motion
+    handle(Kind.CAL_BEGIN, b"\x01\x00")
+    handle(Kind.CAL_END, b"\x01\x00\x00")
+    assert pointer.pointer_state == PointerState.READY
+    assert pointer.last_pointer_motion == last_motion
+    assert "pointer_calibration_stopped reason=cancelled" in caplog.messages
     handle(Kind.CAL_BEGIN, b"\x01\x00")
     handle(Kind.RECENTER, bytes(5))
     handle(Kind.CAL_END, finish)
     assert pointer.pointer_state == PointerState.READY
+    assert pointer.last_pointer_motion is None
 
 
 def test_unicode_prints_lowercase_and_surrogates_after_suspending_modifiers():

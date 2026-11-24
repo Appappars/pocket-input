@@ -13,6 +13,7 @@ from pocketinput.protocol import (
     CAP_INPUT,
     CAP_POINTER,
     CAP_POINTER_FEEDBACK,
+    CAP_POINTER_LIVE,
     CAP_STATUS,
     CAP_TEXT,
     Error,
@@ -148,8 +149,8 @@ def test_bluetooth_session_delivers_unicode_once_and_releases_owned_input_on_eof
     ]
 
 
-@pytest.mark.parametrize("feedback", [True, False])
-def test_pointer_calibration_confirms_applied_movement_only_to_capable_peer(feedback):
+@pytest.mark.parametrize(("feedback", "live"), [(False, False), (True, False), (True, True), (False, True)])
+def test_pointer_calibration_confirms_applied_movement_only_to_capable_peer(feedback, live):
     controller = Controller()
     controller.marker.show = lambda _x, _y: None
     device = SimpleNamespace(key=bytes(range(16)), name="test phone")
@@ -160,6 +161,15 @@ def test_pointer_calibration_confirms_applied_movement_only_to_capable_peer(feed
 
     endpoints = socket.socketpair()
     pc, phone = map(SocketStream, endpoints)
+    write = pc.write
+    movement_receipts = []
+
+    def record_movement_receipt(data):
+        if len(data) == 6 and data[1] == Kind.POINTER_STATUS and data[4] == PointerState.MOVEMENT_APPLIED:
+            movement_receipts.append(monotonic())
+        write(data)
+
+    pc.write = record_movement_receipt
     worker = threading.Thread(target=serve, daemon=True)
     worker.start()
     try:
@@ -181,7 +191,11 @@ def test_pointer_calibration_confirms_applied_movement_only_to_capable_peer(feed
         windows_nonce, android_nonce = challenge[4:20], bytes(range(16, 32))
         phone.write(auth_record(1, android_nonce, auth_tag(device.key, b"android", "rfcomm", windows_nonce, android_nonce)))
         reader.exact(28)
-        caps = CAP_INPUT | CAP_STATUS | CAP_POINTER | (CAP_POINTER_FEEDBACK if feedback else 0)
+        caps = CAP_INPUT | CAP_STATUS | CAP_POINTER
+        if feedback:
+            caps |= CAP_POINTER_FEEDBACK
+        if live:
+            caps |= CAP_POINTER_LIVE
         writer.send(Kind.HELLO, bytes((1, 1, caps)))
         expect(Kind.HELLO)
         expect(Kind.STATUS, b"\x00\x00")
@@ -203,13 +217,24 @@ def test_pointer_calibration_confirms_applied_movement_only_to_capable_peer(feed
 
         writer.send(Kind.ABS, struct.pack("<HHBB", 1919, 1079, 0, 0))
         pointer_status(PointerState.MOVEMENT_APPLIED)
+        writer.send(Kind.ABS, struct.pack("<HHBB", 1900, 1079, 0, 0))
+        if feedback and live:
+            pointer_status(PointerState.MOVEMENT_APPLIED)
+            assert len(movement_receipts) == 2
+            assert movement_receipts[1] - movement_receipts[0] >= 0.5
+            with pytest.raises(TimeoutError):
+                deadline = monotonic() + 0.6
+                while (frame := reader.until(reader.frame, deadline)).kind == Kind.HEARTBEAT:
+                    pass
+                pytest.fail(f"Unexpected idle frame {frame.kind}")
         writer.send(Kind.KEY, b"\x00\x04\x00")
-        expect(Kind.ACK, b"\x08\x00\x00")
+        expect(Kind.ACK, b"\x09\x00\x00")
         assert controller.backend.events[0] == Event("absolute", 65535, 65535)
 
         controller.reason = 3
         expect(Kind.STATUS, b"\x01\x03")
-        assert controller.lane.pointer_state is None
+        assert controller.lane.pointer_update is None
+        assert len(movement_receipts) == (2 if feedback and live else int(feedback))
     finally:
         with suppress(OSError):
             endpoints[1].shutdown(socket.SHUT_WR)

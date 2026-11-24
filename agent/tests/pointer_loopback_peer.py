@@ -1,0 +1,84 @@
+"""Test peer for PointerLoopbackTest. Records input instead of calling Win32."""
+
+import socket
+import sys
+from contextlib import suppress
+from pathlib import Path
+from types import SimpleNamespace
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from pocketinput.injector import Injector, Monitor
+from pocketinput.session import InputLane, session
+
+
+class Stream:
+    mode = "rfcomm"
+
+    def __init__(self, socket_):
+        self.socket = socket_
+        self.socket.settimeout(0.03)
+
+    def read(self, size):
+        return self.socket.recv(size)
+
+    def write(self, data):
+        self.socket.sendall(data)
+
+
+class RecordingBackend:
+    def __init__(self):
+        self.events = []
+
+    def monitors(self):
+        return [Monitor(0, 0, 1920, 1080, True), Monitor(-1280, -120, 1280, 1024)]
+
+    def interactive(self):
+        return True
+
+    def send(self, events):
+        self.events.extend(events)
+        return len(events)
+
+
+class Controller:
+    def __init__(self):
+        self.backend = RecordingBackend()
+        self.marker = SimpleNamespace(show=lambda _x, _y: None, hide=lambda: None)
+        self.lane = InputLane(Injector(self.backend), self.marker)
+        self.settings = SimpleNamespace(sticky_timeout_s=8, idle_lock_s=600)
+
+    def reload(self, _device):
+        return self.settings
+
+    def authenticated(self, _name, _mode):
+        pass
+
+    def link_state(self, _reason):
+        pass
+
+    def count(self, _name):
+        pass
+
+    def cancelled(self):
+        return False
+
+    def lock_reason(self):
+        return 0
+
+
+def main(port):
+    controller = Controller()
+    device = SimpleNamespace(key=bytes(range(16)), name="synthetic phone")
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=5) as connection, suppress(EOFError, ConnectionResetError):
+            session(Stream(connection), device, controller)
+    finally:
+        controller.lane.close()
+    for event in controller.backend.events:
+        if event.kind == "absolute":
+            print(f"ABS {event.x} {event.y}")
+
+
+if __name__ == "__main__":
+    main(int(sys.argv[1]))

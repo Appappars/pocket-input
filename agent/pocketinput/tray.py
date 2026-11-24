@@ -14,7 +14,14 @@ from .config import ConfigError
 from .diagnostics_dialog import show_diagnostics
 from .pairing_dialog import show_pairing
 from .revoke_dialog import confirm_revoke
-from .tray_status import APP_NAME, APP_TITLE, connection_label, display_text, summary
+from .tray_status import (
+    APP_NAME,
+    APP_TITLE,
+    connection_label,
+    display_text,
+    pointer_line,
+    summary,
+)
 from .tray_strings import RUSSIAN
 
 STARTUP_PATH = r"Software\Microsoft\Windows\CurrentVersion\Run"
@@ -338,6 +345,8 @@ def run(controller, store):
         saved = settings()
         yield item(APP_TITLE, None, enabled=False)
         yield item(status(snapshot), None, enabled=False)
+        if snapshot.get("pointer") not in (None, "unavailable"):
+            yield item(pointer_line(snapshot, translate), None, enabled=False)
         yield menu.SEPARATOR
         has_phone = bool(saved and saved.selected)
         pairing_pending = bool(snapshot.get("pairing_pending"))

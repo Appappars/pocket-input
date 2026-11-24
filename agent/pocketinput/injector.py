@@ -1,11 +1,15 @@
 """Translate authenticated packets into Windows input and track owned presses."""
 
+import logging
 import math
 import struct
 import time
 from dataclasses import dataclass
 
 from .protocol import Error, Kind, PointerState, ProtocolError, TextChunks
+
+LOG = logging.getLogger(__name__)
+FIRST_MOTION_WAIT_S = 5
 
 # USB keyboard page 0x07 to Win32 set-1 scan codes, including E0-prefixed keys.
 SCANS = {
@@ -201,7 +205,9 @@ class InputSession:
         self.step = None
         self.calibration_deadline = 0.0
         self.pointer_state = PointerState.NEEDS_CALIBRATION
-        self.previous_pointer_state = self.pointer_state
+        self.last_pointer_motion = None
+        self.first_motion_deadline = None
+        self.reported_other_display = False
 
     def target(self, step: int) -> tuple[Kind, bytes]:
         monitor = self.monitors[self.display]
@@ -215,17 +221,29 @@ class InputSession:
         self.step = step
         return Kind.ANCHOR, struct.pack("<HHBB", x, y, self.display, step)
 
-    def finish_calibration(self, *, accepted: bool) -> None:
+    def finish_calibration(self, *, accepted: bool, reason: str = "rejected") -> None:
         if self.marker.hide() is False:
             raise InjectionFailure
         if accepted:
             self.calibrated_display = self.display
             self.pointer_state = PointerState.READY
+            self.last_pointer_motion = None
+            self.first_motion_deadline = time.monotonic() + FIRST_MOTION_WAIT_S
+            self.reported_other_display = False
+            LOG.info("pointer_calibration_accepted")
         else:
-            self.pointer_state = self.previous_pointer_state
+            self.pointer_state = PointerState.READY if self.calibrated_display is not None else PointerState.NEEDS_CALIBRATION
+            LOG.info("pointer_calibration_stopped reason=%s", reason)
         self.step = None
 
+    def report_pointer_stall(self, now: float) -> None:
+        if self.step is None and self.first_motion_deadline is not None and now >= self.first_motion_deadline:
+            self.first_motion_deadline = None
+            LOG.info("pointer_no_applied_movement_after_calibration")
+
     def clear(self) -> None:
+        if self.step is not None:
+            LOG.info("pointer_calibration_stopped reason=session_ended")
         self.marker.hide()
         self.step = None
         self.text = TextChunks()
@@ -241,7 +259,15 @@ class InputSession:
             if self.step is None:
                 self.injector.send([Event("absolute", *absolute_position(self.monitors, monitor, x, y))])
                 if monitor == self.calibrated_display:
+                    first = self.last_pointer_motion is None
+                    self.last_pointer_motion = time.monotonic()
+                    self.first_motion_deadline = None
                     self.pointer_state = PointerState.MOVEMENT_APPLIED
+                    if first:
+                        LOG.info("pointer_first_movement_applied")
+                elif not self.reported_other_display:
+                    self.reported_other_display = True
+                    LOG.info("pointer_movement_applied_without_matching_calibration")
         elif kind == Kind.BUTTON:
             self.injector.click(data)
         elif kind == Kind.WHEEL:
@@ -262,7 +288,7 @@ class InputSession:
                 raise ProtocolError(Error.BUSY, kind)
             self.display = display
             if self.step is None:
-                self.previous_pointer_state = self.pointer_state
+                LOG.info("pointer_calibration_started mode=%s", "full" if mode == 0 else "recenter")
             self.pointer_state = PointerState.CALIBRATING
             # Android times out the full calibration at 90 s and then sends cancel.
             self.calibration_deadline = time.monotonic() + 95
@@ -279,5 +305,5 @@ class InputSession:
             if data[0] == 0 and self.step not in {4, 6}:
                 raise ProtocolError(Error.BUSY, kind)
             if self.step is not None:
-                self.finish_calibration(accepted=data[0] == 0)
+                self.finish_calibration(accepted=data[0] == 0, reason="cancelled" if data[0] == 1 else "rejected")
         return None

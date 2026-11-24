@@ -25,7 +25,7 @@ ERROR_LABELS = {
 POINTER_LABELS = {
     "needs_calibration": "Calibration required",
     "calibrating": "Calibrating",
-    "ready": "Calibration accepted",
+    "ready": "Calibration accepted. Waiting for the first movement",
     "movement_applied": "Windows accepted movement",
 }
 
@@ -44,14 +44,24 @@ def connection_label(snapshot: Mapping, translate) -> str:
 
 def _pointer_label(snapshot, translate):
     state = str(snapshot.get("state", "")).lower()
+    pointer = snapshot.get("pointer")
+    age = snapshot.get("pointer_motion_age_s")
     if snapshot.get("locked") or state in ("locked", "paused", "blocked", "cleanup_pending"):
         label = "Input is locked"
     elif state not in ("active", "ready", "connected"):
         label = "No active connection"
+    elif pointer in ("ready", "movement_applied") and age is not None:
+        if age >= 2:
+            return translate("Last movement accepted {seconds} s ago").format(seconds=int(age))
+        label = POINTER_LABELS["movement_applied"]
     else:
         unavailable = "Unavailable over BLE" if snapshot.get("mode") == "ble" else "Unavailable"
-        label = POINTER_LABELS.get(snapshot.get("pointer"), unavailable)
+        label = POINTER_LABELS.get(pointer, unavailable)
     return translate(label)
+
+
+def pointer_line(snapshot, translate):
+    return f"{translate('Pointer')}: {_pointer_label(snapshot, translate)}"
 
 
 def summary(snapshot: Mapping, translate=lambda value: value, warnings=()) -> str:
@@ -59,7 +69,7 @@ def summary(snapshot: Mapping, translate=lambda value: value, warnings=()) -> st
     mode = mode.upper() if mode == "ble" else "RFCOMM" if mode == "rfcomm" else "…"
     lines = [APP_TITLE, f"Windows {platform.release()}",
              f"{translate('State')}: {connection_label(snapshot, translate)}", f"{translate('Transport')}: {mode}",
-             f"{translate('Pointer')}: {_pointer_label(snapshot, translate)}"]
+             pointer_line(snapshot, translate)]
     if snapshot.get("error"):
         reason = display_text(snapshot["error"])
         lines.append(f"{translate('Error')}: {translate(ERROR_LABELS.get(reason, reason))}")

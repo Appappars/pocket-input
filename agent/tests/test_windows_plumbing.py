@@ -203,6 +203,11 @@ class TrayTests(unittest.TestCase):
         self.assertIn("Указка: Windows приняла движение", tray.summary(
             {**active, "pointer": "movement_applied"}, lambda value: RUSSIAN.get(value, value),
         ))
+        recent = {**active, "pointer": "movement_applied", "pointer_motion_age_s": 0.5}
+        self.assertIn("Pointer: Windows accepted movement", tray.summary(recent))
+        self.assertIn("Указка: Последнее движение принято 9 с назад", tray.summary(
+            {**recent, "pointer_motion_age_s": 9.25}, lambda value: RUSSIAN.get(value, value),
+        ))
 
     @unittest.skipUnless(os.name == "nt", "Requires pystray Windows backend")
     def test_win32_menu_wires_reconnect_updates_and_exit_without_opening_windows(self):
@@ -211,7 +216,9 @@ class TrayTests(unittest.TestCase):
         except ImportError:
             self.skipTest("pystray not installed")
         controller = Mock()
-        controller.snapshot.return_value = {"state": "active", "mode": "rfcomm", "update_available": True}
+        controller.snapshot.return_value = {
+            "state": "active", "mode": "rfcomm", "update_available": True, "pointer": "needs_calibration",
+        }
         device = config.Device("Phone", ADDRESS, KEY)
         store = Mock()
         store.load.return_value = config.Settings((device,), device)
@@ -225,6 +232,10 @@ class TrayTests(unittest.TestCase):
             self.assertTrue(icon.title.startswith(f"Pocket Input {__version__}"))
             version, = (entry for entry in icon.menu if entry.text == f"Pocket Input {__version__}")
             self.assertFalse(version.enabled)
+            pointer, = (entry for entry in icon.menu if entry.text in (
+                "Pointer: Calibration required", "Указка: Нужна калибровка",
+            ))
+            self.assertFalse(pointer.enabled)
             with patch.object(icon, "refresh"), patch.object(icon, "notify"), patch.object(icon, "stop") as stop:
                 icon.update_check_after = float("inf")
                 label = "Updates require a release key"
