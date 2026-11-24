@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_pointer_placement">Pointer</string>
+    <string name="settings_pointer_scroll_side">Scroll strip</string>
+    <string name="settings_pointer_keyboard_corner">Keyboard button</string>
+    <string name="settings_pointer_left">Left</string>
+    <string name="settings_pointer_right">Right</string>
+    <string name="settings_pointer_top_left">Top left</string>
+    <string name="settings_pointer_top_right">Top right</string>
+    <string name="settings_pointer_bottom_left">Bottom left</string>
+    <string name="settings_pointer_bottom_right">Bottom right</string>
+</resources>

@@ -29,6 +29,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,14 +40,17 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import dev.pocketinput.R
+import dev.pocketinput.data.PointerKeyboardCorner
 import dev.pocketinput.hid.LinkSnapshot
 
 internal enum class WorkspaceMode(val label: Int) {
@@ -65,31 +69,46 @@ internal fun ControlWorkspace(
     onOpenDiagnostics: () -> Unit,
     onOpenConnection: () -> Unit,
     pointerKeyboard: Boolean,
+    pointerKeyboardCorner: PointerKeyboardCorner,
     onTogglePointerKeyboard: (Boolean) -> Unit,
     content: @Composable BoxScope.() -> Unit,
 ) {
     BoxWithConstraints(modifier = Modifier.fillMaxSize().imePadding()) {
         val compact = maxHeight < 330.dp
+        val showKeyboardButton = mode == WorkspaceMode.POINTER
+        val keyboardAtTop = pointerKeyboardCorner == PointerKeyboardCorner.TOP_LEFT ||
+            pointerKeyboardCorner == PointerKeyboardCorner.TOP_RIGHT
+        val keyboardAtLeft = pointerKeyboardCorner == PointerKeyboardCorner.TOP_LEFT ||
+            pointerKeyboardCorner == PointerKeyboardCorner.BOTTOM_LEFT
+        val keyboardAtHeaderStart = keyboardAtLeft == (LocalLayoutDirection.current == LayoutDirection.Ltr)
+        val focusOnEditor = showKeyboardButton && pointerKeyboard && maxHeight < 144.dp
+        val keyboardToggle: @Composable () -> Unit = {
+            KeyboardToggle(pointerKeyboard, link.isConnected, onTogglePointerKeyboard)
+        }
         Column(
             modifier = Modifier.fillMaxSize()
                 .padding(horizontal = 16.dp, vertical = if (compact) 4.dp else 8.dp),
             verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 10.dp),
         ) {
-            if (compact) {
+            if (focusOnEditor) {
+                if (keyboardAtTop) KeyboardDock(keyboardAtLeft, keyboardToggle)
+            } else if (compact) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
+                    if (showKeyboardButton && keyboardAtTop && keyboardAtHeaderStart) keyboardToggle()
                     ModeTabs(mode, pointerAvailable, onSelectMode, Modifier.weight(1f))
-                    if (mode == WorkspaceMode.POINTER) KeyboardToggle(pointerKeyboard, link.isConnected, onTogglePointerKeyboard)
                     WorkspaceMenu(onOpenSettings, onOpenDiagnostics, onOpenConnection)
+                    if (showKeyboardButton && keyboardAtTop && !keyboardAtHeaderStart) keyboardToggle()
                 }
             } else {
                 Row(
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    if (showKeyboardButton && keyboardAtTop && keyboardAtHeaderStart) keyboardToggle()
                     Column(modifier = Modifier.weight(1f)) {
                         Text(stringResource(R.string.workspace_title), style = MaterialTheme.typography.titleLarge)
                         Row(
@@ -114,13 +133,24 @@ internal fun ControlWorkspace(
                             )
                         }
                     }
-                    if (mode == WorkspaceMode.POINTER) KeyboardToggle(pointerKeyboard, link.isConnected, onTogglePointerKeyboard)
                     WorkspaceMenu(onOpenSettings, onOpenDiagnostics, onOpenConnection)
+                    if (showKeyboardButton && keyboardAtTop && !keyboardAtHeaderStart) keyboardToggle()
                 }
                 ModeTabs(mode, pointerAvailable, onSelectMode, Modifier.fillMaxWidth())
             }
             Box(modifier = Modifier.fillMaxWidth().weight(1f), content = content)
+            if (showKeyboardButton && !keyboardAtTop) KeyboardDock(keyboardAtLeft, keyboardToggle)
         }
+    }
+}
+
+@Composable
+private fun KeyboardDock(left: Boolean, content: @Composable () -> Unit) {
+    Box(
+        modifier = Modifier.fillMaxWidth(),
+        contentAlignment = if (left) AbsoluteAlignment.CenterLeft else AbsoluteAlignment.CenterRight,
+    ) {
+        content()
     }
 }
 
@@ -166,7 +196,11 @@ private fun ModeTabs(
 private fun KeyboardToggle(checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val label = stringResource(if (checked) R.string.workspace_hide_keyboard else R.string.workspace_show_keyboard)
-    val color = if (checked) colors.onPrimaryContainer else colors.onSurfaceVariant
+    val color = when {
+        !enabled -> colors.onSurface.copy(alpha = 0.38f)
+        checked -> colors.onPrimaryContainer
+        else -> colors.onSurfaceVariant
+    }
     IconToggleButton(
         checked = checked,
         onCheckedChange = onChange,
@@ -175,7 +209,7 @@ private fun KeyboardToggle(checked: Boolean, enabled: Boolean, onChange: (Boolea
     ) {
         Box(
             modifier = Modifier.size(36.dp).background(
-                if (checked) colors.primaryContainer else colors.surface.copy(alpha = 0f),
+                if (checked) colors.primaryContainer else colors.surfaceContainerHigh,
                 CircleShape,
             ),
             contentAlignment = Alignment.Center,

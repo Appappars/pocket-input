@@ -93,6 +93,12 @@ fun SettingsScreen(
                 HorizontalDivider()
                 Spacer(Modifier.height(8.dp))
 
+                PointerPlacementSettings(state, onChange)
+
+                Spacer(Modifier.height(16.dp))
+                HorizontalDivider()
+                Spacer(Modifier.height(8.dp))
+
                 Text(
                     text = stringResource(R.string.settings_gestures),
                     style = MaterialTheme.typography.titleSmall,

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_pointer_placement">Указка</string>
+    <string name="settings_pointer_scroll_side">Полоса прокрутки</string>
+    <string name="settings_pointer_keyboard_corner">Кнопка клавиатуры</string>
+    <string name="settings_pointer_left">Слева</string>
+    <string name="settings_pointer_right">Справа</string>
+    <string name="settings_pointer_top_left">Сверху слева</string>
+    <string name="settings_pointer_top_right">Сверху справа</string>
+    <string name="settings_pointer_bottom_left">Снизу слева</string>
+    <string name="settings_pointer_bottom_right">Снизу справа</string>
+</resources>

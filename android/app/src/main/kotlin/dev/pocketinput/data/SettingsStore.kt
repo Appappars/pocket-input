@@ -3,6 +3,24 @@ package dev.pocketinput.data
 import android.content.Context
 import android.content.SharedPreferences
 
+enum class PointerScrollSide {
+    LEFT, RIGHT;
+
+    companion object {
+        internal fun fromStored(value: String?): PointerScrollSide =
+            entries.firstOrNull { it.name == value } ?: RIGHT
+    }
+}
+
+enum class PointerKeyboardCorner {
+    TOP_LEFT, TOP_RIGHT, BOTTOM_LEFT, BOTTOM_RIGHT;
+
+    companion object {
+        internal fun fromStored(value: String?): PointerKeyboardCorner =
+            entries.firstOrNull { it.name == value } ?: BOTTOM_RIGHT
+    }
+}
+
 /**
  * Состояние настроек фазы 1.
  *
@@ -27,6 +45,8 @@ data class SettingsState(
     /** Порог «тап или перетаскивание» для одного пальца, dp. */
     val tapSlopDp: Float = 8f,
     val relativePointer: Boolean = false,
+    val pointerScrollSide: PointerScrollSide = PointerScrollSide.RIGHT,
+    val pointerKeyboardCorner: PointerKeyboardCorner = PointerKeyboardCorner.BOTTOM_RIGHT,
 ) {
     companion object {
         const val SENSITIVITY_MIN = 0.2f
@@ -107,6 +127,8 @@ class SettingsStore(context: Context) {
             prefs.getFloat(KEY_TAP_SLOP_DP, SettingsState().tapSlopDp),
         ),
         relativePointer = prefs.getBoolean(KEY_RELATIVE_POINTER, false),
+        pointerScrollSide = PointerScrollSide.fromStored(readString(KEY_POINTER_SCROLL_SIDE)),
+        pointerKeyboardCorner = PointerKeyboardCorner.fromStored(readString(KEY_POINTER_KEYBOARD_CORNER)),
     )
 
     /** Сохраняет настройки; значения клампятся, чтобы битое состояние не попало на диск. */
@@ -122,7 +144,15 @@ class SettingsStore(context: Context) {
             .putInt(KEY_LONG_PRESS_MS, SettingsState.clampLongPress(state.longPressMs))
             .putFloat(KEY_TAP_SLOP_DP, SettingsState.clampTapSlop(state.tapSlopDp))
             .putBoolean(KEY_RELATIVE_POINTER, state.relativePointer)
+            .putString(KEY_POINTER_SCROLL_SIDE, state.pointerScrollSide.name)
+            .putString(KEY_POINTER_KEYBOARD_CORNER, state.pointerKeyboardCorner.name)
             .apply()
+    }
+
+    private fun readString(key: String): String? = try {
+        prefs.getString(key, null)
+    } catch (_: ClassCastException) {
+        null
     }
 
     private companion object {
@@ -137,5 +167,7 @@ class SettingsStore(context: Context) {
         const val KEY_LONG_PRESS_MS = "long_press_ms"
         const val KEY_TAP_SLOP_DP = "tap_slop_dp"
         const val KEY_RELATIVE_POINTER = "relative_pointer"
+        const val KEY_POINTER_SCROLL_SIDE = "pointer_scroll_side"
+        const val KEY_POINTER_KEYBOARD_CORNER = "pointer_keyboard_corner"
     }
 }

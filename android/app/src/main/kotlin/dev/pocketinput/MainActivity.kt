@@ -241,7 +241,11 @@ class MainActivity : ComponentActivity() {
                                 onOpenDiagnostics = { goTo(Screen.DIAGNOSTICS) },
                                 onOpenConnection = { goTo(Screen.CONNECT) },
                                 pointerKeyboard = showPointerKeyboard,
-                                onTogglePointerKeyboard = { showPointerKeyboard = it },
+                                pointerKeyboardCorner = settings.pointerKeyboardCorner,
+                                onTogglePointerKeyboard = {
+                                    showPointerKeyboard = it
+                                    if (!it) ime?.hide()
+                                },
                             ) {
                                 WorkspaceContent(
                                     checkNotNull(screen.mode), transport, settings, pointerCalibration, showPointerKeyboard,
