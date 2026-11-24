@@ -15,35 +15,48 @@ def qr_image(payload):
 
 def show_pairing(dialog, controller, translate):
     from tkinter import StringVar, ttk
+    from tkinter.font import nametofont
 
     from PIL import ImageTk
 
-    panel = ttk.Frame(dialog, padding=16)
-    panel.grid(sticky="nsew")
+    padding = 16
+    code_font = nametofont("TkFixedFont", root=dialog)
+    min_width = max(370, code_font.measure("0" * 39) + 2 * padding + 20)
+    panel = ttk.Frame(dialog, padding=padding)
+    panel.grid(row=0, column=0, sticky="nsew")
     dialog.columnconfigure(0, weight=1)
     panel.columnconfigure(0, weight=1)
-    dialog.minsize(370, 0)
+    dialog.minsize(min_width, 0)
+    dialog.resizable(True, False)
     choices = []
     attempt = None
     image = None
 
-    ttk.Label(panel, text=translate("Bluetooth phone")).grid(sticky="w")
-    phone = ttk.Combobox(panel, state="readonly", width=42)
-    phone.grid(sticky="ew", pady=(4, 8))
+    ttk.Label(panel, text=translate("Bluetooth phone")).grid(row=0, column=0, sticky="w")
+    phone = ttk.Combobox(panel, state="readonly", width=28)
+    phone.grid(row=1, column=0, sticky="ew", pady=(4, 8))
 
     status = StringVar(master=dialog)
-    ttk.Label(panel, textvariable=status, wraplength=360, justify="left").grid(sticky="ew", pady=(8, 4))
+    status_label = ttk.Label(panel, textvariable=status, wraplength=min_width - 2 * padding, justify="left")
+    status_label.grid(row=3, column=0, sticky="ew", pady=(8, 4))
+
+    def wrap_status(event):
+        width = max(1, event.width - 2 * padding)
+        if int(status_label.cget("wraplength")) != width:
+            status_label.configure(wraplength=width)
+
+    panel.bind("<Configure>", wrap_status)
     qr = ttk.Label(panel, anchor="center")
-    qr.grid(sticky="ew", pady=4)
+    qr.grid(row=4, column=0, sticky="ew", pady=(4, 10))
     qr.grid_remove()
     code = StringVar(master=dialog)
-    manual = ttk.Entry(panel, state="readonly", textvariable=code, justify="center")
-    manual.grid(sticky="ew", pady=(4, 8))
+    manual = ttk.Entry(panel, state="readonly", textvariable=code, justify="center", font=code_font)
+    manual.grid(row=6, column=0, sticky="ew", pady=(4, 8))
     manual.grid_remove()
     ble_address = StringVar(master=dialog)
 
     actions = ttk.Frame(panel)
-    actions.grid(sticky="ew", pady=(6, 0))
+    actions.grid(row=2, column=0, sticky="ew", pady=(4, 0))
 
     def erase_code():
         nonlocal image
@@ -52,7 +65,17 @@ def show_pairing(dialog, controller, translate):
         manual.grid_remove()
         code.set("")
         image = None
-        reveal.state(["disabled"])
+        reveal.grid_remove()
+
+    def update_actions():
+        available = ["!disabled"] if phone.current() >= 0 else ["disabled"]
+        draw.state(available)
+        ble_toggle.state(available)
+
+    def reset_advanced():
+        ble_address.set("")
+        advanced.grid_remove()
+        ble_toggle.configure(text=translate("BLE settings"))
 
     def refresh():
         nonlocal choices
@@ -70,7 +93,9 @@ def show_pairing(dialog, controller, translate):
             phone.current(0)
         else:
             phone.set("")
-        draw.state(["!disabled"] if phone.current() >= 0 else ["disabled"])
+        if phone.get() != previous:
+            reset_advanced()
+        update_actions()
         status.set(translate(
             "Choose the phone you paired in Windows Bluetooth settings." if labels
             else "Pair the phone in Windows Bluetooth settings, then refresh the list."
@@ -80,16 +105,19 @@ def show_pairing(dialog, controller, translate):
         state, remaining = controller.pairing_status(attempt)
         if state == "pending":
             minutes, seconds = divmod(math.ceil(remaining), 60)
-            status.set(translate("In Pocket Input on your phone, scan this code. Time left {time}.").format(
+            message = translate("In Pocket Input on your phone, scan this code. Time left {time}.").format(
                 time=f"{minutes}:{seconds:02d}",
-            ))
+            )
+            if status.get() != message:
+                status.set(message)
             dialog.after(250, poll)
             return
         erase_code()
         phone.state(["!disabled"])
-        refresh_button.state(["!disabled"])
-        draw.state(["!disabled"])
-        ble_toggle.state(["!disabled"])
+        actions.grid()
+        ble_toggle.grid()
+        update_actions()
+        close.configure(text=translate("Close"))
         status.set(translate({
             "paired": "Phone saved. You can close this window.",
             "expired": "The code expired. Show a new QR code to try again.",
@@ -113,11 +141,12 @@ def show_pairing(dialog, controller, translate):
         qr.configure(image=image)
         qr.grid()
         phone.state(["disabled"])
-        draw.state(["disabled"])
-        refresh_button.state(["disabled"])
-        ble_toggle.state(["disabled"])
+        actions.grid_remove()
+        ble_toggle.grid_remove()
         advanced.grid_remove()
-        reveal.state(["!disabled"])
+        reveal.grid()
+        close.configure(text=translate("Cancel pairing"))
+        reveal.focus_set()
         poll()
 
     def reveal_code():
@@ -127,33 +156,45 @@ def show_pairing(dialog, controller, translate):
             manual.focus_set()
 
     def cancel():
-        if attempt is not None:
-            controller.cancel_pairing(attempt)
         dialog.destroy()
 
     draw = ttk.Button(actions, text=translate("Show QR code"), command=show_code)
     draw.pack(side="left", padx=(0, 6))
     draw.state(["disabled"])
-    refresh_button = ttk.Button(actions, text=translate("Refresh phones"), command=refresh)
-    refresh_button.pack(side="left")
-    ttk.Button(actions, text=translate("Close"), command=cancel).pack(side="right")
+    ttk.Button(actions, text=translate("Refresh phones"), command=refresh).pack(side="left")
     reveal = ttk.Button(panel, text=translate("Show manual code"), command=reveal_code)
-    reveal.grid(sticky="w", pady=(6, 0))
-    reveal.state(["disabled"])
+    reveal.grid(row=5, column=0, sticky="w")
+    reveal.grid_remove()
     advanced = ttk.Frame(panel)
-    advanced.grid(sticky="ew", pady=4)
+    advanced.grid(row=8, column=0, sticky="ew", pady=4)
     advanced.grid_remove()
     ttk.Label(advanced, text=translate("BLE address (optional)")).pack(anchor="w")
     ttk.Entry(advanced, textvariable=ble_address).pack(anchor="w", fill="x")
-    ble_toggle = ttk.Button(panel, text=translate("BLE settings"), command=advanced.grid)
-    ble_toggle.grid(sticky="w", pady=(4, 0))
 
-    phone.bind("<<ComboboxSelected>>", lambda _: draw.state(["!disabled"]))
+    def toggle_advanced():
+        if advanced.winfo_manager():
+            advanced.grid_remove()
+            ble_toggle.configure(text=translate("BLE settings"))
+        else:
+            advanced.grid()
+            ble_toggle.configure(text=translate("Hide BLE settings"))
+
+    ble_toggle = ttk.Button(panel, text=translate("BLE settings"), command=toggle_advanced)
+    ble_toggle.grid(row=7, column=0, sticky="w", pady=(4, 0))
+    ble_toggle.state(["disabled"])
+    close = ttk.Button(panel, text=translate("Close"), command=cancel)
+    close.grid(row=9, column=0, sticky="e", pady=(10, 0))
+
+    def select_phone(_event):
+        reset_advanced()
+        update_actions()
+
+    phone.bind("<<ComboboxSelected>>", select_phone)
     dialog.bind("<Escape>", lambda _: cancel())
     dialog.protocol("WM_DELETE_WINDOW", cancel)
     try:
         refresh()
-        phone.focus_set()
+        (draw if phone.current() >= 0 else phone).focus_set()
         dialog.wait_window()
     finally:
         if attempt is not None:

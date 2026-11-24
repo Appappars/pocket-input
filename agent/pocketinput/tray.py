@@ -14,6 +14,7 @@ from threading import Thread
 
 from . import __version__
 from .config import ConfigError
+from .diagnostics_dialog import show_diagnostics
 from .pairing_dialog import show_pairing
 from .tray_strings import RUSSIAN
 
@@ -29,16 +30,21 @@ WM_HOTKEY = 0x0312
 STATUS_TIMER = 0x5049
 EMERGENCY_HOTKEY = 0x504A
 
-
-
-
-
 STATE_LABELS = {
     "active": "Active", "ready": "Active", "connected": "Active",
     "paused": "Paused", "locked": "Locked", "blocked": "Locked",
     "cleanup_pending": "Locked", "connecting": "Connecting", "handshake": "Connecting",
     "reconnecting": "Connecting", "authenticated": "Connecting", "degraded": "Link error", "error": "Link error",
     "waiting": "No phone selected", "unpaired": "No phone selected", "no_device": "No phone selected",
+}
+ERROR_LABELS = {
+    "AUTH": "Could not verify the pairing key",
+    "VERSION": "Agent and phone protocol versions differ",
+    "INJECT": "Windows rejected input",
+    "idle": "Idle timeout",
+    "paused": "Paused manually",
+    "windows_locked": "Windows is locked",
+    "desktop_unavailable": "Windows desktop is unavailable",
 }
 
 
@@ -60,7 +66,8 @@ def summary(snapshot: Mapping, translate=lambda value: value, warnings=()) -> st
     lines = [f"{APP_NAME} {__version__}", f"Windows {platform.release()}",
              f"{translate('State')}: {_label(snapshot, translate)}", f"{translate('Transport')}: {mode}"]
     if snapshot.get("error"):
-        lines.append(f"{translate('Error')}: {_text(snapshot['error'])}")
+        reason = _text(snapshot["error"])
+        lines.append(f"{translate('Error')}: {translate(ERROR_LABELS.get(reason, reason))}")
     counters = snapshot.get("counters")
     if isinstance(counters, Mapping):
         useful = [f"{_text(key)}={value}" for key, value in counters.items() if type(value) in (int, float)]
@@ -210,7 +217,7 @@ def _icon_image(state):
 
 
 def run(controller, store):
-    from tkinter import TclError, Text, messagebox, ttk
+    from tkinter import TclError, messagebox
 
     import pystray
 
@@ -230,12 +237,17 @@ def run(controller, store):
     update_results = queue.SimpleQueue()
     update_busy = None
 
-    def action(function):
+    def action(function, *, modal=False):
         def invoke(icon, _item):
             nonlocal active_dialog, dialog_open
-            if dialog_open or stopping:
+            if stopping:
                 return
-            dialog_open = True
+            if modal:
+                if dialog_open:
+                    if active_dialog is not None:
+                        active_dialog.lift()
+                    return
+                dialog_open = True
             try:
                 function()
             except (ConfigError, OSError) as error:
@@ -245,10 +257,11 @@ def run(controller, store):
                 if not stopping:
                     raise
             finally:
-                active_dialog = None
-                dialog_open = False
-                if stopping:
-                    icon.finish_stop()
+                if modal:
+                    active_dialog = None
+                    dialog_open = False
+                    if stopping:
+                        icon.finish_stop()
             if not stopping:
                 icon.refresh()
         return invoke
@@ -293,38 +306,12 @@ def run(controller, store):
 
     def diagnostics():
         dialog = open_dialog(translate("Diagnostics…"))
-        panel = ttk.Frame(dialog, padding=12)
-        panel.pack(fill="both", expand=True)
-        details = ttk.Label(panel, justify="left")
-        details.pack(anchor="w")
-
-        def update_details():
-            details.configure(text=diagnostic_text())
-            dialog.after(1000, update_details)
-
-        ttk.Button(panel, text=translate("Connect a phone…"),
-                   command=lambda: pair_phone(dialog)).pack(anchor="w", pady=(8, 0))
-        ttk.Label(panel, text=translate("Recent events")).pack(anchor="w", pady=(12, 4))
-        history = ttk.Frame(panel)
-        history.pack(fill="both", expand=True)
-        view = Text(history, width=73, height=15, wrap="word")
-        bar = ttk.Scrollbar(history, orient="vertical", command=view.yview)
-        view.configure(yscrollcommand=bar.set)
-        bar.pack(side="right", fill="y")
-        view.pack(side="left", fill="both", expand=True)
-        if log_directory is not None:
-            try:
-                with (log_directory / "agent.log").open("rb") as log:
-                    log.seek(0, 2)
-                    log.seek(max(0, log.tell() - 65536))
-                    lines = log.read().decode("utf-8", errors="replace").splitlines()
-                    view.insert("1.0", "\n".join(lines[-200:]))
-            except OSError:
-                pass
-        view.configure(state="disabled")
-        update_details()
-        dialog.bind("<Escape>", lambda _: dialog.destroy())
-        dialog.wait_window()
+        show_diagnostics(
+            dialog, translate=translate, state_text=lambda: status(controller.snapshot()),
+            summary_text=diagnostic_text, open_pairing=lambda: pair_phone(dialog),
+            log_path=log_directory / "agent.log" if log_directory is not None else None,
+            configuration_text=configuration_error,
+        )
 
     def copy():
         dialog = open_dialog(APP_NAME)
@@ -375,7 +362,16 @@ def run(controller, store):
         except ConfigError:
             return None
 
+    def configuration_error():
+        try:
+            store.load()
+        except ConfigError as error:
+            return translate(_text(error))
+        return None
+
     def choose(device):
+        if controller.snapshot().get("pairing_pending"):
+            raise ConfigError("Finish the current pairing first.")
         store.select(device.address)
         controller.reconnect()
 
@@ -390,7 +386,8 @@ def run(controller, store):
         yield item(status(snapshot), None, enabled=False)
         yield menu.SEPARATOR
         has_phone = bool(saved and saved.selected)
-        yield item(translate("Connect a phone…"), action(pair_phone), default=not has_phone)
+        pairing_pending = bool(snapshot.get("pairing_pending"))
+        yield item(translate("Connect a phone…"), action(pair_phone, modal=True), default=not has_phone)
         if saved and saved.devices:
             def device_label(device):
                 return f"{device.name} ({device.address})".replace("&", "&&")
@@ -398,28 +395,33 @@ def run(controller, store):
             yield item(translate("Select phone"), menu(*(
                 item(device_label(device), action(lambda device=device: choose(device)),
                      checked=lambda _, device=device: saved.selected == device, radio=True)
-                for device in saved.devices)))
+                for device in saved.devices)), enabled=not pairing_pending)
             yield item(translate("Remove trust…"), menu(*(
-                item(device_label(device), action(lambda device=device: revoke(device))) for device in saved.devices)))
+                item(device_label(device), action(lambda device=device: revoke(device), modal=True))
+                for device in saved.devices)))
         state = str(snapshot.get("state", "")).lower()
         locked = bool(snapshot.get("locked")) or state in ("paused", "locked")
         yield item(translate("Pause input"), action(controller.pause), enabled=not locked)
         yield item(translate("Unlock input"), action(controller.unlock), enabled=locked and not events.blocks)
-        yield item(translate("Reconnect"), action(controller.reconnect), enabled=bool(saved and saved.selected))
-        if saved:
-            yield item(translate("Text input"), menu(*(
-                item(translate(label), action(lambda method=method: store.set_inject_method(method)),
-                     checked=lambda _, method=method: saved.inject_method == method, radio=True)
-                for label, method in (("Auto", "auto"), ("Unicode", "unicode"), ("Clipboard", "clipboard")))))
-        yield item(translate("Start at sign-in"), action(_toggle_startup), enabled=bool(getattr(sys, "frozen", False)),
-                   checked=lambda _: _startup_enabled())
-        if isinstance(store.path, Path) and store.path.is_file():
-            yield item(translate("Open configuration"), action(lambda: os.startfile(store.path)))
+        yield item(translate("Reconnect"), action(controller.reconnect), enabled=has_phone and not pairing_pending)
+        yield menu.SEPARATOR
+        yield item(translate("Diagnostics…"), action(diagnostics, modal=True), default=has_phone)
+        yield item(translate("Copy summary"), action(copy, modal=True))
         if log_directory is not None and log_directory.is_dir():
             yield item(translate("Open log folder"), action(lambda: os.startfile(log_directory)))
-        yield menu.SEPARATOR
-        yield item(translate("Diagnostics…"), action(diagnostics), default=has_phone)
-        yield item(translate("Copy summary"), action(copy))
+        preferences = []
+        if saved:
+            preferences.append(item(translate("Text input"), menu(*(
+                item(translate(label), action(lambda method=method: store.set_inject_method(method)),
+                     checked=lambda _, method=method: saved.inject_method == method, radio=True)
+                for label, method in (("Auto", "auto"), ("Unicode", "unicode"), ("Clipboard", "clipboard"))))))
+        if getattr(sys, "frozen", False):
+            preferences.append(item(translate("Start at sign-in"), action(_toggle_startup),
+                                    checked=lambda _: _startup_enabled()))
+        if isinstance(store.path, Path) and store.path.is_file():
+            preferences.append(item(translate("Open configuration"), action(lambda: os.startfile(store.path))))
+        if preferences:
+            yield item(translate("Settings"), menu(*preferences))
         if callable(check_updates := getattr(controller, "check_updates", None)):
             label = "Checking for updates…" if update_busy == "check" else "Check for updates"
             yield item(translate(label), action(lambda: update("check", check_updates)), enabled=not update_busy)
@@ -427,6 +429,7 @@ def run(controller, store):
             label = "Preparing update…" if update_busy == "apply" else "Install update"
             available = bool(snapshot.get("update_available"))
             yield item(translate(label), action(lambda: update("apply", apply_update)), enabled=available and not update_busy)
+        yield menu.SEPARATOR
         yield item(translate("Exit"), lambda icon, _: icon.stop())
 
     class TrayIcon(pystray.Icon):

@@ -42,7 +42,8 @@ class Controller:
     def snapshot(self):
         with self._lock:
             return {**self._last, "counters": dict(self._counters), "locked": bool(self._pause_reason),
-                    "update_available": bool(self.updater and self.updater.candidate)}
+                    "update_available": bool(self.updater and self.updater.candidate),
+                    "pairing_pending": self._pairing is not None}
 
     def count(self, name):
         with self._lock:

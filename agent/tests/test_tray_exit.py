@@ -36,6 +36,8 @@ def run_tray_exit(state):
         def make_dialog(_title):
             dialog = tk.Tk()
             dialog.withdraw()
+            if state == "diagnostics":
+                dialog.after_idle(activate, icon, "Pause input")
             dialog.after_idle(activate, icon, "Exit")
             return dialog
 
@@ -46,6 +48,8 @@ def run_tray_exit(state):
     with patch.object(pystray.Icon, "run", run):
         tray.run(controller, store)
     controller.close.assert_called_once_with()
+    if state == "diagnostics":
+        controller.pause.assert_called_once_with()
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Requires the Windows tray message loop")
