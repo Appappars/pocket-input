@@ -42,6 +42,52 @@ class PointerCalibrationTest {
     }
 
     @Test
+    fun firstCalibrationCanUseStableSamplesBeforeAbsoluteHeadingIsReliable() {
+        val state = PointerCalibrationState(multiDisplay = true, absoluteHeading = true)
+        val display = PointerDisplay(1920, 1080, 0, true)
+        assertTrue(state.beginRestore())
+        state.completeRestore(emptyMap())
+        assertEquals(PointerStatus.CALIBRATE, idleRotationPointerStatus(false, false, PointerStatus.VERIFYING))
+
+        val history = PointerSamples()
+        val ray = PointerRay(0.0, 1.0, 0.0)
+        repeat(12) { history.add(PointerSample(it * 10_000_000L, ray, headingReady = false)) }
+        val sample = checkNotNull(history.latest(110_000_000L))
+        assertEquals(PointerMeasurement(ray, headingReady = false), history.measure(sample, beforeTouch = false))
+
+        state.submit(display.id, fit(), afterAcceptance = 0, reliableHeading = false)
+        assertTrue(state.accept(1))
+        assertFalse(state.aimDisplays(listOf(display), display, false).single().needsReliableHeading)
+        assertTrue(state.persistableCalibrations.isEmpty())
+    }
+
+    @Test
+    fun confirmingOneDisplayKeepsTheHeadingCheckForOtherRestoredDisplays() {
+        val state = PointerCalibrationState(multiDisplay = true, absoluteHeading = true)
+        val left = PointerDisplay(1920, 1080, 0, true)
+        val right = PointerDisplay(1920, 1080, 1, false)
+        val displays = listOf(left, right)
+        assertTrue(state.beginRestore())
+        val saved = mapOf(left.id to fit(), right.id to fit(rotation = 0.5))
+        state.completeRestore(saved)
+        assertEquals(listOf(true, true), state.aimDisplays(displays, left, true).map { it.needsReliableHeading })
+
+        val temporary = fit(rotation = -0.05)
+        state.submit(left.id, temporary, afterAcceptance = 0, reliableHeading = false)
+        assertTrue(state.accept(1))
+        assertEquals(listOf(false, true), state.aimDisplays(displays, left, true).map { it.needsReliableHeading })
+        assertEquals(temporary, state.calibrations[left.id])
+        assertFalse(state.usesPersistableCalibration(left.id))
+        assertEquals(saved, state.persistableCalibrations)
+
+        val permanent = fit(rotation = -0.06)
+        state.submit(left.id, permanent, afterAcceptance = 1)
+        assertTrue(state.accept(2))
+        assertEquals(saved + (left.id to permanent), state.persistableCalibrations)
+        assertTrue(state.usesPersistableCalibration(left.id))
+    }
+
+    @Test
     fun calibrationUsesSteadySamplesBeforeTheTapEvenIfTouchMovesThePhone() {
         val history = PointerSamples()
         for (i in 0..19) {
@@ -50,9 +96,10 @@ class PointerCalibrationTest {
         }
         val touch = PointerSample(200_000_000L, checkNotNull(PointerRay(0.05, 1.0, 0.0).unit()))
         history.add(touch)
-        val captured = checkNotNull(history.calibrationRay(touch, beforeTouch = true))
-        assertEquals(0.0, captured.x, 0.0001)
-        assertNull(history.calibrationRay(touch, beforeTouch = false))
+        val captured = checkNotNull(history.measure(touch, beforeTouch = true))
+        assertEquals(0.0, captured.ray.x, 0.0001)
+        assertTrue(captured.headingReady)
+        assertNull(history.measure(touch, beforeTouch = false))
     }
 
     @Test
@@ -62,10 +109,10 @@ class PointerCalibrationTest {
             history.add(PointerSample(i * 15_000_000L, checkNotNull(PointerRay(i * 0.003, 1.0, 0.0).unit())))
         }
         val moving = checkNotNull(history.latest(150_000_000L))
-        assertNull(history.calibrationRay(moving, beforeTouch = false))
+        assertNull(history.measure(moving, beforeTouch = false))
         history.clear()
         for (at in listOf(0L, 30_000_000L, 130_000_000L)) history.add(PointerSample(at, moving.ray))
-        assertNull(history.calibrationRay(checkNotNull(history.latest(130_000_000L)), beforeTouch = false))
+        assertNull(history.measure(checkNotNull(history.latest(130_000_000L)), beforeTouch = false))
     }
 
     private val corners = listOf(

@@ -40,6 +40,7 @@
     <string name="pointer_center_invalid">Aim the top edge at the Windows center mark and record it again.</string>
     <string name="pointer_shift_too_large">The pointer moved too far to recenter. Calibrate again.</string>
     <string name="pointer_calibrated">Calibration complete.</string>
+    <string name="pointer_calibration_session_only">Calibration is temporary. To save it, repeat the measurements once the compass heading is more accurate.</string>
     <string name="pointer_recentered">Pointer recentered.</string>
     <string name="pointer_status_disconnected">Pointer disconnected</string>
     <string name="pointer_status_locked">Input locked on the PC</string>

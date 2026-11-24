@@ -30,8 +30,9 @@ internal fun rememberPointerCalibration(
     val proposal = state.proposal
     val accepted = geometry?.calibrationAccepted
     LaunchedEffect(state, proposal, accepted) {
-        if (accepted != null && state.accept(accepted) && profile != null) {
-            state.saveFailed = !storage.save(profile.scope, profile.layout, state.calibrations)
+        val previous = state.persistableCalibrations
+        if (accepted != null && state.accept(accepted) && profile != null && state.persistableCalibrations != previous) {
+            state.saveFailed = !storage.save(profile.scope, profile.layout, state.persistableCalibrations)
         }
     }
     LaunchedEffect(state, active, transport, state.restoreAttempt) {
@@ -73,9 +74,12 @@ internal class PointerCalibrationState(
     private val multiDisplay: Boolean = false,
     val absoluteHeading: Boolean = false,
 ) {
-    data class Proposal(val calibration: CalibratedPointer, val afterAcceptance: Long)
+    data class Proposal(val calibration: CalibratedPointer, val afterAcceptance: Long, val reliableHeading: Boolean)
 
     private var committed by mutableStateOf<Map<Int, PointerCalibration>>(emptyMap())
+    private var restoredDisplayIds by mutableStateOf<Set<Int>>(emptySet())
+    var persistableCalibrations by mutableStateOf<Map<Int, PointerCalibration>>(emptyMap())
+        private set
     var proposal by mutableStateOf<Proposal?>(null)
         private set
     var awaiting by mutableStateOf(false)
@@ -92,8 +96,21 @@ internal class PointerCalibrationState(
     val calibrations get() = if (proposal == null) committed else emptyMap()
     val calibration get() = calibrations.entries.lastOrNull()?.let { CalibratedPointer(it.key, it.value) }
 
-    fun submit(display: Int, calibration: PointerCalibration, afterAcceptance: Long): Proposal =
-        Proposal(CalibratedPointer(display, calibration), afterAcceptance).also {
+    fun aimDisplays(displays: List<PointerDisplay>, selected: PointerDisplay, acrossDisplays: Boolean): List<RotationAimDisplay> {
+        val models = calibrations
+        return displays.mapNotNull { display ->
+            if (display != selected && !acrossDisplays) return@mapNotNull null
+            models[display.id]?.let { RotationAimDisplay(display, it, needsReliableHeading = display.id in restoredDisplayIds) }
+        }
+    }
+
+    fun usesPersistableCalibration(display: Int): Boolean =
+        committed[display]?.let { it === persistableCalibrations[display] } == true
+
+    fun isSessionOnly(display: Int): Boolean = absoluteHeading && !usesPersistableCalibration(display)
+
+    fun submit(display: Int, calibration: PointerCalibration, afterAcceptance: Long, reliableHeading: Boolean = true): Proposal =
+        Proposal(CalibratedPointer(display, calibration), afterAcceptance, reliableHeading).also {
             proposal = it
             awaiting = true
         }
@@ -104,6 +121,11 @@ internal class PointerCalibrationState(
         val (display, model) = pending.calibration
         val retained = if (multiDisplay) committed - display else emptyMap()
         committed = retained + (display to model)
+        if (pending.reliableHeading) {
+            val saved = if (multiDisplay) persistableCalibrations else emptyMap()
+            persistableCalibrations = saved + (display to model)
+        }
+        restoredDisplayIds = if (multiDisplay) restoredDisplayIds - display else emptySet()
         proposal = null
         awaiting = false
         return true
@@ -118,6 +140,8 @@ internal class PointerCalibrationState(
     fun completeRestore(models: Map<Int, PointerCalibration>) {
         if (!restoring || !restoreStarted) return
         committed = models.toMap()
+        persistableCalibrations = committed
+        restoredDisplayIds = committed.keys
         restoring = false
     }
 
@@ -141,6 +165,8 @@ internal class PointerCalibrationState(
 
     fun clear() {
         committed = emptyMap()
+        persistableCalibrations = emptyMap()
+        restoredDisplayIds = emptySet()
         proposal = null
         awaiting = false
         restoring = absoluteHeading
@@ -157,6 +183,7 @@ internal data class CalibrationRun(
     val rays: List<PointerRay> = emptyList(),
     val points: List<PointerPoint> = emptyList(),
     val solved: PointerCalibration? = null,
+    val reliableHeading: Boolean = true,
 ) {
     val marker: Int get() = if (mode == 1) 5 else rays.size
 }

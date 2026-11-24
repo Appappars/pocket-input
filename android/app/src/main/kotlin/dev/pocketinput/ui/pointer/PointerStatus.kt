@@ -44,8 +44,15 @@ internal enum class PointerStatus(val title: Int, val detail: Int? = null) {
     WORKING_OUTSIDE(R.string.pointer_status_working, R.string.pointer_status_confirmed_outside),
 }
 
-internal fun waitingForPointerSensor(absoluteHeading: Boolean) =
-    if (absoluteHeading) PointerStatus.HEADING_WAITING else PointerStatus.SENSOR_WAITING
+internal fun idleRotationPointerStatus(
+    calibrated: Boolean,
+    sensorReady: Boolean,
+    motionStatus: PointerStatus,
+): PointerStatus = when {
+    !calibrated -> PointerStatus.CALIBRATE
+    !sensorReady -> PointerStatus.SENSOR_WAITING
+    else -> motionStatus
+}
 
 internal fun unavailablePointerStatus(link: LinkSnapshot): PointerStatus = when {
     link.cause == LinkCause.AGENT_INJECT -> PointerStatus.WINDOWS_ERROR

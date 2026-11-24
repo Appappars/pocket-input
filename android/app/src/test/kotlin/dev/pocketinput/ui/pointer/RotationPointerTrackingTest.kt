@@ -16,10 +16,49 @@ class RotationPointerTrackingTest {
     private var discarded = 0
     private var moveValidity = 0L
     private val moved = mutableListOf<Triple<Int, Int, Int>>()
-    private val tracking = RotationPointerTracking(
-        listOf(RotationAimDisplay(display, calibration)), smooth = false,
+    private var tracking = newTracking(RotationAimDisplay(display, calibration))
+
+    private fun newTracking(vararg displays: RotationAimDisplay) = RotationPointerTracking(
+        displays.toList(), smooth = false,
         sampleClock = { now + deliveryLag }, receiptClock = { now + deliveryLag },
     )
+
+    @Test
+    fun aNewCalibrationCanMoveBeforeTheCompassReportsReliableHeading() {
+        point(960, 540, headingReady = false)
+        point(960, 540, afterMs = 40, headingReady = false)
+        assertEquals(listOf(Triple(960, 540, 1)), moved)
+        assertEquals(960 to 540, tracking.clickPosition(now))
+    }
+
+    @Test
+    fun restoredCalibrationDisarmsMotionAndClicksWhileHeadingIsUnreliable() {
+        tracking = newTracking(RotationAimDisplay(display, calibration, needsReliableHeading = true))
+        point(960, 540, headingReady = false)
+        point(960, 540, afterMs = 40, headingReady = false)
+        assertEquals(emptyList<Triple<Int, Int, Int>>(), moved)
+        assertNull(tracking.clickPosition(now))
+
+        point(960, 540, afterMs = 10)
+        point(960, 540, afterMs = 40)
+        assertEquals(960 to 540, tracking.clickPosition(now))
+        point(1560, 540, afterMs = 10, headingReady = false)
+        assertEquals(listOf(Triple(960, 540, 1)), moved)
+        assertEquals(1, discarded)
+        assertNull(tracking.clickPosition(now))
+    }
+
+    @Test
+    fun anUntrustedRestoredDisplayDoesNotBlockTheFreshlyCalibratedDisplay() {
+        tracking = newTracking(
+            RotationAimDisplay(display, calibration),
+            RotationAimDisplay(display.copy(id = 2, primary = false), calibration, needsReliableHeading = true),
+        )
+        point(960, 540, headingReady = false)
+        point(960, 540, afterMs = 40, headingReady = false)
+        assertEquals(listOf(Triple(960, 540, 1)), moved)
+        assertEquals(960 to 540, tracking.clickPosition(now))
+    }
 
     @Test
     fun rawExitDisarmsClickBeforeTheFilterAndReturnStartsAtTheNewAim() {
@@ -101,11 +140,14 @@ class RotationPointerTrackingTest {
         assertEquals(0, discarded)
     }
 
-    private fun point(x: Int, y: Int, afterMs: Long = 0, accepted: Boolean = true, backward: Boolean = false) {
+    private fun point(
+        x: Int, y: Int, afterMs: Long = 0, accepted: Boolean = true, backward: Boolean = false,
+        headingReady: Boolean = true,
+    ) {
         now += afterMs * 1_000_000
         val ray = rayAt(x, y) * (if (backward) -1.0 else 1.0)
-        tracking.offer(PointerSample(now, ray), { discarded++ }, { _, _, _, _ -> error("unexpected handoff") }) {
-                px, py, monitor, validForMs ->
+        val sample = PointerSample(now, ray, headingReady = headingReady)
+        tracking.offer(sample, { discarded++ }, { _, _, _, _ -> error("unexpected handoff") }) { px, py, monitor, validForMs ->
             moveValidity = validForMs
             if (accepted) moved += Triple(px, py, monitor)
             accepted

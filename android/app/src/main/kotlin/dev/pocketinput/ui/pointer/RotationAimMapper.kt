@@ -3,7 +3,11 @@ package dev.pocketinput.ui.pointer
 import kotlin.math.PI
 import kotlin.math.acos
 
-internal data class RotationAimDisplay(val display: PointerDisplay, val calibration: PointerCalibration)
+internal data class RotationAimDisplay(
+    val display: PointerDisplay,
+    val calibration: PointerCalibration,
+    val needsReliableHeading: Boolean = false,
+)
 
 internal data class RotationAim(
     val display: PointerDisplay,

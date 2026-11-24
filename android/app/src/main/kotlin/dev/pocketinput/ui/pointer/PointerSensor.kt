@@ -32,12 +32,15 @@ internal data class PointerSample(
     val ray: PointerRay,
     val rollDegrees: Double? = null,
     val angularSpeed: Double? = null,
+    val headingReady: Boolean = true,
 ) {
     fun levelReading() = PointerLevelReading(
         rollTenths = rollDegrees?.let { (it * 10).roundToInt() },
         pitchTenths = (ray.pitchHundredths() / 10.0).roundToInt(),
     )
 }
+
+internal data class PointerMeasurement(val ray: PointerRay, val headingReady: Boolean)
 
 internal fun pointerRollDegrees(rightUp: Double, screenUp: Double): Double? {
     val projection = hypot(rightUp, screenUp)
@@ -61,7 +64,7 @@ internal class PointerSamples {
     fun at(timeNanos: Long): PointerSample? =
         samples.minByOrNull { abs(it.atNanos - timeNanos) }?.takeIf { abs(it.atNanos - timeNanos) <= 10_000_000 }
 
-    fun calibrationRay(sample: PointerSample, beforeTouch: Boolean): PointerRay? {
+    fun measure(sample: PointerSample, beforeTouch: Boolean): PointerMeasurement? {
         val end = sample.atNanos - if (beforeTouch) 12_000_000 else 0
         val recent = samples.filter { end - it.atNanos in 0..180_000_000 }
         if (recent.size < 3) return null
@@ -69,7 +72,8 @@ internal class PointerSamples {
         if (end - last.atNanos > 50_000_000 || last.atNanos - recent.first().atNanos < 95_000_000) return null
         if (recent.zipWithNext().any { (first, second) -> second.atNanos - first.atNanos > 75_000_000 }) return null
         if (recent.any { last.ray.dot(it.ray) < 0.99998 }) return null
-        return recent.fold(PointerRay(0.0, 0.0, 0.0)) { sum, next -> sum + next.ray }.unit()
+        val ray = recent.fold(PointerRay(0.0, 0.0, 0.0)) { sum, next -> sum + next.ray }.unit() ?: return null
+        return PointerMeasurement(ray, recent.all { it.headingReady })
     }
 
     fun clear() = samples.clear()
@@ -117,22 +121,24 @@ private class PointerSensor(private val onSample: (PointerSample) -> Unit) : Sen
             angularSpeed = hypot(event.values[0].toDouble(), event.values[2].toDouble())
             return
         }
-        if (event.sensor.type == Sensor.TYPE_ROTATION_VECTOR) {
-            if (!pointerHeadingReliable(event.accuracy, event.values.getOrNull(4))) {
-                headingReadySince = null
-                return
-            }
-            val since = headingReadySince ?: event.timestamp.also { headingReadySince = it }
-            if (event.timestamp - since < 200_000_000) return
-        }
         SensorManager.getRotationMatrixFromVector(rotation, event.values)
         // The center column rotates the phone's +Y axis, which points out of the top edge.
         val ray = PointerRay(rotation[1].toDouble(), rotation[4].toDouble(), rotation[7].toDouble()).unit()
         if (ray != null) {
             val roll = pointerRollDegrees(rotation[6].toDouble(), rotation[8].toDouble())
             val speed = angularSpeed.takeIf { gyroAt != 0L && event.timestamp - gyroAt in -12_000_000..60_000_000 }
-            onSample(PointerSample(event.timestamp, ray, roll, speed))
+            onSample(PointerSample(event.timestamp, ray, roll, speed, headingReady(event)))
         }
+    }
+
+    private fun headingReady(event: SensorEvent): Boolean {
+        if (event.sensor.type != Sensor.TYPE_ROTATION_VECTOR) return true
+        if (!pointerHeadingReliable(event.accuracy, event.values.getOrNull(4))) {
+            headingReadySince = null
+            return false
+        }
+        val since = headingReadySince ?: event.timestamp.also { headingReadySince = it }
+        return event.timestamp - since >= 200_000_000
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit

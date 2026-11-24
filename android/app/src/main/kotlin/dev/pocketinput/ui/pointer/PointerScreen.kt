@@ -130,13 +130,7 @@ private fun PointerControls(
     val models = calibrationState.calibrations
     val calibration = models[display.id]
     val dualAvailable = geometry.multiDisplay && models.size > 1
-    val aimDisplays = remember(geometry.displays, display, models, acrossDisplays) {
-        geometry.displays.mapNotNull { monitor ->
-            if (monitor == display || dualAvailable && acrossDisplays) {
-                models[monitor.id]?.let { RotationAimDisplay(monitor, it) }
-            } else null
-        }
-    }
+    val aimDisplays = calibrationState.aimDisplays(geometry.displays, display, dualAvailable && acrossDisplays)
     var run by remember { mutableStateOf<CalibrationRun?>(null) }
     var pending by remember { mutableStateOf<PendingCalibration?>(null) }
     val finishing = calibrationState.restoring || calibrationState.awaiting || pending != null
@@ -201,9 +195,13 @@ private fun PointerControls(
                     tracking.reset(::discardAim)
                 }
                 tracking.observeReceipt(currentGeometry.appliedAtNanos)
-                motionStatus = if (tracking.aim == PointerAim.OUTSIDE) PointerStatus.OUTSIDE else {
-                    val status = trackingStatus(currentGeometry, tracking.aim, tracking.awaitingReceiptSince, System.nanoTime())
-                    if (tracking.atEdge && status == PointerStatus.WORKING) PointerStatus.WORKING_EDGE else status
+                motionStatus = when {
+                    sample != null && tracking.waitsForHeading(sample) -> PointerStatus.HEADING_WAITING
+                    tracking.aim == PointerAim.OUTSIDE -> PointerStatus.OUTSIDE
+                    else -> {
+                        val status = trackingStatus(currentGeometry, tracking.aim, tracking.awaitingReceiptSince, System.nanoTime())
+                        if (tracking.atEdge && status == PointerStatus.WORKING) PointerStatus.WORKING_EDGE else status
+                    }
                 }
             }
         }
@@ -244,12 +242,15 @@ private fun PointerControls(
         }
     }
 
-    fun finish(status: Int, residual: Int, next: PointerCalibration?, feedback: PointerNotice) {
+    fun finish(
+        status: Int, residual: Int, next: PointerCalibration?, feedback: PointerNotice,
+        reliableHeading: Boolean = run?.reliableHeading == true,
+    ) {
         val queued = onEnd(status, residual)
         run = null
         notice = if (queued) feedback else PointerNotice(R.string.pointer_agent_unavailable)
         if (queued && next != null) {
-            val proposal = calibrationState.submit(display.id, next, geometry.calibrationAccepted)
+            val proposal = calibrationState.submit(display.id, next, geometry.calibrationAccepted, reliableHeading)
             pending = PendingCalibration(proposal, feedback)
         }
     }
@@ -257,14 +258,15 @@ private fun PointerControls(
     fun capture(touchTime: Long?) {
         if (expected == null || target == null) return
         val sample = if (touchTime == null) samples.latest() else samples.at(touchTime)
-        val ray = sample?.let { samples.calibrationRay(it, beforeTouch = touchTime != null) }
+        val measurement = sample?.let { samples.measure(it, beforeTouch = touchTime != null) }
         cornerIssue = null
         rejectedRay = null
         centerResidual = null
-        if (ray == null) {
+        if (measurement == null) {
             notice = PointerNotice(if (sample == null) R.string.pointer_sample_missing else R.string.pointer_capture_steady)
             return
         }
+        val (ray, headingReady) = measurement
         notice = null
         if (expected.mode == 1) {
             val current = calibration ?: return
@@ -272,7 +274,10 @@ private fun PointerControls(
             if (shift == null) {
                 finish(2, 0, null, PointerNotice(R.string.pointer_shift_too_large))
             } else if (onRecenter(shift.x.roundToInt(), shift.y.roundToInt(), 255)) {
-                finish(0, 0, current.translated(shift), PointerNotice(R.string.pointer_recentered))
+                finish(
+                    0, 0, current.translated(shift), PointerNotice(R.string.pointer_recentered),
+                    reliableHeading = headingReady && calibrationState.usesPersistableCalibration(display.id),
+                )
             } else {
                 finish(1, 0, null, PointerNotice(R.string.pointer_agent_unavailable))
             }
@@ -288,6 +293,7 @@ private fun PointerControls(
                         rays = expected.rays + ray,
                         points = expected.points + target.point,
                         solved = result.model,
+                        reliableHeading = expected.reliableHeading && headingReady,
                     )
                 } else {
                     finish(1, 0, null, PointerNotice(R.string.pointer_agent_unavailable))
@@ -322,27 +328,17 @@ private fun PointerControls(
         expected != null -> PointerStatus.CALIBRATING
         calibrationState.proposal != null -> PointerStatus.FINISH_TIMEOUT
         notice?.text == R.string.pointer_sensor_unavailable -> PointerStatus.SENSOR_UNAVAILABLE
-        !sensorReady || !resumed -> waitingForPointerSensor(calibrationState.absoluteHeading)
-        calibration == null -> PointerStatus.CALIBRATE
-        else -> motionStatus
+        else -> idleRotationPointerStatus(calibration != null, sensorReady && resumed, motionStatus)
     }
     PointerStatusCard(status)
     if (calibrationState.saveFailed) Text(stringResource(R.string.pointer_save_failed))
-    if (expected != null && expected.marker in 0..3) {
-        PointerCaptureGuide(expected.marker, markerReady = target != null)
-    } else if (expected != null) {
-        val instruction = when {
-            target == null -> stringResource(R.string.pointer_waiting_marker)
-            expected.marker == 5 -> stringResource(R.string.pointer_aim_recenter)
-            else -> stringResource(R.string.pointer_aim_center)
-        }
-        Text(
-            instruction,
-            style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-        )
+    if (expected != null) {
+        PointerMeasurementGuide(expected.marker, target != null, sensorReady)
     } else if (geometry.displays.size > 1 && !finishing && calibration == null) {
         PointerDisplayChooser(geometry.displays, display, chooseDisplay)
+    }
+    if (calibration != null && expected == null && calibrationState.isSessionOnly(display.id)) {
+        Text(stringResource(R.string.pointer_calibration_session_only))
     }
     val feedback = notice.takeUnless { finishing || status == PointerStatus.SENSOR_UNAVAILABLE }
     if (feedback != null) {
@@ -390,7 +386,8 @@ private fun PointerControls(
         else -> {
             val ready = sensorReady && resumed
             if (calibration == null) {
-                Button(onClick = { start(0) }, enabled = ready, modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)) {
+                Button(onClick = { start(0) }, enabled = ready && status == PointerStatus.CALIBRATE,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)) {
                     Text(stringResource(R.string.pointer_calibrate))
                 }
             } else {

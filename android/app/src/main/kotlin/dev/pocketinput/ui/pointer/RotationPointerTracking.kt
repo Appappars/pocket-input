@@ -8,7 +8,15 @@ internal class RotationPointerTracking(
     private val sampleClock: () -> Long = SystemClock::elapsedRealtimeNanos,
     private val receiptClock: () -> Long = System::nanoTime,
 ) {
-    private val mapper = RotationAimMapper(displays, smooth)
+    private val fullMapper = RotationAimMapper(displays, smooth)
+    private val reducedMapper = displays.filterNot { it.needsReliableHeading }.let {
+        when {
+            it.size == displays.size -> fullMapper
+            it.isEmpty() -> null
+            else -> RotationAimMapper(it, smooth)
+        }
+    }
+    private var mapper: RotationAimMapper? = null
     private var motion = PointerMotion(retryStable = true, clock = receiptClock)
     private var enteredAt: Long? = null
     private var lastAt: Long? = null
@@ -22,6 +30,8 @@ internal class RotationPointerTracking(
     val aim get() = if (outside) PointerAim.OUTSIDE else motion.aim
     val awaitingReceiptSince get() = motion.awaitingReceiptSince
 
+    fun waitsForHeading(sample: PointerSample) = reducedMapper == null && !sample.headingReady
+
     fun offer(
         sample: PointerSample,
         discard: () -> Unit,
@@ -32,13 +42,15 @@ internal class RotationPointerTracking(
         val previous = lastAt
         if (previous != null && at <= previous) return
         val remaining = remainingMillis(sampleClock(), at)
-        if (remaining <= 0) {
+        val availableMapper = if (sample.headingReady) fullMapper else reducedMapper
+        if (remaining <= 0 || availableMapper == null) {
             reset(discard)
             return
         }
-        if (previous != null && at - previous > FRESH_AIM_NS) reset(discard)
+        if (mapper !== availableMapper || previous != null && at - previous > FRESH_AIM_NS) reset(discard)
+        mapper = availableMapper
         lastAt = at
-        val target = mapper.target(sample.ray, at, sample.angularSpeed)
+        val target = availableMapper.target(sample.ray, at, sample.angularSpeed)
         if (target == null) {
             reset(discard)
             outside = true
@@ -65,7 +77,7 @@ internal class RotationPointerTracking(
                         if (crossing === inProgress) {
                             inProgress.queued = false
                             if (delivered) {
-                                mapper.confirmEntry(inProgress.entry, sampleClock())
+                                availableMapper.confirmEntry(inProgress.entry, sampleClock())
                                 current = inProgress.entry.display
                                 motion = PointerMotion(retryStable = true, clock = receiptClock)
                                 atEdge = true
@@ -88,7 +100,7 @@ internal class RotationPointerTracking(
     }
 
     fun reset(discard: () -> Unit) {
-        mapper.reset()
+        mapper?.reset()
         exit = null
         crossing = null
         if (enteredAt != null) {

@@ -40,6 +40,7 @@
     <string name="pointer_center_invalid">Направьте верхний торец на центральную метку Windows и повторите замер.</string>
     <string name="pointer_shift_too_large">Смещение слишком велико для выравнивания. Повторите калибровку.</string>
     <string name="pointer_calibrated">Калибровка завершена.</string>
+    <string name="pointer_calibration_session_only">Калибровка временная. Чтобы сохранить её, повторите замеры, когда компас уточнит направление.</string>
     <string name="pointer_recentered">Указка выровнена.</string>
     <string name="pointer_status_disconnected">Указка отключена</string>
     <string name="pointer_status_locked">Ввод на ПК заблокирован</string>
