@@ -5,8 +5,8 @@
     <string name="pointer_capture_corner_bottom_right">Нижний правый угол</string>
     <string name="pointer_capture_corner_bottom_left">Нижний левый угол</string>
     <string name="pointer_capture_step">%1$d из 4 · %2$s</string>
-    <string name="pointer_capture_upper">Держите телефон экраном вверх. Поверните его влево или вправо, как стрелку компаса, и наведите верхний торец на метку.</string>
-    <string name="pointer_capture_lower">Оставьте кисть на месте. Поверните телефон к метке и опустите верхний торец.</string>
+    <string name="pointer_capture_upper">Держите телефон экраном вверх. Наведите верхний торец на метку.</string>
+    <string name="pointer_capture_lower">Оставьте кисть на месте. Опустите верхний торец к метке.</string>
     <string name="pointer_capture_repeated">Наведение слишком близко к замеру «%1$s». Направьте верхний торец на текущую метку и зафиксируйте её снова.</string>
     <string name="pointer_capture_no_height">Наведение всё ещё слишком высоко. Опустите верхний торец на нижнюю правую метку и зафиксируйте её ещё раз.</string>
     <string name="pointer_capture_shape_invalid">Четыре замера не образуют контур монитора. Наведитесь на текущую метку и зафиксируйте её снова.</string>

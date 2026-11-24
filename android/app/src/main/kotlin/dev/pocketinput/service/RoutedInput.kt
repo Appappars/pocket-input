@@ -276,8 +276,8 @@ internal class RoutedInput(context: Context, private val update: (LinkSnapshot) 
     fun endCalibration(status: Int, residual: Int, sessionId: Long? = null) =
         pointerCommand(AgentWire.CALIB_END, bytes(status, residual, residual shr 8), sessionId)
 
-    fun recenter(dx: Int, dy: Int, src: Int) =
-        pointerCommand(AgentWire.RECENTER, bytes(dx, dx shr 8, dy, dy shr 8, src))
+    fun finishRecentering(dx: Int, dy: Int, sessionId: Long): Boolean =
+        pointerAvailable && activeAgent(sessionId)?.enqueue(AgentWire.recenterAndAccept(dx, dy), sessionId) == true
 
     fun absoluteMotion(x: Int, y: Int, display: Int): Boolean {
         val move = absoluteCommand(x, y, display, droppable = true) ?: return false

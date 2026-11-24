@@ -49,7 +49,13 @@ internal object AgentWire {
     const val POINTER_STATUS = 0x26
     const val DISPLAY_ORIGIN = 0x27
     const val DISPLAY_LAYOUT = 0x28
-    const val MAX_MINOR = 5
+    const val MAX_MINOR = 6
+    const val PRACTICE_MINOR = 6
+    const val PRACTICE_MODE = 5
+    const val PRACTICE_FIRST_MARKER = 10
+    const val PRACTICE_TARGETS = 8
+
+    fun isPracticeMarker(marker: Int) = marker in PRACTICE_FIRST_MARKER until PRACTICE_FIRST_MARKER + PRACTICE_TARGETS
 
     data class Frame(val type: Int, val seq: Int, val payload: ByteArray) {
         fun encode(): ByteArray = bytes(1, type, payload.size, seq) + payload
@@ -90,6 +96,11 @@ internal object AgentWire {
         payload = bytes(x, x shr 8, y, y shr 8, display, if (droppable) 0 else 1),
         reliable = false,
         droppable = droppable,
+    )
+
+    fun recenterAndAccept(dx: Int, dy: Int) = listOf(
+        Command(RECENTER, bytes(dx, dx shr 8, dy, dy shr 8, 255)),
+        Command(CALIB_END, bytes(0, 0, 0)),
     )
 
     fun motion(dx: Int, dy: Int): Command {
@@ -223,6 +234,9 @@ internal object AgentWire {
         }
     }
 }
+
+internal fun AgentWire.Command.isCalibrationCancel(): Boolean =
+    type == AgentWire.CALIB_END && payload.contentEquals(AgentWire.bytes(1, 0, 0))
 
 internal class ProtocolException : IOException()
 internal class AuthenticationException(val response: ByteArray? = null) : IOException()

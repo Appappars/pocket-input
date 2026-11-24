@@ -90,11 +90,13 @@ internal class AgentSession(
         if (!canEnqueue(expected)) return false
         if (commands.isEmpty()) return true
         if (commands.size > QUEUE_CAPACITY) return false
-        if (commands.size == 1 && complete == null && replaceMovement(commands.single(), opticalUntil)) return true
-        while (queue.size + commands.size > QUEUE_CAPACITY && queue.removeFirstMovement()) {
+        val command = commands.singleOrNull()
+        if (command != null && complete == null && replaceMovement(command, opticalUntil)) return true
+        val capacity = if (command?.isCalibrationCancel() == true) QUEUE_CAPACITY + 1 else QUEUE_CAPACITY
+        while (queue.size + commands.size > capacity && queue.removeFirstMovement()) {
             // Replace stale displacement before applying pressure to ordered input.
         }
-        if (queue.size + commands.size > QUEUE_CAPACITY) return false
+        if (queue.size + commands.size > capacity) return false
         commands.forEachIndexed { index, command ->
             // A release must still be sent if its press already left the queue.
             val release = command.type == AgentWire.BUTTON && u8(command.payload, 0) and u8(command.payload, 1) == 0
@@ -113,7 +115,8 @@ internal class AgentSession(
     ): Boolean = synchronized(state) {
         if (!canEnqueue(expected) || channel.medium != AgentWire.RFCOMM ||
             !first.pinnedAbsolute() || !second.pinnedAbsolute()) return false
-        if (queue.size == QUEUE_CAPACITY && !queue.removeFirstMovement()) return false
+        while (queue.size >= QUEUE_CAPACITY && queue.removeFirstMovement()) Unit
+        if (queue.size >= QUEUE_CAPACITY) return false
         queue.addLast(Item(first, delivered, deadline, second))
         true
     }
@@ -352,14 +355,7 @@ internal class AgentSession(
     }
 
     private fun anchor(body: ByteArray) = synchronized(state) {
-        if (body.size != 6 || snapshot.capabilities and AgentWire.CAP_POINTER == 0) throw ProtocolException()
-        val x = u16(body, 0)
-        val y = u16(body, 2)
-        val display = u8(body, 4)
-        val flags = u8(body, 5)
-        val monitor = snapshot.geometry?.displays?.firstOrNull { it.id == display } ?: throw ProtocolException()
-        if (x >= monitor.width || y >= monitor.height || flags !in 0..5) throw ProtocolException()
-        publish(snapshot.copy(anchor = PointerAnchor(x, y, display, flags, ++anchorRevision)))
+        publish(snapshot.copy(anchor = displayLayout.receiveAnchor(snapshot, body, ++anchorRevision)))
     }
 
     private fun pointerStatus(body: ByteArray) = synchronized(state) {

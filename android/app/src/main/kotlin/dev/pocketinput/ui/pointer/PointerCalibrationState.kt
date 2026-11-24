@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import dev.pocketinput.agent.AgentWire
 import dev.pocketinput.service.RoutedInput
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -184,6 +185,13 @@ internal data class CalibrationRun(
     val points: List<PointerPoint> = emptyList(),
     val solved: PointerCalibration? = null,
     val reliableHeading: Boolean = true,
+    val practiceSamples: List<PointerPracticeSample> = emptyList(),
 ) {
-    val marker: Int get() = if (mode == 1) 5 else rays.size
+    val isPractice get() = mode == AgentWire.PRACTICE_MODE
+    val practiceComplete get() = isPractice && practiceSamples.size == AgentWire.PRACTICE_TARGETS
+    val marker: Int get() = when {
+        isPractice -> AgentWire.PRACTICE_FIRST_MARKER + practiceSamples.size
+        mode == 1 -> 5
+        else -> rays.size
+    }
 }

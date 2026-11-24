@@ -15,14 +15,13 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import dev.pocketinput.R
 
 @Composable
-internal fun CaptureButton(enabled: Boolean, capture: (Long?) -> Unit) {
+internal fun CaptureButton(enabled: Boolean, label: Int, capture: (Long?) -> Unit) {
     val touch = remember { TouchTime() }
     Button(
         enabled = enabled,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 88.dp).pointerInput(enabled) {
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).pointerInput(enabled) {
             if (enabled) awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 // Motion events use uptime, while sensor samples include time spent asleep.
@@ -34,7 +33,7 @@ internal fun CaptureButton(enabled: Boolean, capture: (Long?) -> Unit) {
             capture(touch.at)
             touch.at = null
         },
-    ) { Text(stringResource(R.string.pointer_record_aim)) }
+    ) { Text(stringResource(label)) }
 }
 
 private class TouchTime(var at: Long? = null)

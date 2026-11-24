@@ -5,6 +5,7 @@ import dev.pocketinput.agent.AgentWire.hex
 import dev.pocketinput.agent.AgentWire.u16
 import dev.pocketinput.agent.AgentWire.u8
 import dev.pocketinput.ui.pointer.PointerDisplay
+import dev.pocketinput.ui.pointer.PointerAnchor
 import dev.pocketinput.ui.pointer.PointerCalibrationProfile
 import dev.pocketinput.ui.pointer.PointerGeometry
 
@@ -30,6 +31,18 @@ internal class AgentDisplayLayout(profileScope: () -> String? = { null }) {
             AgentWire.DISPLAY_LAYOUT -> { receiveLayout(snapshot, body); null }
             else -> throw ProtocolException()
         }
+    }
+
+    fun receiveAnchor(snapshot: AgentSession.Snapshot, body: ByteArray, revision: Long): PointerAnchor {
+        if (body.size != 6 || snapshot.capabilities and AgentWire.CAP_POINTER == 0) throw ProtocolException()
+        val x = u16(body, 0)
+        val y = u16(body, 2)
+        val display = u8(body, 4)
+        val flags = u8(body, 5)
+        val monitor = snapshot.geometry?.displays?.firstOrNull { it.id == display } ?: throw ProtocolException()
+        val practiceMarker = snapshot.wireMinor >= AgentWire.PRACTICE_MINOR && AgentWire.isPracticeMarker(flags)
+        if (x >= monitor.width || y >= monitor.height || (flags !in 0..5 && !practiceMarker)) throw ProtocolException()
+        return PointerAnchor(x, y, display, flags, revision)
     }
 
     fun receiveLayout(snapshot: AgentSession.Snapshot, body: ByteArray) {
@@ -86,6 +99,7 @@ internal class AgentDisplayLayout(profileScope: () -> String? = { null }) {
             opticalReference = snapshot.capabilities and opticalCaps == opticalCaps,
             opticalControl = snapshot.wireMinor >= 2 && snapshot.capabilities and opticalCaps == opticalCaps,
             multiDisplay = snapshot.wireMinor >= 3,
+            aimPractice = snapshot.wireMinor >= AgentWire.PRACTICE_MINOR,
             profile = if (snapshot.wireMinor >= 5 && layout.any { it != 0.toByte() }) {
                 scope?.let { PointerCalibrationProfile(it, hex(layout)) }
             } else null,

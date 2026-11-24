@@ -49,7 +49,7 @@ internal fun KeyboardCommandPanel(
     onAllSymbols: () -> Unit,
     onLayout: (Boolean) -> Unit,
     onSwitchLayout: () -> Unit,
-    onChooseIme: () -> Unit,
+    onChooseIme: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val title = stringResource(
@@ -119,7 +119,7 @@ internal fun KeyboardCommandPanel(
             if (compact && panel == KeyboardPanel.KEYS) {
                 CommandKey(stringResource(R.string.kb_all_symbols), onAllSymbols, Modifier.fillMaxWidth())
             }
-            if (panel == KeyboardPanel.LAYOUT || (compact && panel == KeyboardPanel.KEYS)) {
+            if (onChooseIme != null && (panel == KeyboardPanel.LAYOUT || compact && panel == KeyboardPanel.KEYS)) {
                 CommandKey(stringResource(R.string.kb_android_keyboard), onChooseIme, Modifier.fillMaxWidth())
             }
         }

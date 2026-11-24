@@ -31,6 +31,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
@@ -57,6 +58,7 @@ internal fun PointerTouchSurface(
     onHold: (pressed: Boolean, delivered: (Boolean) -> Unit) -> Boolean,
     onCancelHold: () -> Unit,
     modifier: Modifier = Modifier,
+    showHint: Boolean = true,
     onWheel: (horizontal: Int, vertical: Int) -> Unit = { _, _ -> },
     onZoom: (Int) -> Unit = {},
     onCancelScroll: () -> Unit = {},
@@ -123,6 +125,7 @@ internal fun PointerTouchSurface(
     val colors = MaterialTheme.colorScheme
     val caption = stringResource(if (held) R.string.pointer_touch_held else R.string.pointer_touch_hint)
     val clickLabel = stringResource(R.string.pointer_click)
+    val name = stringResource(R.string.pointer_touch_surface)
     val holdLabel = stringResource(
         if (held || pendingHold != null) R.string.pointer_touch_release else R.string.pointer_touch_hold,
     )
@@ -138,6 +141,7 @@ internal fun PointerTouchSurface(
             .focusable(enabled)
             .semantics(mergeDescendants = true) {
                 role = Role.Button
+                if (!showHint) contentDescription = name
                 if (held) stateDescription = caption
                 if (enabled) {
                     onClick(clickLabel) { click(1) }
@@ -172,7 +176,7 @@ internal fun PointerTouchSurface(
         border = BorderStroke(if (held || focused) 2.dp else 1.dp, if (held || focused) colors.primary else colors.outline),
     ) {
         Box(Modifier.fillMaxSize().padding(20.dp), contentAlignment = Alignment.Center) {
-            Text(caption, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+            if (held || showHint) Text(caption, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
         }
     }
 }

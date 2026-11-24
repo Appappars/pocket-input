@@ -25,14 +25,7 @@ import dev.pocketinput.ui.pointer.spatial.SpatialPose
 import dev.pocketinput.ui.pointer.spatial.projectSpatialPointer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Test
-import java.net.InetAddress
-import java.net.ServerSocket
-import java.net.Socket
-import java.net.SocketTimeoutException
-import java.nio.file.Files
-import java.nio.file.Path
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import kotlin.math.sqrt
@@ -47,7 +40,7 @@ class PointerLoopbackTest {
 
     @Test
     fun calibratedPointerMovesAlongBothAxesThroughThePythonInputWorker() = loopback(
-        listOf("ABS 6556 13118", "ABS 19667 13118", "ABS 19667 39354"),
+        listOf("ABS 13111 27985", "ABS 6556 13118", "ABS 19667 13118", "ABS 19667 39354"),
         Drive::calibrateAndMove,
     )
 
@@ -65,49 +58,21 @@ class PointerLoopbackTest {
 
     @Test
     fun holdsAndDragsAcrossTwoIndependentlyCalibratedMonitors() = loopback(
-        listOf("ABS 13111 32795", "ABS 13111 32795", "BTN 0 1", "ABS 26202 32795", "ABS 26222 32795", "BTN 0 0"),
+        listOf(
+            "ABS 45889 36074", "ABS 13111 27985", "ABS 13111 32795", "ABS 13111 32795",
+            "BTN 0 1", "ABS 26202 32795", "ABS 26222 32795", "BTN 0 0",
+        ),
         Drive::dragAcrossMonitors,
         recordButtons = true,
     )
 
-    private fun loopback(expected: List<String>, drive: (Drive) -> Unit, recordButtons: Boolean = false) {
-        val python = System.getenv("POCKETINPUT_TEST_PYTHON")
-        assumeTrue("Set POCKETINPUT_TEST_PYTHON to run against the Python agent", !python.isNullOrBlank())
-        val fixture = generateSequence(Path.of("").toAbsolutePath()) { it.parent }
-            .map { it.resolve("agent/tests/pointer_loopback_peer.py") }
-            .first { Files.isRegularFile(it) }
-
-        ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { server ->
-            server.soTimeout = 10_000
-            val peer = ProcessBuilder(checkNotNull(python), "-B", "-u", fixture.toString(), server.localPort.toString())
-                .redirectErrorStream(true).start()
-            try {
-                val socket = try {
-                    server.accept()
-                } catch (error: SocketTimeoutException) {
-                    val output = if (peer.isAlive) "" else peer.inputStream.bufferedReader().use { it.readText() }
-                    throw AssertionError("Python peer did not connect: " + output, error)
-                }
-                drive(Drive(SocketChannel(socket)))
-                assertTrue("Python peer did not exit", peer.waitFor(10, TimeUnit.SECONDS))
-                val output = peer.inputStream.bufferedReader().use { it.readText() }
-                assertEquals(output, 0, peer.exitValue())
-                assertEquals(
-                    output,
-                    expected,
-                    output.lineSequence().filter { it.startsWith("ABS ") || recordButtons && it.startsWith("BTN ") }.toList(),
-                )
-            } finally {
-                if (peer.isAlive) peer.destroyForcibly()
-                peer.waitFor(5, TimeUnit.SECONDS)
-            }
-        }
-    }
-
-    private class Drive(private val channel: AgentChannel) {
+    internal class Drive(private val channel: AgentChannel) {
         private val snapshots = LinkedBlockingQueue<AgentSession.Snapshot>()
         private val failure = LinkedBlockingQueue<AgentSession.Failure>()
         private val state = PointerCalibrationState()
+
+        fun withAgent(block: (AgentSession) -> Unit) =
+            AgentSession(channel, ByteArray(16) { it.toByte() }, { snapshots.add(it) }, { failure.add(it) }).use(block)
 
         fun restoreDisplays() {
             val key = ByteArray(16) { it.toByte() }
@@ -179,7 +144,7 @@ class PointerLoopbackTest {
             }
         }
 
-        private fun calibrateMonitor(agent: AgentSession, display: PointerDisplay): RotationAimDisplay {
+        fun calibrateMonitor(agent: AgentSession, display: PointerDisplay): RotationAimDisplay {
             val origin = PointerPoint(checkNotNull(display.left).toDouble(), checkNotNull(display.top).toDouble())
             val accepted = checkNotNull(agent.snapshot.geometry).calibrationAccepted
             send(agent, AgentWire.CALIB_BEGIN, 0, display.id)
@@ -200,7 +165,7 @@ class PointerLoopbackTest {
             return RotationAimDisplay(display, checkNotNull(PointerCalibration.fit(rays, points)))
         }
 
-        private fun virtualRay(point: PointerPoint) =
+        fun virtualRay(point: PointerPoint) =
             checkNotNull(PointerRay(point.x / 2600.0, 1.0, -point.y / 2600.0).unit())
 
         fun trackOpticalMarker() {
@@ -333,7 +298,7 @@ class PointerLoopbackTest {
         private fun rayAt(point: PointerPoint) =
             PointerRay((point.x - 640) / 1000, 1.0, (512 - point.y) / 1000)
 
-        private fun awaitInputFence(agent: AgentSession) {
+        fun awaitInputFence(agent: AgentSession) {
             val applied = LinkedBlockingQueue<Boolean>()
             assertTrue(agent.enqueue(
                 listOf(AgentWire.Command(AgentWire.MODIFIERS, bytes(0, 0xff))),
@@ -342,11 +307,11 @@ class PointerLoopbackTest {
             assertEquals(true, applied.poll(5, TimeUnit.SECONDS))
         }
 
-        private fun send(agent: AgentSession, type: Int, vararg args: Int) {
+        fun send(agent: AgentSession, type: Int, vararg args: Int) {
             assertTrue(agent.enqueue(listOf(AgentWire.Command(type, bytes(*args)))))
         }
 
-        private fun await(matches: (AgentSession.Snapshot) -> Boolean): AgentSession.Snapshot {
+        fun await(matches: (AgentSession.Snapshot) -> Boolean): AgentSession.Snapshot {
             val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
             while (System.nanoTime() < deadline) {
                 val next = snapshots.poll(200, TimeUnit.MILLISECONDS)
@@ -358,14 +323,4 @@ class PointerLoopbackTest {
         }
     }
 
-    private class SocketChannel(private val socket: Socket) : AgentChannel {
-        override val input = socket.getInputStream()
-        private val output = socket.getOutputStream()
-        override val address = "loopback"
-        override val peer = "synthetic PC"
-        override val medium = AgentWire.RFCOMM
-
-        override fun write(data: ByteArray) = output.write(data)
-        override fun close() = socket.close()
-    }
 }

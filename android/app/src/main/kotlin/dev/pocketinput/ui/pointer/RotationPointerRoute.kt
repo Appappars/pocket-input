@@ -29,7 +29,7 @@ internal fun RotationPointerRoute(
         onBegin = { mode, display -> current() && transport.beginCalibration(mode, display) },
         onCorner = { corner, yaw, pitch -> current() && transport.calibrationCorner(corner, yaw, pitch) },
         onEnd = { status, residual -> current() && transport.endCalibration(status, residual) },
-        onRecenter = { dx, dy, src -> current() && transport.recenter(dx, dy, src) },
+        onRecenter = { dx, dy -> geometry?.sessionId?.let { transport.finishRecentering(dx, dy, it) } == true },
         onOpenCamera = onOpenCamera.takeIf { geometry?.spatialPointer == true },
         onOpenOptical = onOpenOptical.takeIf { geometry?.opticalReference == true },
         onConnect = onConnect,

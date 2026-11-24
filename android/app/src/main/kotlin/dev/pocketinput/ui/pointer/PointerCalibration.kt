@@ -19,6 +19,7 @@ internal data class PointerGeometry(
     val opticalReference: Boolean = false,
     val opticalControl: Boolean = false,
     val multiDisplay: Boolean = false,
+    val aimPractice: Boolean = false,
     val profile: PointerCalibrationProfile? = null,
 )
 

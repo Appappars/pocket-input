@@ -232,8 +232,7 @@ internal fun KeyboardScreen(
         skipped > 0 -> R.string.kb_input_skipped
         else -> null
     }
-    val layoutLabel = if (transport.unicode) stringResource(R.string.kb_android_keyboard)
-    else stringResource(R.string.kb_pc_layout, if (russianLayout) "RU" else "EN")
+    val showImePicker = pointerContent != null
     val keysLabel = stringResource(R.string.kb_special_keys)
     val density = LocalDensity.current
     var editorHeightPx by remember { mutableIntStateOf(0) }
@@ -290,7 +289,11 @@ internal fun KeyboardScreen(
             if (editorActive && visiblePanel == null) {
                 if (!compact) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        InputAction(layoutLabel, { openPanel(KeyboardPanel.LAYOUT) }, Modifier.weight(1.05f))
+                        if (!transport.unicode || showImePicker) {
+                            val layoutLabel = if (transport.unicode) stringResource(R.string.kb_android_keyboard)
+                            else stringResource(R.string.kb_pc_layout, if (russianLayout) "RU" else "EN")
+                            InputAction(layoutLabel, { openPanel(KeyboardPanel.LAYOUT) }, Modifier.weight(1.05f))
+                        }
                         InputAction(
                             stringResource(R.string.kb_symbols),
                             { openPanel(KeyboardPanel.SYMBOLS) },
@@ -356,10 +359,12 @@ internal fun KeyboardScreen(
                         panel = null
                         if (submitKeys(listOf(Usages.SPACE to CharMap.LGUI))) selectLayout(!russianLayout)
                     },
-                    onChooseIme = {
-                        panel = null
-                        context.getSystemService(InputMethodManager::class.java)?.showInputMethodPicker()
-                    },
+                    onChooseIme = if (showImePicker) {
+                        {
+                            panel = null
+                            context.getSystemService(InputMethodManager::class.java)?.showInputMethodPicker()
+                        }
+                    } else null,
                 )
             }
         }
