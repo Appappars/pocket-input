@@ -21,6 +21,7 @@ internal object AgentWire {
     const val CAP_POINTER = 4
     const val CAP_LOCK = 8
     const val CAP_POINTER_FEEDBACK = 0x10
+    const val CAP_POINTER_LIVE = 0x20
 
     const val NOOP = 0x00
     const val MOTION = 0x01
@@ -60,6 +61,13 @@ internal object AgentWire {
     fun bytes(vararg values: Int): ByteArray = ByteArray(values.size) { values[it].toByte() }
     fun u8(bytes: ByteArray, at: Int): Int = bytes[at].toInt() and 255
     fun u16(bytes: ByteArray, at: Int): Int = u8(bytes, at) or (u8(bytes, at + 1) shl 8)
+
+    fun absolute(x: Int, y: Int, display: Int, droppable: Boolean) = Command(
+        type = ABSOLUTE,
+        payload = bytes(x, x shr 8, y, y shr 8, display, if (droppable) 0 else 1),
+        reliable = false,
+        droppable = droppable,
+    )
 
     fun motion(dx: Int, dy: Int): Command {
         val x = dx.coerceIn(-32768, 32767)

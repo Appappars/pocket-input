@@ -167,7 +167,7 @@ internal class AgentSession(
     private fun read() {
         try {
             AgentWire.authenticate(channel.input, channel::write, key, channel.medium)
-            val pointerCaps = AgentWire.CAP_POINTER or AgentWire.CAP_POINTER_FEEDBACK
+            val pointerCaps = AgentWire.CAP_POINTER or AgentWire.CAP_POINTER_FEEDBACK or AgentWire.CAP_POINTER_LIVE
             val localCaps = AgentWire.CAP_CONTROL or AgentWire.CAP_UNICODE or AgentWire.CAP_LOCK or
                 (if (channel.medium == AgentWire.RFCOMM) pointerCaps else 0)
             send(AgentWire.Command(AgentWire.HELLO, bytes(1, 1, localCaps), false))
@@ -301,7 +301,12 @@ internal class AgentSession(
         displayList.add(PointerDisplay(width, height, display, flags and 1 != 0))
         if (flags and 2 != 0) {
             if (displayList.count { it.primary } != 1) throw ProtocolException()
-            publish(snapshot.copy(geometry = PointerGeometry(snapshot.id, displayList.toList(), calibrationAccepted)))
+            val liveCaps = AgentWire.CAP_POINTER_FEEDBACK or AgentWire.CAP_POINTER_LIVE
+            val geometry = PointerGeometry(
+                snapshot.id, displayList.toList(), calibrationAccepted,
+                liveFeedback = snapshot.capabilities and liveCaps == liveCaps,
+            )
+            publish(snapshot.copy(geometry = geometry))
         }
     }
 
@@ -322,7 +327,8 @@ internal class AgentSession(
             body.size != 2 || u8(body, 1) != 0
         ) throw ProtocolException()
         val feedback = PointerFeedback.entries.getOrNull(u8(body, 0)) ?: throw ProtocolException()
-        publish(snapshot.copy(geometry = geometry.copy(feedback = feedback)))
+        val appliedAt = if (feedback == PointerFeedback.MOVEMENT_APPLIED) System.nanoTime() else null
+        publish(snapshot.copy(geometry = geometry.copy(feedback = feedback, appliedAtNanos = appliedAt)))
     }
 
     private fun enable() {

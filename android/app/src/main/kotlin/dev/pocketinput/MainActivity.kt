@@ -45,6 +45,7 @@ import dev.pocketinput.ui.keyboard.KeyboardScreen
 import dev.pocketinput.ui.link.DiagnosticsScreen
 import dev.pocketinput.ui.pointer.PointerScreen
 import dev.pocketinput.ui.pointer.rememberPointerCalibration
+import dev.pocketinput.ui.pointer.unavailablePointerStatus
 import dev.pocketinput.ui.settings.SettingsScreen
 import dev.pocketinput.ui.theme.PocketInputTheme
 import dev.pocketinput.ui.trackpad.TrackpadScreen
@@ -123,7 +124,7 @@ class MainActivity : ComponentActivity() {
             }
             val connected = link.isConnected && link.sessionId != 0L
             val agentPairing = transport?.agentPairingInProgress == true
-            val controls = screen == Screen.TRACKPAD || screen == Screen.KEYBOARD || screen == Screen.POINTER
+            val controls = screen == Screen.TRACKPAD || screen == Screen.KEYBOARD
             val showConnection = screen == Screen.CONNECT || transport == null || (controls && !connected)
 
             fun apply(next: SettingsState) {
@@ -222,7 +223,7 @@ class MainActivity : ComponentActivity() {
                                 onOpenSettings = { goTo(Screen.SETTINGS) },
                                 onOpenDiagnostics = { goTo(Screen.DIAGNOSTICS) },
                                 onOpenConnection = { goTo(Screen.CONNECT) },
-                                onOpenPointer = ({ goTo(Screen.POINTER) }).takeIf { transport.pointerAvailable },
+                                onOpenPointer = ({ goTo(Screen.POINTER) }).takeIf { transport.route == ControlRoute.AGENT },
                             ) {
                                 if (screen == Screen.KEYBOARD) {
                                     KeyboardScreen(
@@ -243,6 +244,7 @@ class MainActivity : ComponentActivity() {
                                     geometry = pointerGeometry,
                                     anchor = transport.anchor,
                                     calibrationState = pointerCalibration,
+                                    unavailableStatus = unavailablePointerStatus(link),
                                     onBegin = { mode, display -> current() && transport.beginCalibration(mode, display) },
                                     onCorner = { corner, yaw, pitch ->
                                         current() && transport.calibrationCorner(corner, yaw, pitch)
@@ -251,6 +253,7 @@ class MainActivity : ComponentActivity() {
                                     onRecenter = { dx, dy, src -> current() && transport.recenter(dx, dy, src) },
                                     onMove = { x, y, display -> current() && transport.absoluteMotion(x, y, display) },
                                     onClick = { x, y, display -> current() && transport.pointerClick(x, y, display) },
+                                    onConnect = { goTo(Screen.CONNECT) },
                                     onClose = { goTo(controlScreen) },
                                 )
                             }

@@ -1,0 +1,140 @@
+package dev.pocketinput.agent
+
+import dev.pocketinput.agent.AgentWire.bytes
+import dev.pocketinput.ui.pointer.PointerCalibration
+import dev.pocketinput.ui.pointer.PointerCalibrationState
+import dev.pocketinput.ui.pointer.PointerFeedback
+import dev.pocketinput.ui.pointer.PointerMotion
+import dev.pocketinput.ui.pointer.PointerPoint
+import dev.pocketinput.ui.pointer.PointerRay
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.net.SocketTimeoutException
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+
+class PointerLoopbackTest {
+    @Test
+    fun calibratedPointerMovesAlongBothAxesThroughThePythonInputWorker() {
+        val python = System.getenv("POCKETINPUT_TEST_PYTHON")
+        assumeTrue("Set POCKETINPUT_TEST_PYTHON to run against the Python agent", !python.isNullOrBlank())
+        val fixture = generateSequence(Path.of("").toAbsolutePath()) { it.parent }
+            .map { it.resolve("agent/tests/pointer_loopback_peer.py") }
+            .first { Files.isRegularFile(it) }
+
+        ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { server ->
+            server.soTimeout = 10_000
+            val peer = ProcessBuilder(checkNotNull(python), "-B", "-u", fixture.toString(), server.localPort.toString())
+                .redirectErrorStream(true).start()
+            try {
+                val socket = try {
+                    server.accept()
+                } catch (error: SocketTimeoutException) {
+                    val output = if (peer.isAlive) "" else peer.inputStream.bufferedReader().use { it.readText() }
+                    throw AssertionError("Python peer did not connect: " + output, error)
+                }
+                Drive(SocketChannel(socket)).calibrateAndMove()
+                assertTrue("Python peer did not exit", peer.waitFor(10, TimeUnit.SECONDS))
+                val output = peer.inputStream.bufferedReader().use { it.readText() }
+                assertEquals(output, 0, peer.exitValue())
+                assertEquals(
+                    output,
+                    listOf("ABS 6556 13118", "ABS 19667 13118", "ABS 19667 39354"),
+                    output.lineSequence().filter { it.startsWith("ABS ") }.toList(),
+                )
+            } finally {
+                if (peer.isAlive) peer.destroyForcibly()
+                peer.waitFor(5, TimeUnit.SECONDS)
+            }
+        }
+    }
+
+    private class Drive(private val channel: AgentChannel) {
+        private val snapshots = LinkedBlockingQueue<AgentSession.Snapshot>()
+        private val failure = LinkedBlockingQueue<AgentSession.Failure>()
+        private val state = PointerCalibrationState()
+
+        fun calibrateAndMove() {
+            val key = ByteArray(16) { it.toByte() }
+            AgentSession(channel, key, { snapshots.add(it) }, { failure.add(it) }).use { agent ->
+                agent.start()
+                val ready = await { it.geometry?.feedback == PointerFeedback.NEEDS_CALIBRATION }
+                val display = checkNotNull(ready.geometry).displays.single { !it.primary }
+                assertEquals(1, display.id)
+
+                send(agent, AgentWire.CALIB_BEGIN, 0, display.id)
+                val corners = (0..3).map { step ->
+                    val anchor = checkNotNull(await { it.anchor?.flags == step }.anchor)
+                    val ray = rayAt(anchor.point)
+                    val yaw = ray.yawHundredths()
+                    val pitch = ray.pitchHundredths()
+                    send(agent, AgentWire.CALIB_CORNER, step, yaw, yaw shr 8, pitch, pitch shr 8)
+                    anchor.point to ray
+                }
+                val target = checkNotNull(await { it.anchor?.flags == 4 }.anchor).point
+                val model = checkNotNull(PointerCalibration.fit(corners.map { it.second }, corners.map { it.first }))
+                assertEquals(0.0, checkNotNull(model.project(rayAt(target))).distanceTo(target), 0.01)
+                state.submit(display.id, model, afterAcceptance = 0)
+                send(agent, AgentWire.CALIB_END, 0, 0, 0)
+                val accepted = checkNotNull(await { it.geometry?.feedback == PointerFeedback.READY }.geometry)
+                assertEquals(1L, accepted.calibrationAccepted)
+                state.accept(accepted.calibrationAccepted)
+
+                val calibrated = checkNotNull(state.calibration).model
+                val motion = PointerMotion()
+                val positions = listOf(PointerPoint(320.0, 240.0), PointerPoint(960.0, 240.0), PointerPoint(960.0, 720.0))
+                positions.forEachIndexed { index, point ->
+                    val projected = checkNotNull(calibrated.project(rayAt(point)))
+                    assertEquals(0.0, projected.distanceTo(point), 0.01)
+                    motion.offer(projected, (index + 1) * 16_000_000L, display) { x, y, monitor ->
+                        agent.enqueue(listOf(AgentWire.absolute(x, y, monitor, droppable = true)))
+                    }
+                    // This reliable fence proves the Windows worker consumed the preceding move.
+                    val applied = LinkedBlockingQueue<Boolean>()
+                    assertTrue(agent.enqueue(
+                        listOf(AgentWire.Command(AgentWire.MODIFIERS, bytes(0, 0xff))),
+                        complete = { applied.add(it) },
+                    ))
+                    assertEquals(true, applied.poll(5, TimeUnit.SECONDS))
+                }
+                await { it.geometry?.feedback == PointerFeedback.MOVEMENT_APPLIED }
+            }
+        }
+
+        private fun rayAt(point: PointerPoint) =
+            PointerRay((point.x - 640) / 1000, 1.0, (512 - point.y) / 1000)
+
+        private fun send(agent: AgentSession, type: Int, vararg args: Int) {
+            assertTrue(agent.enqueue(listOf(AgentWire.Command(type, bytes(*args)))))
+        }
+
+        private fun await(matches: (AgentSession.Snapshot) -> Boolean): AgentSession.Snapshot {
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            while (System.nanoTime() < deadline) {
+                val next = snapshots.poll(200, TimeUnit.MILLISECONDS)
+                if (next != null && matches(next)) return next
+                val failed = failure.poll()
+                check(failed == null) { "Agent session ended: $failed" }
+            }
+            error("Expected agent state did not arrive")
+        }
+    }
+
+    private class SocketChannel(private val socket: Socket) : AgentChannel {
+        override val input = socket.getInputStream()
+        private val output = socket.getOutputStream()
+        override val address = "loopback"
+        override val peer = "synthetic PC"
+        override val medium = AgentWire.RFCOMM
+
+        override fun write(data: ByteArray) = output.write(data)
+        override fun close() = socket.close()
+    }
+}

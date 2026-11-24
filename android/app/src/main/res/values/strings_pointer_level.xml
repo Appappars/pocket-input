@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pointer_level_title">Phone level</string>
+    <string name="pointer_level_angle">%1$.1f°</string>
+    <string name="pointer_level_roll_aligned">Side edges level</string>
+    <string name="pointer_level_roll_left">Left edge higher</string>
+    <string name="pointer_level_roll_right">Right edge higher</string>
+    <string name="pointer_level_roll_unavailable">Side angle unavailable near vertical</string>
+    <string name="pointer_level_pitch_aligned">Top edge level</string>
+    <string name="pointer_level_pitch_down">Top edge tilted down</string>
+    <string name="pointer_level_pitch_up">Top edge tilted up</string>
+    <string name="pointer_level_pitch_hint">The top-edge angle changes as you aim higher or lower.</string>
+</resources>

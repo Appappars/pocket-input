@@ -8,55 +8,32 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.pocketinput.R
-import kotlin.math.PI
-import kotlin.math.abs
-import kotlin.math.atan2
-import kotlin.math.hypot
 
-internal data class PointerLevelReading(val tenths: Int?)
-
-private const val SCALE_LIMIT_DEGREES = 15
+private const val ROLL_SCALE_DEGREES = 15f
+private const val PITCH_SCALE_DEGREES = 45f
 private const val LEVEL_ZONE_TENTHS = 5
-private val ScaleInset = 36.dp
-private val ScaleLabels = listOf("−${SCALE_LIMIT_DEGREES}°", "0°", "+${SCALE_LIMIT_DEGREES}°")
-
-internal fun pointerRollDegrees(rightUp: Double, screenUp: Double): Double? {
-    val projection = hypot(rightUp, screenUp)
-    // Near vertical aim, gravity has too little projection onto the plane across the phone.
-    if (!projection.isFinite() || projection < 0.17) return null
-    return atan2(rightUp, abs(screenUp)) * 180 / PI
-}
+private val Int?.isLevel: Boolean get() = this != null && this in -LEVEL_ZONE_TENTHS..LEVEL_ZONE_TENTHS
 
 @Composable
 internal fun PointerLevel(reading: PointerLevelReading?, modifier: Modifier = Modifier) {
-    val tenths = reading?.tenths
-    val level = tenths != null && tenths in -LEVEL_ZONE_TENTHS..LEVEL_ZONE_TENTHS
-    val status = when {
-        reading == null -> R.string.pointer_sensor_waiting
-        tenths == null -> R.string.pointer_level_vertical
-        level -> R.string.pointer_level_aligned
-        tenths < 0 -> R.string.pointer_level_left_high
-        else -> R.string.pointer_level_right_high
-    }
     val colors = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
-    val label = stringResource(R.string.pointer_level)
+    val label = stringResource(R.string.pointer_level_title)
     Surface(
         modifier = modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
         shape = MaterialTheme.shapes.large,
@@ -65,84 +42,105 @@ internal fun PointerLevel(reading: PointerLevelReading?, modifier: Modifier = Mo
     ) {
         BoxWithConstraints {
             val boundedHeight = constraints.hasBoundedHeight
-            val compact = boundedHeight && maxHeight < 148.dp
+            val compact = boundedHeight && maxHeight < 220.dp
             val compactLabel = if (compact) Modifier.semantics { text = AnnotatedString(label) } else Modifier
             Column(
                 modifier = compactLabel.padding(horizontal = 16.dp, vertical = if (compact) 10.dp else 16.dp),
                 verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp),
             ) {
                 if (!compact) Text(label, style = type.labelLarge, color = colors.onSurfaceVariant)
-                Column(
-                    modifier = if (boundedHeight) Modifier.weight(1f) else Modifier.height(92.dp),
-                ) {
-                    LevelScale(tenths, level, Modifier.weight(1f))
-                    Row(
-                        modifier = Modifier.fillMaxWidth().clearAndSetSemantics {},
-                        horizontalArrangement = Arrangement.Absolute.SpaceBetween,
-                    ) {
-                        for (mark in ScaleLabels) {
-                            Text(
-                                mark,
-                                modifier = Modifier.width(ScaleInset * 2),
-                                color = colors.onSurfaceVariant,
-                                style = type.labelSmall,
-                                textAlign = TextAlign.Center,
-                            )
-                        }
-                    }
+                LevelPlot(reading, if (boundedHeight) Modifier.weight(1f) else Modifier.height(110.dp))
+                if (reading == null) {
+                    Text(stringResource(R.string.pointer_sensor_waiting), style = type.bodySmall)
+                } else {
+                    LevelReadings(reading)
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        stringResource(status),
-                        modifier = Modifier.weight(1f),
-                        color = if (level) colors.primary else colors.onSurface,
-                        style = if (tenths == null) type.bodySmall else type.titleMedium,
-                    )
-                    if (tenths != null) {
-                        Text(
-                            stringResource(R.string.pointer_level_degrees, tenths / 10f),
-                            style = type.titleMedium.copy(fontFeatureSettings = "tnum"),
-                        )
-                    }
-                }
+                Text(
+                    stringResource(R.string.pointer_level_pitch_hint),
+                    style = type.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
             }
         }
     }
 }
 
 @Composable
-private fun LevelScale(tenths: Int?, level: Boolean, modifier: Modifier) {
+private fun LevelReadings(reading: PointerLevelReading) {
+    val roll = reading.rollTenths
+    val pitch = reading.pitchTenths
+    val rollDescription = when {
+        roll == null -> R.string.pointer_level_roll_unavailable
+        roll.isLevel -> R.string.pointer_level_roll_aligned
+        roll < 0 -> R.string.pointer_level_roll_left
+        else -> R.string.pointer_level_roll_right
+    }
+    val pitchDescription = when {
+        pitch.isLevel -> R.string.pointer_level_pitch_aligned
+        pitch < 0 -> R.string.pointer_level_pitch_down
+        else -> R.string.pointer_level_pitch_up
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        LevelValue(roll, stringResource(rollDescription), Modifier.weight(1f))
+        LevelValue(pitch, stringResource(pitchDescription), Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun LevelValue(tenths: Int?, description: String, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
+    Column(modifier) {
+        Text(
+            tenths?.let { stringResource(R.string.pointer_level_angle, it / 10f) } ?: "—",
+            modifier = if (tenths == null) Modifier.clearAndSetSemantics {} else Modifier,
+            style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
+            color = if (tenths.isLevel) colors.primary else colors.onSurface,
+        )
+        Text(description, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun LevelPlot(reading: PointerLevelReading?, modifier: Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val centered = reading?.rollTenths.isLevel && reading?.pitchTenths.isLevel
     Canvas(modifier.fillMaxWidth()) {
         if (size.height <= 0f || size.width <= 0f) return@Canvas
-        val radius = minOf(32.dp.toPx(), size.height * 0.34f, size.width / 8)
-        val extent = (center.x - ScaleInset.toPx()).coerceAtLeast(0f)
-        drawLine(
-            colors.outline,
-            Offset(center.x - extent, center.y),
-            Offset(center.x + extent, center.y),
-            strokeWidth = 1.dp.toPx(),
-        )
+        val radius = minOf(24.dp.toPx(), size.height * 0.16f, size.width * 0.13f)
+        val inset = radius + 4.dp.toPx()
+        val horizontal = (center.x - inset).coerceAtLeast(0f)
+        val vertical = (center.y - inset).coerceAtLeast(0f)
+        val lineWidth = 1.dp.toPx()
+        val tickSize = minOf(5.dp.toPx(), radius)
+        drawLine(colors.outline, center - Offset(horizontal, 0f), center + Offset(horizontal, 0f), lineWidth)
+        drawLine(colors.outline, center - Offset(0f, vertical), center + Offset(0f, vertical), lineWidth)
         for (tick in -3..3) {
-            val x = center.x + extent * tick / 3
-            val isCenter = tick == 0
-            val tickHeight = if (isCenter) size.height * 0.47f else 5.dp.toPx()
-            drawLine(
-                if (isCenter && level) colors.primary else colors.outline,
-                Offset(x, center.y - tickHeight),
-                Offset(x, center.y + tickHeight),
-                strokeWidth = if (isCenter) 2.dp.toPx() else 1.dp.toPx(),
-            )
+            if (tick == 0) continue
+            val x = center.x + horizontal * tick / 3
+            val y = center.y + vertical * tick / 3
+            drawLine(colors.outline, Offset(x, center.y - tickSize), Offset(x, center.y + tickSize), lineWidth)
+            drawLine(colors.outline, Offset(center.x - tickSize, y), Offset(center.x + tickSize, y), lineWidth)
         }
-        if (tenths != null) {
-            val fraction = (tenths / (SCALE_LIMIT_DEGREES * 10f)).coerceIn(-1f, 1f)
-            val bubble = Offset(center.x + extent * fraction, center.y)
-            drawCircle(if (level) colors.primary else colors.onSurface, radius, bubble)
-            drawCircle(if (level) colors.onPrimary else colors.surface, radius * 0.13f, bubble)
+        drawCircle(if (centered) colors.primary else colors.outline, radius + lineWidth * 2, style = Stroke(lineWidth))
+        if (reading != null) {
+            val y = center.y - vertical * reading.pitchTenths.plotFraction(PITCH_SCALE_DEGREES)
+            val roll = reading.rollTenths
+            if (roll == null) {
+                drawLine(
+                    colors.onSurface,
+                    Offset(center.x - radius, y),
+                    Offset(center.x + radius, y),
+                    strokeWidth = 3.dp.toPx(),
+                    cap = StrokeCap.Round,
+                )
+            } else {
+                val x = center.x + horizontal * roll.plotFraction(ROLL_SCALE_DEGREES)
+                val bubble = Offset(x, y)
+                drawCircle(if (centered) colors.primary else colors.onSurface, radius, bubble)
+                drawCircle(if (centered) colors.onPrimary else colors.surface, radius * 0.14f, bubble)
+            }
         }
     }
 }
+
+private fun Int.plotFraction(scale: Float) = (this / (scale * 10f)).coerceIn(-1f, 1f)

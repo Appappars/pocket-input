@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pointer_level_title">Уровень телефона</string>
+    <string name="pointer_level_angle">%1$.1f°</string>
+    <string name="pointer_level_roll_aligned">Боковые края ровно</string>
+    <string name="pointer_level_roll_left">Левый край выше</string>
+    <string name="pointer_level_roll_right">Правый край выше</string>
+    <string name="pointer_level_roll_unavailable">Боковой наклон не определяется почти по вертикали</string>
+    <string name="pointer_level_pitch_aligned">Верхний торец ровно</string>
+    <string name="pointer_level_pitch_down">Верхний торец вниз</string>
+    <string name="pointer_level_pitch_up">Верхний торец вверх</string>
+    <string name="pointer_level_pitch_hint">Наклон верхнего торца меняется с высотой наведения.</string>
+</resources>

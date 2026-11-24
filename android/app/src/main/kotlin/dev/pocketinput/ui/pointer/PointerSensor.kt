@@ -5,9 +5,27 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.SystemClock
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.hypot
+import kotlin.math.roundToInt
 
-internal data class PointerSample(val atNanos: Long, val ray: PointerRay, val levelDegrees: Double? = null)
+internal data class PointerLevelReading(val rollTenths: Int?, val pitchTenths: Int)
+
+internal data class PointerSample(val atNanos: Long, val ray: PointerRay, val rollDegrees: Double? = null) {
+    fun levelReading() = PointerLevelReading(
+        rollTenths = rollDegrees?.let { (it * 10).roundToInt() },
+        pitchTenths = (ray.pitchHundredths() / 10.0).roundToInt(),
+    )
+}
+
+internal fun pointerRollDegrees(rightUp: Double, screenUp: Double): Double? {
+    val projection = hypot(rightUp, screenUp)
+    // With the top edge nearly vertical, there is too little gravity across the phone to measure roll.
+    if (!projection.isFinite() || projection < 0.17) return null
+    return atan2(rightUp, abs(screenUp)) * 180 / PI
+}
 
 internal class PointerSamples {
     private val samples = ArrayDeque<PointerSample>()
@@ -35,8 +53,8 @@ internal class PointerSensor(private val onSample: (PointerSample) -> Unit) : Se
         // The center column rotates the phone's +Y axis, which points out of the top edge.
         val ray = PointerRay(rotation[1].toDouble(), rotation[4].toDouble(), rotation[7].toDouble()).unit()
         if (ray != null) {
-            val level = pointerRollDegrees(rotation[6].toDouble(), rotation[8].toDouble())
-            onSample(PointerSample(event.timestamp, ray, level))
+            val roll = pointerRollDegrees(rotation[6].toDouble(), rotation[8].toDouble())
+            onSample(PointerSample(event.timestamp, ray, roll))
         }
     }
 

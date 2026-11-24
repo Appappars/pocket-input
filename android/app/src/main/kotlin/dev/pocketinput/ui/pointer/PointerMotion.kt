@@ -5,11 +5,15 @@ import kotlin.math.roundToInt
 
 internal enum class PointerAim { WAITING, OUTSIDE, REJECTED, QUEUED }
 
-internal class PointerMotion {
+internal class PointerMotion(private val clock: () -> Long = System::nanoTime) {
     private var target: Pair<Int, Int>? = null
     private var sent: Pair<Int, Int>? = null
     private var lastSample = 0L
     private var lastSent = 0L
+    private var latestQueueTime: Long? = null
+    private var observedReceipt: Long? = null
+    var awaitingReceiptSince: Long? = null
+        private set
     var aim = PointerAim.WAITING
         private set
 
@@ -24,9 +28,12 @@ internal class PointerMotion {
         target = position
         lastSample = now
         if (position != sent && now - lastSent >= 8_333_333) {
+            val queuedAt = clock()
             if (move(position.first, position.second, display.id)) {
                 sent = position
                 lastSent = now
+                latestQueueTime = queuedAt
+                if (awaitingReceiptSince == null) awaitingReceiptSince = queuedAt
                 aim = PointerAim.QUEUED
             } else {
                 aim = PointerAim.REJECTED
@@ -36,6 +43,12 @@ internal class PointerMotion {
         } else if (aim == PointerAim.OUTSIDE) {
             aim = PointerAim.WAITING
         }
+    }
+
+    fun observeReceipt(appliedAt: Long?) {
+        if (appliedAt == null || appliedAt == observedReceipt) return
+        observedReceipt = appliedAt
+        awaitingReceiptSince = latestQueueTime?.takeIf { it > appliedAt }
     }
 
     fun clickPosition(now: Long = SystemClock.elapsedRealtimeNanos()): Pair<Int, Int>? =

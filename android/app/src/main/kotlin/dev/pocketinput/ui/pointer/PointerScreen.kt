@@ -52,12 +52,14 @@ internal fun PointerScreen(
     geometry: PointerGeometry?,
     anchor: PointerAnchor?,
     calibrationState: PointerCalibrationState,
+    unavailableStatus: PointerStatus,
     onBegin: (mode: Int, display: Int) -> Boolean,
     onCorner: (corner: Int, yaw: Int, pitch: Int) -> Boolean,
     onEnd: (status: Int, residual: Int) -> Boolean,
     onRecenter: (dx: Int, dy: Int, src: Int) -> Boolean,
     onMove: (x: Int, y: Int, display: Int) -> Boolean,
     onClick: (x: Int, y: Int, display: Int) -> Boolean,
+    onConnect: () -> Unit,
     onClose: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -90,8 +92,11 @@ internal fun PointerScreen(
                 TextButton(onClick = onClose) { Text(stringResource(R.string.pointer_back)) }
             }
             when {
-                manager == null || rotation == null -> Text(stringResource(R.string.pointer_sensor_unavailable))
-                geometry == null || display == null -> Text(stringResource(R.string.pointer_agent_unavailable))
+                geometry == null || display == null -> {
+                    PointerStatusCard(unavailableStatus)
+                    OutlinedButton(onClick = onConnect) { Text(stringResource(R.string.connect_title)) }
+                }
+                manager == null || rotation == null -> PointerStatusCard(PointerStatus.SENSOR_UNAVAILABLE)
                 else -> key(geometry.sessionId, display) {
                     PointerControls(
                         geometry, display, anchor, manager, rotation, resumed, calibrationState,
@@ -132,7 +137,8 @@ private fun PointerControls(
     val samples = remember { PointerSamples() }
     val filter = remember(calibration, smooth, run, pending, resumed) { PointerFilter() }
     val motion = remember(calibration, smooth, run, pending, resumed) { PointerMotion() }
-    var aim by remember(motion) { mutableStateOf(PointerAim.WAITING) }
+    var motionStatus by remember(motion) { mutableStateOf(PointerStatus.VERIFYING) }
+    val currentGeometry by rememberUpdatedState(geometry)
     var level by remember(run?.started) { mutableStateOf<PointerLevelReading?>(null) }
     val expected = run
     val target = anchor?.takeIf {
@@ -176,9 +182,13 @@ private fun PointerControls(
             val sample = samples.latest()
             if (sensorReady && sample == null) sensorReady = false
             if (run != null) {
-                level = sample?.let { reading -> PointerLevelReading(reading.levelDegrees?.let { (it * 10).roundToInt() }) }
+                level = sample?.levelReading()
+            } else {
+                motion.observeReceipt(currentGeometry.appliedAtNanos)
+                motionStatus = trackingStatus(
+                    currentGeometry, motion.aim, motion.awaitingReceiptSince, System.nanoTime(),
+                )
             }
-            aim = motion.aim
         }
     }
     LaunchedEffect(expected?.started) {
@@ -258,52 +268,43 @@ private fun PointerControls(
         } else {
             val error = expected.solved?.project(ray)?.distanceTo(target.point) ?: Double.POSITIVE_INFINITY
             val residual = (error.coerceAtMost(655.35) * 100).roundToInt()
-            when {
-                error <= 5.0 -> finish(0, residual, expected.solved, PointerNotice(R.string.pointer_calibrated))
-                error <= 40.0 -> finish(2, residual, null, PointerNotice(R.string.pointer_center_retry, error.roundToInt()))
-                else -> finish(2, residual, null, PointerNotice(R.string.pointer_center_invalid))
+            when (centerCheck(error, expected.centerRetried)) {
+                CenterCheck.ACCEPT -> finish(0, residual, expected.solved, PointerNotice(R.string.pointer_calibrated))
+                CenterCheck.RETRY -> {
+                    run = expected.copy(centerRetried = true)
+                    notice = PointerNotice(R.string.pointer_center_retry, error.roundToInt())
+                }
+                CenterCheck.RESTART -> finish(2, residual, null, PointerNotice(R.string.pointer_center_invalid))
             }
         }
     }
 
-    if (geometry.displays.size > 1 && run == null && !finishing) {
-        PointerDisplayChooser(geometry.displays, display, chooseDisplay)
+    val status = when {
+        finishing -> PointerStatus.FINISHING
+        expected != null -> PointerStatus.CALIBRATING
+        calibrationState.proposal != null -> PointerStatus.FINISH_TIMEOUT
+        notice?.text == R.string.pointer_sensor_unavailable -> PointerStatus.SENSOR_UNAVAILABLE
+        !sensorReady || !resumed -> PointerStatus.SENSOR_WAITING
+        calibration == null -> PointerStatus.CALIBRATE
+        else -> motionStatus
     }
-    val instructions = when {
-        finishing -> stringResource(R.string.pointer_finishing)
-        expected != null && target == null -> stringResource(R.string.pointer_waiting_marker)
-        expected?.marker == 5 -> stringResource(R.string.pointer_aim_recenter)
-        expected?.marker == 4 -> stringResource(R.string.pointer_aim_center)
-        expected != null -> stringResource(R.string.pointer_aim_corner, expected.marker + 1)
-        calibrationState.proposal != null -> stringResource(R.string.pointer_finish_timeout)
-        calibration == null -> stringResource(R.string.pointer_setup)
-        else -> stringResource(R.string.pointer_ready)
-    }
-    Text(
-        instructions,
-        style = MaterialTheme.typography.bodyLarge,
-        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-    )
-    val trackingStatus = when {
-        !resumed || finishing || expected != null -> null
-        !sensorReady && notice?.text != R.string.pointer_sensor_unavailable -> R.string.pointer_sensor_waiting
-        activeCalibration == null -> null
-        aim == PointerAim.OUTSIDE -> R.string.pointer_outside_monitor
-        aim == PointerAim.REJECTED -> R.string.pointer_motion_rejected
-        geometry.feedback == PointerFeedback.NEEDS_CALIBRATION -> R.string.pointer_windows_needs_calibration
-        geometry.feedback == PointerFeedback.CALIBRATING -> R.string.pointer_finishing
-        geometry.feedback == PointerFeedback.MOVEMENT_APPLIED -> R.string.pointer_movement_applied
-        geometry.feedback == PointerFeedback.READY || aim == PointerAim.WAITING -> R.string.pointer_first_movement
-        else -> R.string.pointer_motion_queued
-    }
-    if (trackingStatus != null) {
+    PointerStatusCard(status)
+    if (expected != null) {
+        val instruction = when {
+            target == null -> stringResource(R.string.pointer_waiting_marker)
+            expected.marker == 5 -> stringResource(R.string.pointer_aim_recenter)
+            expected.marker == 4 -> stringResource(R.string.pointer_aim_center)
+            else -> stringResource(R.string.pointer_aim_corner, expected.marker + 1)
+        }
         Text(
-            stringResource(trackingStatus),
-            style = MaterialTheme.typography.bodyMedium,
+            instruction,
+            style = MaterialTheme.typography.bodyLarge,
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         )
+    } else if (geometry.displays.size > 1 && !finishing) {
+        PointerDisplayChooser(geometry.displays, display, chooseDisplay)
     }
-    val feedback = notice.takeUnless { finishing }
+    val feedback = notice.takeUnless { finishing || status == PointerStatus.SENSOR_UNAVAILABLE }
     if (feedback != null) {
         Text(
             if (feedback.value != null) stringResource(feedback.text, feedback.value) else stringResource(feedback.text),
@@ -393,6 +394,7 @@ private data class CalibrationRun(
     val rays: List<PointerRay> = emptyList(),
     val points: List<PointerPoint> = emptyList(),
     val solved: PointerCalibration? = null,
+    val centerRetried: Boolean = false,
 ) {
     val marker: Int get() = if (mode == 1) 5 else rays.size
 }

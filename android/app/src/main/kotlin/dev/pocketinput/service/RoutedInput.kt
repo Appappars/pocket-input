@@ -263,12 +263,7 @@ internal class RoutedInput(context: Context, private val update: (LinkSnapshot) 
     private fun absoluteCommand(x: Int, y: Int, display: Int, droppable: Boolean): AgentWire.Command? {
         val monitor = geometry?.displays?.firstOrNull { it.id == display } ?: return null
         if (x !in 0 until monitor.width || y !in 0 until monitor.height) return null
-        return AgentWire.Command(
-            type = AgentWire.ABSOLUTE,
-            payload = bytes(x, x shr 8, y, y shr 8, display, if (droppable) 0 else 1),
-            reliable = false,
-            droppable = droppable,
-        )
+        return AgentWire.absolute(x, y, display, droppable)
     }
 
     private fun pointerCommand(type: Int, payload: ByteArray): Boolean =

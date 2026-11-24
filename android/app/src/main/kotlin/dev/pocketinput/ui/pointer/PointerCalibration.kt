@@ -13,9 +13,19 @@ internal data class PointerGeometry(
     val displays: List<PointerDisplay>,
     val calibrationAccepted: Long = 0,
     val feedback: PointerFeedback? = null,
+    val liveFeedback: Boolean = false,
+    val appliedAtNanos: Long? = null,
 )
 
 internal enum class PointerFeedback { NEEDS_CALIBRATION, CALIBRATING, READY, MOVEMENT_APPLIED }
+
+internal enum class CenterCheck { ACCEPT, RETRY, RESTART }
+
+internal fun centerCheck(error: Double, retried: Boolean): CenterCheck = when {
+    error <= 5.0 -> CenterCheck.ACCEPT
+    error <= 40.0 && !retried -> CenterCheck.RETRY
+    else -> CenterCheck.RESTART
+}
 
 internal data class PointerDisplay(val width: Int, val height: Int, val id: Int, val primary: Boolean)
 
