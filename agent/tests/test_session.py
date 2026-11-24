@@ -3,6 +3,7 @@ import struct
 import threading
 from collections import Counter
 from contextlib import suppress
+from time import monotonic
 from types import SimpleNamespace
 
 import pytest
@@ -10,11 +11,14 @@ from pocketinput.injector import Event, Injector, Monitor
 from pocketinput.pairing import PAIR_READY
 from pocketinput.protocol import (
     CAP_INPUT,
+    CAP_POINTER,
+    CAP_POINTER_FEEDBACK,
     CAP_STATUS,
     CAP_TEXT,
     Error,
     Frame,
     Kind,
+    PointerState,
     ProtocolError,
     Reader,
     Writer,
@@ -116,9 +120,9 @@ def test_bluetooth_session_delivers_unicode_once_and_releases_owned_input_on_eof
         assert reader.frame().kind == Kind.HELLO
         assert reader.frame().kind == Kind.STATUS
         assert reader.frame().kind == Kind.HEARTBEAT
+        assert controller.lane.pointer_state is None
 
         def ack(sequence):
-            from time import monotonic
             deadline = monotonic() + 1
             while (message := reader.until(reader.frame, deadline)).kind != Kind.ACK:
                 pass
@@ -142,6 +146,77 @@ def test_bluetooth_session_delivers_unicode_once_and_releases_owned_input_on_eof
     assert controller.backend.events == [
         Event("button", 0, 1), Event("unicode", 0x0436, 1), Event("unicode", 0x0436), Event("button", 0),
     ]
+
+
+@pytest.mark.parametrize("feedback", [True, False])
+def test_pointer_calibration_confirms_applied_movement_only_to_capable_peer(feedback):
+    controller = Controller()
+    controller.marker.show = lambda _x, _y: None
+    device = SimpleNamespace(key=bytes(range(16)), name="test phone")
+
+    def serve():
+        with suppress(EOFError):
+            session(pc, device, controller)
+
+    endpoints = socket.socketpair()
+    pc, phone = map(SocketStream, endpoints)
+    worker = threading.Thread(target=serve, daemon=True)
+    worker.start()
+    try:
+        reader, writer = Reader(phone), Writer(phone)
+
+        def expect(kind, payload=None):
+            deadline = monotonic() + 1
+            while (message := reader.until(reader.frame, deadline)).kind == Kind.HEARTBEAT:
+                pass
+            assert message.kind == kind
+            if payload is not None:
+                assert message.data == payload
+
+        def pointer_status(state):
+            if feedback:
+                expect(Kind.POINTER_STATUS, bytes((state, 0)))
+
+        challenge = reader.exact(28)
+        windows_nonce, android_nonce = challenge[4:20], bytes(range(16, 32))
+        phone.write(auth_record(1, android_nonce, auth_tag(device.key, b"android", "rfcomm", windows_nonce, android_nonce)))
+        reader.exact(28)
+        caps = CAP_INPUT | CAP_STATUS | CAP_POINTER | (CAP_POINTER_FEEDBACK if feedback else 0)
+        writer.send(Kind.HELLO, bytes((1, 1, caps)))
+        expect(Kind.HELLO)
+        expect(Kind.STATUS, b"\x00\x00")
+        expect(Kind.GEOMETRY)
+        pointer_status(PointerState.NEEDS_CALIBRATION)
+
+        writer.send(Kind.CAL_BEGIN, b"\x00\x00")
+        expect(Kind.ANCHOR)
+        expect(Kind.ACK, b"\x01\x00\x00")
+        pointer_status(PointerState.CALIBRATING)
+        for step in range(4):
+            writer.send(Kind.CAL_CORNER, bytes((step, 0, 0, 0, 0)))
+            expect(Kind.ANCHOR)
+            expect(Kind.ACK, bytes((step + 2, 0, 0)))
+        writer.send(Kind.CAL_END, b"\x00\x00\x00")
+        expect(Kind.ACK, b"\x06\x00\x00")
+        pointer_status(PointerState.READY)
+        assert controller.backend.events == []
+
+        writer.send(Kind.ABS, struct.pack("<HHBB", 1919, 1079, 0, 0))
+        pointer_status(PointerState.MOVEMENT_APPLIED)
+        writer.send(Kind.KEY, b"\x00\x04\x00")
+        expect(Kind.ACK, b"\x08\x00\x00")
+        assert controller.backend.events[0] == Event("absolute", 65535, 65535)
+
+        controller.reason = 3
+        expect(Kind.STATUS, b"\x01\x03")
+        assert controller.lane.pointer_state is None
+    finally:
+        with suppress(OSError):
+            endpoints[1].shutdown(socket.SHUT_WR)
+        worker.join(1)
+        endpoints[1].close()
+        endpoints[0].close()
+        controller.lane.close()
 
 
 def test_pause_revokes_input_while_a_clipboard_provider_is_blocked():

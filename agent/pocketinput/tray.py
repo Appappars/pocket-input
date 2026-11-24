@@ -2,24 +2,21 @@ from __future__ import annotations
 
 import ctypes
 import os
-import platform
 import queue
 import subprocess
 import sys
 import time
-from collections.abc import Mapping
 from ctypes import wintypes
 from pathlib import Path
 from threading import Thread
 
-from . import __version__
 from .config import ConfigError
 from .diagnostics_dialog import show_diagnostics
 from .pairing_dialog import show_pairing
 from .revoke_dialog import confirm_revoke
+from .tray_status import APP_NAME, APP_TITLE, connection_label, display_text, summary
 from .tray_strings import RUSSIAN
 
-APP_NAME = "Pocket Input"
 STARTUP_PATH = r"Software\Microsoft\Windows\CurrentVersion\Run"
 STARTUP_NAME = "PocketInput"
 WM_QUERYENDSESSION = 0x0011
@@ -30,53 +27,6 @@ WM_WTSSESSION_CHANGE = 0x02B1
 WM_HOTKEY = 0x0312
 STATUS_TIMER = 0x5049
 EMERGENCY_HOTKEY = 0x504A
-
-STATE_LABELS = {
-    "active": "Active", "ready": "Active", "connected": "Active",
-    "paused": "Paused", "locked": "Locked", "blocked": "Locked",
-    "cleanup_pending": "Locked", "connecting": "Connecting", "handshake": "Connecting",
-    "reconnecting": "Connecting", "authenticated": "Connecting", "degraded": "Link error", "error": "Link error",
-    "waiting": "No phone selected", "unpaired": "No phone selected", "no_device": "No phone selected",
-}
-ERROR_LABELS = {
-    "AUTH": "Could not verify the pairing key",
-    "VERSION": "Agent and phone protocol versions differ",
-    "INJECT": "Windows rejected input",
-    "idle": "Idle timeout",
-    "paused": "Paused manually",
-    "windows_locked": "Windows is locked",
-    "desktop_unavailable": "Windows desktop is unavailable",
-}
-
-
-def _text(value) -> str:
-    return "".join(letter for letter in str(value) if letter.isprintable())[:248]
-
-
-def _label(instance: Mapping, translate) -> str:
-    state = str(instance.get("state", "")).lower()
-    label = STATE_LABELS.get(state, "Link error" if instance.get("error") else "Disconnected")
-    if instance.get("locked") and state == "active":
-        label = "Locked"
-    return translate(label)
-
-
-def summary(snapshot: Mapping, translate=lambda value: value, warnings=()) -> str:
-    mode = str(snapshot.get("mode", "")).lower()
-    mode = mode.upper() if mode == "ble" else "RFCOMM" if mode == "rfcomm" else "…"
-    lines = [f"{APP_NAME} {__version__}", f"Windows {platform.release()}",
-             f"{translate('State')}: {_label(snapshot, translate)}", f"{translate('Transport')}: {mode}"]
-    if snapshot.get("error"):
-        reason = _text(snapshot["error"])
-        lines.append(f"{translate('Error')}: {translate(ERROR_LABELS.get(reason, reason))}")
-    counters = snapshot.get("counters")
-    if isinstance(counters, Mapping):
-        useful = [f"{_text(key)}={value}" for key, value in counters.items() if type(value) in (int, float)]
-        if useful:
-            lines.append(f"{translate('Counters')}: {', '.join(useful)}")
-    lines.extend(translate(warning) for warning in warnings)
-    return "\n".join(lines)
-
 
 def _function(library, name, result, *arguments):
     call = getattr(library, name)
@@ -254,7 +204,7 @@ def run(controller, store):
                 function()
             except (ConfigError, OSError) as error:
                 if not stopping:
-                    icon.notify(translate(_text(error))[:240], APP_NAME)
+                    icon.notify(translate(display_text(error))[:240], APP_NAME)
             except TclError:
                 if not stopping:
                     raise
@@ -287,7 +237,7 @@ def run(controller, store):
 
     def revoke(device):
         dialog = open_dialog(translate("Remove trust"))
-        confirmed = confirm_revoke(dialog, _text(device.name), translate)
+        confirmed = confirm_revoke(dialog, display_text(device.name), translate)
         if not confirmed or stopping:
             return
         selected = store.load().selected
@@ -299,13 +249,16 @@ def run(controller, store):
             store.revoke(device.address)
 
     def diagnostic_text():
-        return summary(controller.snapshot(), translate, events.warnings())
+        return diagnostic_overview()[1]
+
+    def diagnostic_overview():
+        snapshot = controller.snapshot()
+        return status(snapshot), summary(snapshot, translate, events.warnings())
 
     def diagnostics():
         dialog = open_dialog(translate("Diagnostics…"))
         show_diagnostics(
-            dialog, translate=translate, state_text=lambda: status(controller.snapshot()),
-            summary_text=diagnostic_text, open_pairing=lambda: pair_phone(dialog),
+            dialog, translate=translate, overview=diagnostic_overview, open_pairing=lambda: pair_phone(dialog),
             log_path=log_directory / "agent.log" if log_directory is not None else None,
             configuration_text=configuration_error,
         )
@@ -331,7 +284,7 @@ def run(controller, store):
             try:
                 update_results.put((operation, callback(), None))
             except (ValueError, OSError) as error:
-                update_results.put((operation, None, _text(error)))
+                update_results.put((operation, None, display_text(error)))
 
         Thread(target=work, name="PocketInput update", daemon=True).start()
 
@@ -363,7 +316,7 @@ def run(controller, store):
         try:
             store.load()
         except ConfigError as error:
-            return translate(_text(error))
+            return translate(display_text(error))
         return None
 
     def updates_configured():
@@ -376,13 +329,14 @@ def run(controller, store):
         controller.reconnect()
 
     def status(snapshot):
-        state = _label(snapshot, translate)
+        state = connection_label(snapshot, translate)
         peer = snapshot.get("peer")
-        return f"{state} · {_text(peer)}" if peer else state
+        return f"{state} · {display_text(peer)}" if peer else state
 
     def entries():
         snapshot = controller.snapshot()
         saved = settings()
+        yield item(APP_TITLE, None, enabled=False)
         yield item(status(snapshot), None, enabled=False)
         yield menu.SEPARATOR
         has_phone = bool(saved and saved.selected)
@@ -438,7 +392,7 @@ def run(controller, store):
         def __init__(self):
             self.last_state = ""
             self.update_check_after = time.monotonic()
-            super().__init__("PocketInput", _icon_image(""), APP_NAME, menu(entries))
+            super().__init__("PocketInput", _icon_image(""), APP_TITLE, menu(entries))
             self._message_handlers.update({
                 WM_WTSSESSION_CHANGE: events.session,
                 WM_POWERBROADCAST: events.power,
@@ -453,7 +407,7 @@ def run(controller, store):
             state = str(snapshot.get("state", "")).lower()
             if state == "active" and snapshot.get("locked"):
                 state = "locked"
-            title = f"{APP_NAME} · {status(snapshot)}"[:60]
+            title = f"{APP_TITLE} · {status(snapshot)}"[:60]
             if self.title != title:
                 self.title = title
             if self.last_state != state:

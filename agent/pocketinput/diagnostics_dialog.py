@@ -2,6 +2,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from . import __version__
+from .tray_status import APP_TITLE
+
 
 def _recent_events(path: Path) -> str:
     with path.open("rb") as source:
@@ -15,7 +18,7 @@ def _recent_events(path: Path) -> str:
     return "\n".join(data.decode("utf-8", errors="replace").splitlines()[-200:])
 
 
-def show_diagnostics(dialog, *, translate, state_text, summary_text, open_pairing,
+def show_diagnostics(dialog, *, translate, overview, open_pairing,
                      log_path: Path | None, configuration_text):
     from tkinter import Text, ttk
 
@@ -28,8 +31,13 @@ def show_diagnostics(dialog, *, translate, state_text, summary_text, open_pairin
     panel.columnconfigure(0, weight=1)
     panel.rowconfigure(5, weight=1)
 
-    status = ttk.Label(panel, font="TkHeadingFont", wraplength=456, justify="left")
-    status.grid(row=0, column=0, sticky="ew", pady=(0, 6))
+    header = ttk.Frame(panel)
+    header.grid(row=0, column=0, sticky="ew", pady=(0, 6))
+    header.columnconfigure(0, weight=1)
+    status = ttk.Label(header, font="TkHeadingFont", wraplength=400, justify="left")
+    status.grid(row=0, column=0, sticky="w")
+    version = ttk.Label(header, text=f"v{__version__}", font="TkSmallCaptionFont")
+    version.grid(row=0, column=1, sticky="ne", padx=(12, 0))
     details = ttk.Label(panel, wraplength=456, justify="left")
     details.grid(row=1, column=0, sticky="ew")
     config = ttk.Label(panel, wraplength=456, justify="left")
@@ -81,7 +89,7 @@ def show_diagnostics(dialog, *, translate, state_text, summary_text, open_pairin
 
     def copy_summary(_event=None):
         dialog.clipboard_clear()
-        dialog.clipboard_append(summary_text())
+        dialog.clipboard_append(overview()[1])
         feedback.configure(text=translate("Summary copied"))
         return "break"
 
@@ -91,13 +99,14 @@ def show_diagnostics(dialog, *, translate, state_text, summary_text, open_pairin
 
     refresh_id = None
     state_prefix = f"{translate('State')}: "
-    wrap_width = 456
+    wrap_width = None
 
     def refresh_status():
         nonlocal refresh_id
-        status.configure(text=state_text())
-        details.configure(text="\n".join(line for line in summary_text().splitlines()
-                                         if not line.startswith(state_prefix)))
+        connection, summary = overview()
+        status.configure(text=connection)
+        details.configure(text="\n".join(line for line in summary.splitlines()
+                                          if line != APP_TITLE and not line.startswith(state_prefix)))
         error = configuration_text()
         if error:
             config.configure(text=translate("Configuration error: {error}").format(error=error))
@@ -115,7 +124,8 @@ def show_diagnostics(dialog, *, translate, state_text, summary_text, open_pairin
         width = max(1, event.width - 24)
         if width != wrap_width:
             wrap_width = width
-            for label in (status, details, config, feedback):
+            status.configure(wraplength=max(1, width - version.winfo_reqwidth() - 12))
+            for label in (details, config, feedback):
                 label.configure(wraplength=width)
 
     panel.bind("<Configure>", wrap_labels)

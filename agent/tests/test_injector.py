@@ -1,13 +1,16 @@
 import struct
+from types import SimpleNamespace
 
 import pytest
 from pocketinput.injector import (
     Event,
     InjectionFailure,
     Injector,
+    InputSession,
     Monitor,
     absolute_position,
 )
+from pocketinput.protocol import Error, Frame, Kind, PointerState, ProtocolError
 
 
 class Backend:
@@ -53,6 +56,48 @@ def test_absolute_position_accounts_for_negative_desktop_origin():
     monitors = [Monitor(0, 0, 1920, 1080, True), Monitor(-1280, -1024, 1280, 1024)]
     assert absolute_position(monitors, 1, 0, 0) == (0, 0)
     assert absolute_position(monitors, 0, 1919, 1079) == (65535, 65535)
+
+
+def test_pointer_feedback_requires_calibration_and_a_successful_move_on_that_display():
+    backend = Backend()
+    monitors = [Monitor(0, 0, 1920, 1080, True), Monitor(1920, 0, 1920, 1080)]
+    marker = SimpleNamespace(show=lambda *_: None, hide=lambda: True)
+    pointer = InputSession(Injector(backend), monitors, marker)
+
+    def handle(kind, data):
+        pointer.handle(Frame(kind, 0, data), None)
+
+    def move(display):
+        handle(Kind.ABS, struct.pack("<HHBB", 900, 500, display, 0))
+
+    finish = b"\x00\x00\x00"
+    move(0)
+    with pytest.raises(ProtocolError) as failure:
+        handle(Kind.CAL_BEGIN, b"\x01\x00")
+    assert failure.value.code == Error.BUSY
+    assert pointer.pointer_state == PointerState.NEEDS_CALIBRATION
+
+    handle(Kind.CAL_BEGIN, b"\x00\x00")
+    for step in range(4):
+        handle(Kind.CAL_CORNER, bytes((step, 0, 0, 0, 0)))
+    handle(Kind.CAL_END, finish)
+    assert pointer.pointer_state == PointerState.READY
+    with pytest.raises(ProtocolError) as failure:
+        handle(Kind.CAL_BEGIN, b"\x01\x01")
+    assert failure.value.code == Error.BUSY
+    move(1)
+    assert pointer.pointer_state == PointerState.READY
+    backend.limit = 0
+    with pytest.raises(InjectionFailure):
+        move(0)
+    assert pointer.pointer_state == PointerState.READY
+    backend.limit = None
+    move(0)
+    assert pointer.pointer_state == PointerState.MOVEMENT_APPLIED
+    handle(Kind.CAL_BEGIN, b"\x01\x00")
+    handle(Kind.RECENTER, bytes(5))
+    handle(Kind.CAL_END, finish)
+    assert pointer.pointer_state == PointerState.READY
 
 
 def test_unicode_prints_lowercase_and_surrogates_after_suspending_modifiers():

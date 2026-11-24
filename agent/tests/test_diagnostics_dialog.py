@@ -2,6 +2,7 @@ import os
 from collections import deque
 
 import pytest
+from pocketinput import __version__
 from pocketinput.diagnostics_dialog import show_diagnostics
 
 
@@ -25,6 +26,10 @@ def test_diagnostics_log_can_be_focused_and_reloaded(tmp_path):
                 descendants.append(widget)
                 widgets.extend(widget.winfo_children())
             view, = (widget for widget in descendants if isinstance(widget, tk.Text))
+            texts = [widget.cget("text") for widget in descendants if isinstance(widget, ttk.Label)]
+            assert f"v{__version__}" in texts
+            assert "Pointer: Windows accepted movement" in texts
+            assert f"Pocket Input {__version__}" not in texts
             reload, = (widget for widget in descendants
                         if isinstance(widget, ttk.Button) and widget.cget("text") == "Reload")
             assert view.cget("state") == "disabled"
@@ -39,7 +44,10 @@ def test_diagnostics_log_can_be_focused_and_reloaded(tmp_path):
             root.destroy()
 
     root.after_idle(verify)
-    show_diagnostics(root, translate=str, state_text=lambda: "Active", summary_text=lambda: "State: Active",
+    def overview():
+        return "Active", f"Pocket Input {__version__}\nState: Active\nPointer: Windows accepted movement"
+
+    show_diagnostics(root, translate=str, overview=overview,
                      open_pairing=lambda: None, log_path=path, configuration_text=lambda: None)
     if errors:
         raise errors[0]

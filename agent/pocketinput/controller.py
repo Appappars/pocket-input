@@ -41,7 +41,9 @@ class Controller:
 
     def snapshot(self):
         with self._lock:
+            pointer = self.lane.pointer_state if self._last["state"] == "active" and not self.lock_reason() else None
             return {**self._last, "counters": dict(self._counters), "locked": bool(self._pause_reason),
+                    "pointer": pointer.name.lower() if pointer is not None else "unavailable",
                     "update_available": bool(self.updater and self.updater.candidate),
                     "pairing_pending": self._pairing is not None}
 

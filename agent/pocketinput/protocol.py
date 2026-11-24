@@ -12,6 +12,7 @@ from enum import IntEnum
 MAJOR, MINOR = 1, 1
 AUTH_MAGIC = 0xA5
 CAP_INPUT, CAP_TEXT, CAP_POINTER, CAP_STATUS = 1, 2, 4, 8
+CAP_POINTER_FEEDBACK = 0x10
 
 
 class Kind(IntEnum):
@@ -35,6 +36,14 @@ class Kind(IntEnum):
     ACK = 0x23
     GEOMETRY = 0x24
     STATUS = 0x25
+    POINTER_STATUS = 0x26
+
+
+class PointerState(IntEnum):
+    NEEDS_CALIBRATION = 0
+    CALIBRATING = 1
+    READY = 2
+    MOVEMENT_APPLIED = 3
 
 
 class Error(IntEnum):
@@ -46,7 +55,7 @@ class Error(IntEnum):
     BUSY = 6
 
 
-LENGTHS = dict(zip(Kind, (2, 2, 4, 4, 2, 3, 6, 6, 2, 2, 5, 3, 5, 3, 3, 6, 2, 3, 6, 2), strict=True))
+LENGTHS = dict(zip(Kind, (2, 2, 4, 4, 2, 3, 6, 6, 2, 2, 5, 3, 5, 3, 3, 6, 2, 3, 6, 2, 2), strict=True))
 MOTION = {Kind.MOVE, Kind.MOVE16, Kind.ABS}
 RELIABLE = {Kind.BUTTON, Kind.KEY, Kind.TEXT, Kind.MODS, Kind.CAL_BEGIN,
             Kind.CAL_CORNER, Kind.CAL_END, Kind.RECENTER}

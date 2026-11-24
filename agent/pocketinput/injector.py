@@ -5,7 +5,7 @@ import struct
 import time
 from dataclasses import dataclass
 
-from .protocol import Error, Kind, ProtocolError, TextChunks
+from .protocol import Error, Kind, PointerState, ProtocolError, TextChunks
 
 # USB keyboard page 0x07 to Win32 set-1 scan codes, including E0-prefixed keys.
 SCANS = {
@@ -197,8 +197,11 @@ class InputSession:
         self.marker = marker
         self.text = TextChunks()
         self.display = 0
+        self.calibrated_display = None
         self.step = None
         self.calibration_deadline = 0.0
+        self.pointer_state = PointerState.NEEDS_CALIBRATION
+        self.previous_pointer_state = self.pointer_state
 
     def target(self, step: int) -> tuple[Kind, bytes]:
         monitor = self.monitors[self.display]
@@ -210,8 +213,17 @@ class InputSession:
         x, y = [(mx, my), (right, my), (right, bottom), (mx, bottom), center, center][step]
         self.marker.show(monitor.left + x, monitor.top + y)
         self.step = step
-        self.calibration_deadline = time.monotonic() + 45
         return Kind.ANCHOR, struct.pack("<HHBB", x, y, self.display, step)
+
+    def finish_calibration(self, *, accepted: bool) -> None:
+        if self.marker.hide() is False:
+            raise InjectionFailure
+        if accepted:
+            self.calibrated_display = self.display
+            self.pointer_state = PointerState.READY
+        else:
+            self.pointer_state = self.previous_pointer_state
+        self.step = None
 
     def clear(self) -> None:
         self.marker.hide()
@@ -228,6 +240,8 @@ class InputSession:
             x, y, monitor, _ = struct.unpack("<HHBB", data)
             if self.step is None:
                 self.injector.send([Event("absolute", *absolute_position(self.monitors, monitor, x, y))])
+                if monitor == self.calibrated_display:
+                    self.pointer_state = PointerState.MOVEMENT_APPLIED
         elif kind == Kind.BUTTON:
             self.injector.click(data)
         elif kind == Kind.WHEEL:
@@ -244,7 +258,14 @@ class InputSession:
             mode, display = data
             if mode not in {0, 1} or display >= len(self.monitors):
                 raise ProtocolError(Error.LENGTH, kind)
+            if mode == 1 and display != self.calibrated_display:
+                raise ProtocolError(Error.BUSY, kind)
             self.display = display
+            if self.step is None:
+                self.previous_pointer_state = self.pointer_state
+            self.pointer_state = PointerState.CALIBRATING
+            # Android times out the full calibration at 90 s and then sends cancel.
+            self.calibration_deadline = time.monotonic() + 95
             return self.target(0 if mode == 0 else 5)
         elif kind == Kind.CAL_CORNER:
             if self.step not in {0, 1, 2, 3} or data[0] != self.step:
@@ -257,7 +278,6 @@ class InputSession:
         elif kind == Kind.CAL_END:
             if data[0] == 0 and self.step not in {4, 6}:
                 raise ProtocolError(Error.BUSY, kind)
-            self.step = None
-            if self.marker.hide() is False:
-                raise InjectionFailure
+            if self.step is not None:
+                self.finish_calibration(accepted=data[0] == 0)
         return None

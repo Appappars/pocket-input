@@ -5,6 +5,7 @@ import math
 import qrcode
 from qrcode.image.pil import PilImage
 
+from . import __version__
 from .bluetooth import paired_devices
 from .config import ConfigError
 
@@ -32,7 +33,13 @@ def show_pairing(dialog, controller, translate):
     attempt = None
     image = None
 
-    ttk.Label(panel, text=translate("Bluetooth phone")).grid(row=0, column=0, sticky="w")
+    header = ttk.Frame(panel)
+    header.grid(row=0, column=0, sticky="ew")
+    header.columnconfigure(0, weight=1)
+    ttk.Label(header, text=translate("Bluetooth phone")).grid(row=0, column=0, sticky="w")
+    ttk.Label(header, text=f"v{__version__}", font="TkSmallCaptionFont").grid(
+        row=0, column=1, sticky="e", padx=(12, 0),
+    )
     phone = ttk.Combobox(panel, state="readonly", width=28)
     phone.grid(row=1, column=0, sticky="ew", pady=(4, 8))
 

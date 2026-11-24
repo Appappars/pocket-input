@@ -13,6 +13,7 @@ from .pairing import PAIR_READY
 from .protocol import (
     CAP_INPUT,
     CAP_POINTER,
+    CAP_POINTER_FEEDBACK,
     CAP_STATUS,
     CAP_TEXT,
     MOTION,
@@ -20,6 +21,7 @@ from .protocol import (
     RELIABLE,
     Error,
     Kind,
+    PointerState,
     ProtocolError,
     Reader,
     Sequencer,
@@ -94,6 +96,13 @@ class InputLane:
     def enabled(self):
         return self.permitted.is_set() and not self.invalidate_requested.is_set() and not self.stop
 
+    @property
+    def pointer_state(self):
+        current = self.session
+        if current is not None and current.monitors and self.enabled():
+            return current.pointer_state
+        return None
+
     def cleanup_pending(self):
         with self.condition:
             return self.cleanup
@@ -135,15 +144,19 @@ class InputLane:
             return
         now = time.monotonic()
         if self.session.step is not None and now >= self.session.calibration_deadline:
-            self.session.clear()
+            self.session.finish_calibration(accepted=False)
+            self.results.put(self.session.pointer_state)
         if self.session.text.pending and now >= self.session.text.deadline:
             raise ProtocolError(Error.LENGTH, Kind.TEXT)
         self.injector.expire_mods(now, self.settings.sticky_timeout_s)
         if self.pending:
             work = self.pending.popleft()
+            previous = self.session.pointer_state
             response = self.session.handle(work.frame, work.settings)
             if response or work.frame.kind in RELIABLE or work.frame.kind == Kind.WHEEL:
                 self.results.put((work.frame, response))
+            if self.session.pointer_state != previous:
+                self.results.put(self.session.pointer_state)
 
     def _run(self):
         while True:
@@ -191,10 +204,11 @@ def session(stream, device, controller, *, confirm_pairing=None, pairing_cancell
     reader, writer = Reader(stream, cancelled), Writer(stream)
     incoming = Sequencer()
     monitors = controller.backend.monitors() if stream.mode == "rfcomm" else []
-    available = CAP_INPUT | CAP_TEXT | CAP_STATUS | (CAP_POINTER if monitors else 0)
+    available = CAP_INPUT | CAP_TEXT | CAP_STATUS | ((CAP_POINTER | CAP_POINTER_FEEDBACK) if monitors else 0)
     caps = authenticate(stream, reader, writer, device.key, available, incoming)
     if not caps & CAP_INPUT:
         raise ProtocolError(Error.VERSION)
+    input_monitors = monitors if caps & CAP_POINTER else []
     if confirm_pairing is not None:
         if not caps & CAP_STATUS:
             raise ProtocolError(Error.VERSION)
@@ -218,6 +232,11 @@ def session(stream, device, controller, *, confirm_pairing=None, pairing_cancell
     started = last_rx = last_input = now
     ping = refresh = now
     results = None
+    pointer_feedback = caps & CAP_POINTER and caps & CAP_POINTER_FEEDBACK
+
+    def send_pointer_state(value):
+        if pointer_feedback:
+            writer.send(Kind.POINTER_STATUS, bytes((value, 0)))
 
     def drain():
         if results is None:
@@ -229,6 +248,10 @@ def session(stream, device, controller, *, confirm_pairing=None, pairing_cancell
                 return
             if isinstance(result, Exception):
                 raise result
+            if isinstance(result, PointerState):
+                if lane.enabled() and not controller.lock_reason():
+                    send_pointer_state(result)
+                continue
             frame, response = result
             if response is not None:
                 writer.send(*response)
@@ -257,7 +280,7 @@ def session(stream, device, controller, *, confirm_pairing=None, pairing_cancell
             drain()
             if state != reason or (reason == 0 and not lane.enabled()):
                 if reason == 0:
-                    if lane.enable(settings, monitors):
+                    if lane.enable(settings, input_monitors):
                         results = lane.results
                         last_input = now
                     else:
@@ -273,6 +296,7 @@ def session(stream, device, controller, *, confirm_pairing=None, pairing_cancell
                         writer.send(Kind.STATUS, bytes((int(reason != 0), reason)))
                     if not reason and caps & CAP_POINTER:
                         send_geometry(writer, monitors)
+                        send_pointer_state(PointerState.NEEDS_CALIBRATION)
             if cleanup_deadline is not None and now >= cleanup_deadline:
                 cleanup_deadline = None
                 if lane.cleanup_pending():

@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 from uuid import UUID
 
-from pocketinput import bluetooth, config, tray
+from pocketinput import __version__, bluetooth, config, tray
 from pocketinput.tray_strings import RUSSIAN
 
 ADDRESS = "12:34:56:78:9A:BC"
@@ -185,6 +185,25 @@ class TrayTests(unittest.TestCase):
         self.assertNotIn("Private phone", result)
         self.assertNotIn("private", result)
 
+    def test_summary_distinguishes_negotiation_calibration_and_applied_pointer_movement(self):
+        active = {"state": "active", "mode": "rfcomm"}
+        for pointer, expected in (
+            ("needs_calibration", "Calibration required"),
+            ("calibrating", "Calibrating"),
+            ("ready", "Calibration accepted"),
+            ("movement_applied", "Windows accepted movement"),
+        ):
+            with self.subTest(pointer=pointer):
+                self.assertIn(f"Pointer: {expected}", tray.summary({**active, "pointer": pointer}))
+        self.assertIn("Pointer: Unavailable over BLE",
+                      tray.summary({"state": "active", "mode": "ble", "pointer": "unavailable"}))
+        self.assertIn("Pointer: Input is locked", tray.summary({**active, "locked": True, "pointer": "movement_applied"}))
+        self.assertIn("Pointer: No active connection",
+                      tray.summary({"state": "disconnected", "pointer": "movement_applied"}))
+        self.assertIn("Указка: Windows приняла движение", tray.summary(
+            {**active, "pointer": "movement_applied"}, lambda value: RUSSIAN.get(value, value),
+        ))
+
     @unittest.skipUnless(os.name == "nt", "Requires pystray Windows backend")
     def test_win32_menu_wires_reconnect_updates_and_exit_without_opening_windows(self):
         try:
@@ -202,6 +221,10 @@ class TrayTests(unittest.TestCase):
         seen = []
 
         def inspect_menu(icon):
+            icon.refresh()
+            self.assertTrue(icon.title.startswith(f"Pocket Input {__version__}"))
+            version, = (entry for entry in icon.menu if entry.text == f"Pocket Input {__version__}")
+            self.assertFalse(version.enabled)
             with patch.object(icon, "refresh"), patch.object(icon, "notify"), patch.object(icon, "stop") as stop:
                 icon.update_check_after = float("inf")
                 label = "Updates require a release key"

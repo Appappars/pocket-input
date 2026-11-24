@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
+from pocketinput import __version__
 from pocketinput.pairing_dialog import show_pairing
 from pocketinput.tray_strings import RUSSIAN
 
@@ -64,6 +65,10 @@ def test_pairing_actions_never_cover_qr_or_fields(monkeypatch, scale, translatio
                    if isinstance(widget, ttk.Label) and widget.cget("image"))
             assert qr.winfo_ismapped()
             assert qr.winfo_height() >= 250
+            header = panel.grid_slaves(row=0, column=0)[0]
+            version = header.grid_slaves(row=0, column=1)[0]
+            assert version.winfo_ismapped()
+            assert version.cget("text") == f"v{__version__}"
             button(panel, "Show manual code").invoke()
             root.update_idletasks()
             assert_grid_does_not_overlap(panel)
