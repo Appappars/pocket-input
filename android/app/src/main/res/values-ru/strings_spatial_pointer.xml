@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="spatial_pointer_title">Указка с камерой</string>
+    <string name="spatial_pointer_timeout_title">Время калибровки истекло</string>
+    <string name="spatial_pointer_timeout_detail">Попробуйте ещё раз и поднесите заднюю камеру ближе к метке. Если метка распознана, проверьте подключение к Windows.</string>
+    <string name="spatial_pointer_idle_title">Калибровка по задней камере</string>
+    <string name="spatial_pointer_idle_detail">Поверните телефон задней камерой к монитору. При запуске калибровки в центре выбранного монитора появится временная метка.</string>
+    <string name="spatial_pointer_permission_title">Нужен доступ к камере</string>
+    <string name="spatial_pointer_permission_detail">По камере указка определяет, куда направлен телефон и как он перемещается.</string>
+    <string name="spatial_pointer_allow_camera">Разрешить доступ к камере</string>
+    <string name="spatial_pointer_checking">Проверяем отслеживание по камере…</string>
+    <string name="spatial_pointer_install_title">Нужны Сервисы Google Play для AR</string>
+    <string name="spatial_pointer_install_detail">Следуйте подсказке Android, чтобы настроить отслеживание по камере.</string>
+    <string name="spatial_pointer_install">Настроить отслеживание</string>
+    <string name="spatial_pointer_unsupported_title">Отслеживание по камере недоступно</string>
+    <string name="spatial_pointer_unsupported_detail">На этом телефоне доступна обычная указка.</string>
+    <string name="spatial_pointer_camera_error_title">Не удалось запустить отслеживание по камере</string>
+    <string name="spatial_pointer_camera_error_detail">Проверьте, доступна ли камера, и попробуйте ещё раз.</string>
+    <string name="spatial_pointer_waiting_title">Ожидаем метку на экране Windows</string>
+    <string name="spatial_pointer_waiting_detail">Направьте заднюю камеру на монитор.</string>
+    <string name="spatial_pointer_scanning_title">Наведите камеру на метку</string>
+    <string name="spatial_pointer_scanning_detail">Поднесите телефон ближе, чтобы метка целиком занимала большую часть кадра. Затем немного сдвиньте телефон вбок, чтобы камера оценила размер метки.</string>
+    <string name="spatial_pointer_calibration_confirm_title">Подтверждаем калибровку в Windows</string>
+    <string name="spatial_pointer_calibration_confirm_detail">Держите заднюю камеру направленной на монитор.</string>
+    <string name="spatial_pointer_tracking_title">Отслеживаем положение телефона</string>
+    <string name="spatial_pointer_tracking_detail">Цельтесь перекрестием. Чтобы переместить курсор, сдвигайте телефон вбок, поднимайте, опускайте или поворачивайте его.</string>
+    <string name="spatial_pointer_sending_title">Проверяем движение курсора в Windows</string>
+    <string name="spatial_pointer_sending_detail">Переместите перекрестие по монитору и следите за курсором.</string>
+    <string name="spatial_pointer_no_receipt_title">Windows не подтвердила движение</string>
+    <string name="spatial_pointer_no_receipt_detail">Проверьте диагностику Pocket Input в трее Windows или повторите калибровку.</string>
+    <string name="spatial_pointer_confirmed_title">Windows подтвердила движение курсора</string>
+    <string name="spatial_pointer_confirmed_detail">Переместите или поверните телефон, чтобы навести перекрестие. Затем нажмите «Щелчок».</string>
+    <string name="spatial_pointer_tracking_lost_title">Отслеживание приостановлено</string>
+    <string name="spatial_pointer_tracking_lost_detail">Снова направьте камеру на монитор и двигайте телефон медленно. Если отслеживание не возобновится, повторите калибровку.</string>
+    <string name="spatial_pointer_outside_title">Наведение вне монитора</string>
+    <string name="spatial_pointer_outside_detail">Переместите или поверните телефон, чтобы снова направить его на экран.</string>
+    <string name="spatial_pointer_windows_unavailable_title">Указка Windows недоступна</string>
+    <string name="spatial_pointer_windows_unavailable_detail">Проверьте, подключён ли агент Windows по классическому Bluetooth и разблокирован ли ввод.</string>
+    <string name="spatial_pointer_unavailable_title">Пространственная указка недоступна</string>
+    <string name="spatial_pointer_unavailable_detail">Вернитесь к обычной указке.</string>
+    <string name="spatial_pointer_preview">Изображение с задней камеры с прицельным перекрестием</string>
+    <string name="spatial_pointer_start">Показать метку на экране Windows</string>
+    <string name="spatial_pointer_restart">Повторить калибровку</string>
+    <string name="spatial_pointer_retry">Попробовать ещё раз</string>
+</resources>

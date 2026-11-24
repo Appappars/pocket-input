@@ -55,4 +55,10 @@ internal class PointerCalibrationState {
     fun timeout(pending: Proposal) {
         if (proposal === pending) awaiting = false
     }
+
+    fun clear() {
+        committed = null
+        proposal = null
+        awaiting = false
+    }
 }

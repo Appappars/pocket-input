@@ -59,6 +59,7 @@ internal fun PointerScreen(
     onRecenter: (dx: Int, dy: Int, src: Int) -> Boolean,
     onMove: (x: Int, y: Int, display: Int) -> Boolean,
     onClick: (x: Int, y: Int, display: Int) -> Boolean,
+    onOpenCamera: (() -> Unit)?,
     onConnect: () -> Unit,
     onClose: () -> Unit,
 ) {
@@ -101,6 +102,7 @@ internal fun PointerScreen(
                     PointerControls(
                         geometry, display, anchor, manager, rotation, resumed, calibrationState,
                         onBegin, onCorner, onEnd, onRecenter, onMove, onClick,
+                        onOpenCamera,
                         chooseDisplay = { selection = it },
                     )
                 }
@@ -125,6 +127,7 @@ private fun PointerControls(
     onRecenter: (Int, Int, Int) -> Boolean,
     onMove: (Int, Int, Int) -> Boolean,
     onClick: (Int, Int, Int) -> Boolean,
+    onOpenCamera: (() -> Unit)?,
     chooseDisplay: (Int) -> Unit,
 ) {
     val calibration = calibrationState.calibration?.takeIf { it.display == display.id }?.model
@@ -318,6 +321,9 @@ private fun PointerControls(
         )
     }
     if (expected != null) cornerIssue?.let { CornerCaptureFeedback(it) }
+    if (!finishing && (expected == null || cornerIssue != null) && onOpenCamera != null) {
+        TextButton(onClick = onOpenCamera) { Text(stringResource(R.string.spatial_pointer_title)) }
+    }
     when {
         finishing -> Unit
         expected != null -> {

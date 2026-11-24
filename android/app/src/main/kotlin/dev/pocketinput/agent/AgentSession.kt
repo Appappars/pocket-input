@@ -167,7 +167,8 @@ internal class AgentSession(
     private fun read() {
         try {
             AgentWire.authenticate(channel.input, channel::write, key, channel.medium)
-            val pointerCaps = AgentWire.CAP_POINTER or AgentWire.CAP_POINTER_FEEDBACK or AgentWire.CAP_POINTER_LIVE
+            val pointerCaps = AgentWire.CAP_POINTER or AgentWire.CAP_POINTER_FEEDBACK or
+                AgentWire.CAP_POINTER_LIVE or AgentWire.CAP_POINTER_SPATIAL
             val localCaps = AgentWire.CAP_CONTROL or AgentWire.CAP_UNICODE or AgentWire.CAP_LOCK or
                 (if (channel.medium == AgentWire.RFCOMM) pointerCaps else 0)
             send(AgentWire.Command(AgentWire.HELLO, bytes(1, 1, localCaps), false))
@@ -302,9 +303,11 @@ internal class AgentSession(
         if (flags and 2 != 0) {
             if (displayList.count { it.primary } != 1) throw ProtocolException()
             val liveCaps = AgentWire.CAP_POINTER_FEEDBACK or AgentWire.CAP_POINTER_LIVE
+            val spatialCaps = AgentWire.CAP_POINTER_FEEDBACK or AgentWire.CAP_POINTER_SPATIAL
             val geometry = PointerGeometry(
                 snapshot.id, displayList.toList(), calibrationAccepted,
                 liveFeedback = snapshot.capabilities and liveCaps == liveCaps,
+                spatialPointer = snapshot.capabilities and spatialCaps == spatialCaps,
             )
             publish(snapshot.copy(geometry = geometry))
         }

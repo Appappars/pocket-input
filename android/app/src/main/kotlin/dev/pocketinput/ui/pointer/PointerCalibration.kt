@@ -15,6 +15,7 @@ internal data class PointerGeometry(
     val feedback: PointerFeedback? = null,
     val liveFeedback: Boolean = false,
     val appliedAtNanos: Long? = null,
+    val spatialPointer: Boolean = false,
 )
 
 internal enum class PointerFeedback { NEEDS_CALIBRATION, CALIBRATING, READY, MOVEMENT_APPLIED }

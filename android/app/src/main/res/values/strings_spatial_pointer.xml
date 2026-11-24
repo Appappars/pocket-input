@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="spatial_pointer_title">Camera pointer</string>
+    <string name="spatial_pointer_timeout_title">Calibration timed out</string>
+    <string name="spatial_pointer_timeout_detail">Try again closer to the mark with the rear camera. If the mark was recognized, check the connection to Windows.</string>
+    <string name="spatial_pointer_idle_title">Calibrate with the rear camera</string>
+    <string name="spatial_pointer_idle_detail">Face the rear camera toward the monitor. Calibration shows a temporary mark in the center of the selected monitor.</string>
+    <string name="spatial_pointer_permission_title">Camera access needed</string>
+    <string name="spatial_pointer_permission_detail">The camera tracks the phone as you move it and aim at the monitor.</string>
+    <string name="spatial_pointer_allow_camera">Allow camera access</string>
+    <string name="spatial_pointer_checking">Checking camera tracking…</string>
+    <string name="spatial_pointer_install_title">Google Play Services for AR needed</string>
+    <string name="spatial_pointer_install_detail">Follow the Android prompt to set up camera tracking.</string>
+    <string name="spatial_pointer_install">Set up camera tracking</string>
+    <string name="spatial_pointer_unsupported_title">Camera tracking unavailable</string>
+    <string name="spatial_pointer_unsupported_detail">Use the standard pointer on this phone.</string>
+    <string name="spatial_pointer_camera_error_title">Camera tracking could not start</string>
+    <string name="spatial_pointer_camera_error_detail">Make sure the camera is available, then try again.</string>
+    <string name="spatial_pointer_waiting_title">Waiting for the mark on Windows</string>
+    <string name="spatial_pointer_waiting_detail">Point the rear camera at the monitor.</string>
+    <string name="spatial_pointer_scanning_title">Find the mark on the monitor</string>
+    <string name="spatial_pointer_scanning_detail">Move closer until the whole mark fills much of the view, then shift the phone slightly sideways so it can estimate the mark’s size.</string>
+    <string name="spatial_pointer_calibration_confirm_title">Confirming calibration with Windows</string>
+    <string name="spatial_pointer_calibration_confirm_detail">Keep the rear camera pointed at the monitor.</string>
+    <string name="spatial_pointer_tracking_title">Tracking the phone</string>
+    <string name="spatial_pointer_tracking_detail">Aim with the crosshair. Move the phone sideways, raise or lower it, or turn it to move the cursor.</string>
+    <string name="spatial_pointer_sending_title">Checking cursor movement on Windows</string>
+    <string name="spatial_pointer_sending_detail">Move the crosshair across the monitor and watch the cursor.</string>
+    <string name="spatial_pointer_no_receipt_title">Windows has not confirmed movement</string>
+    <string name="spatial_pointer_no_receipt_detail">Check the Pocket Input diagnostics in the Windows tray or calibrate again.</string>
+    <string name="spatial_pointer_confirmed_title">Windows confirmed cursor movement</string>
+    <string name="spatial_pointer_confirmed_detail">Move or turn the phone to aim the crosshair, then tap Click.</string>
+    <string name="spatial_pointer_tracking_lost_title">Camera tracking paused</string>
+    <string name="spatial_pointer_tracking_lost_detail">Point the camera back at the monitor and move the phone slowly. If tracking stays paused, calibrate again.</string>
+    <string name="spatial_pointer_outside_title">Aim is outside the monitor</string>
+    <string name="spatial_pointer_outside_detail">Move or turn the phone until it points back at the screen.</string>
+    <string name="spatial_pointer_windows_unavailable_title">Windows pointer unavailable</string>
+    <string name="spatial_pointer_windows_unavailable_detail">Check that the Windows agent is connected over Bluetooth Classic and input is unlocked.</string>
+    <string name="spatial_pointer_unavailable_title">Spatial pointer unavailable</string>
+    <string name="spatial_pointer_unavailable_detail">Go back to the standard pointer.</string>
+    <string name="spatial_pointer_preview">Rear camera view with aiming crosshair</string>
+    <string name="spatial_pointer_start">Show mark on Windows</string>
+    <string name="spatial_pointer_restart">Calibrate again</string>
+    <string name="spatial_pointer_retry">Try again</string>
+</resources>

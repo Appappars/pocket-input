@@ -30,6 +30,8 @@
         android:label="@string/app_name"
         android:theme="@style/Theme.PocketInput">
 
+        <meta-data android:name="com.google.ar.core" android:value="optional" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"

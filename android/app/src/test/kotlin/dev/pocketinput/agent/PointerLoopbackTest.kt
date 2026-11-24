@@ -9,6 +9,9 @@ import dev.pocketinput.ui.pointer.PointerMotion
 import dev.pocketinput.ui.pointer.PointerPoint
 import dev.pocketinput.ui.pointer.PointerRay
 import dev.pocketinput.ui.pointer.checkPointerCorner
+import dev.pocketinput.ui.pointer.spatial.SpatialFrame
+import dev.pocketinput.ui.pointer.spatial.SpatialPose
+import dev.pocketinput.ui.pointer.spatial.projectSpatialPointer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -21,10 +24,22 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import kotlin.math.sqrt
 
 class PointerLoopbackTest {
     @Test
-    fun calibratedPointerMovesAlongBothAxesThroughThePythonInputWorker() {
+    fun calibratedPointerMovesAlongBothAxesThroughThePythonInputWorker() = loopback(
+        listOf("ABS 6556 13118", "ABS 19667 13118", "ABS 19667 39354"),
+        Drive::calibrateAndMove,
+    )
+
+    @Test
+    fun cameraPointerMovesVerticallyWithoutChangingOrientationThroughThePythonInputWorker() = loopback(
+        listOf("ABS 13111 28040", "ABS 13111 22355", "ABS 13111 33560"),
+        Drive::calibrateSpatialAndMove,
+    )
+
+    private fun loopback(expected: List<String>, drive: (Drive) -> Unit) {
         val python = System.getenv("POCKETINPUT_TEST_PYTHON")
         assumeTrue("Set POCKETINPUT_TEST_PYTHON to run against the Python agent", !python.isNullOrBlank())
         val fixture = generateSequence(Path.of("").toAbsolutePath()) { it.parent }
@@ -42,13 +57,13 @@ class PointerLoopbackTest {
                     val output = if (peer.isAlive) "" else peer.inputStream.bufferedReader().use { it.readText() }
                     throw AssertionError("Python peer did not connect: " + output, error)
                 }
-                Drive(SocketChannel(socket)).calibrateAndMove()
+                drive(Drive(SocketChannel(socket)))
                 assertTrue("Python peer did not exit", peer.waitFor(10, TimeUnit.SECONDS))
                 val output = peer.inputStream.bufferedReader().use { it.readText() }
                 assertEquals(output, 0, peer.exitValue())
                 assertEquals(
                     output,
-                    listOf("ABS 6556 13118", "ABS 19667 13118", "ABS 19667 39354"),
+                    expected,
                     output.lineSequence().filter { it.startsWith("ABS ") }.toList(),
                 )
             } finally {
@@ -62,6 +77,37 @@ class PointerLoopbackTest {
         private val snapshots = LinkedBlockingQueue<AgentSession.Snapshot>()
         private val failure = LinkedBlockingQueue<AgentSession.Failure>()
         private val state = PointerCalibrationState()
+
+        fun calibrateSpatialAndMove() {
+            val key = ByteArray(16) { it.toByte() }
+            AgentSession(channel, key, { snapshots.add(it) }, { failure.add(it) }).use { agent ->
+                agent.start()
+                val ready = checkNotNull(await { it.geometry?.feedback == PointerFeedback.NEEDS_CALIBRATION }.geometry)
+                assertTrue(ready.spatialPointer)
+                val display = ready.displays.single { !it.primary }
+                send(agent, AgentWire.CALIB_BEGIN, 2, display.id)
+                val showing = await { it.geometry?.feedback == PointerFeedback.CALIBRATING }
+                assertEquals(null, showing.anchor)
+                send(agent, AgentWire.CALIB_END, 0, 0, 0)
+                val accepted = checkNotNull(await { it.geometry?.feedback == PointerFeedback.READY }.geometry)
+                assertEquals(1L, accepted.calibrationAccepted)
+
+                val marker = SpatialPose(0f, 0f, 0f, 0f, 0f, 0f, 1f)
+                val half = sqrt(0.5f)
+                val camera = SpatialPose(0f, 1f, 0f, -half, 0f, 0f, half)
+                val motion = PointerMotion()
+                listOf(0.001f, -0.06f, 0.06f).forEachIndexed { index, z ->
+                    val now = (index + 1) * 16_000_000L
+                    val frame = SpatialFrame(now, camera.copy(tz = z), marker, 0.24f, 0.24f)
+                    val position = checkNotNull(projectSpatialPointer(frame, display))
+                    motion.offer(position, now, display) { x, y, monitor ->
+                        agent.enqueue(listOf(AgentWire.absolute(x, y, monitor, droppable = true)))
+                    }
+                    awaitInputFence(agent)
+                }
+                await { it.geometry?.feedback == PointerFeedback.MOVEMENT_APPLIED }
+            }
+        }
 
         fun calibrateAndMove() {
             val key = ByteArray(16) { it.toByte() }
@@ -109,13 +155,7 @@ class PointerLoopbackTest {
                     motion.offer(projected, (index + 1) * 16_000_000L, display) { x, y, monitor ->
                         agent.enqueue(listOf(AgentWire.absolute(x, y, monitor, droppable = true)))
                     }
-                    // This reliable fence proves the Windows worker consumed the preceding move.
-                    val applied = LinkedBlockingQueue<Boolean>()
-                    assertTrue(agent.enqueue(
-                        listOf(AgentWire.Command(AgentWire.MODIFIERS, bytes(0, 0xff))),
-                        complete = { applied.add(it) },
-                    ))
-                    assertEquals(true, applied.poll(5, TimeUnit.SECONDS))
+                    awaitInputFence(agent)
                 }
                 await { it.geometry?.feedback == PointerFeedback.MOVEMENT_APPLIED }
             }
@@ -123,6 +163,15 @@ class PointerLoopbackTest {
 
         private fun rayAt(point: PointerPoint) =
             PointerRay((point.x - 640) / 1000, 1.0, (512 - point.y) / 1000)
+
+        private fun awaitInputFence(agent: AgentSession) {
+            val applied = LinkedBlockingQueue<Boolean>()
+            assertTrue(agent.enqueue(
+                listOf(AgentWire.Command(AgentWire.MODIFIERS, bytes(0, 0xff))),
+                complete = { applied.add(it) },
+            ))
+            assertEquals(true, applied.poll(5, TimeUnit.SECONDS))
+        }
 
         private fun send(agent: AgentSession, type: Int, vararg args: Int) {
             assertTrue(agent.enqueue(listOf(AgentWire.Command(type, bytes(*args)))))

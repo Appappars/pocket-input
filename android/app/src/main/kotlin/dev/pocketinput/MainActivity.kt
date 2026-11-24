@@ -43,16 +43,16 @@ import dev.pocketinput.service.PocketInputService
 import dev.pocketinput.ui.connect.ConnectScreen
 import dev.pocketinput.ui.keyboard.KeyboardScreen
 import dev.pocketinput.ui.link.DiagnosticsScreen
-import dev.pocketinput.ui.pointer.PointerScreen
+import dev.pocketinput.ui.pointer.RotationPointerRoute
 import dev.pocketinput.ui.pointer.rememberPointerCalibration
-import dev.pocketinput.ui.pointer.unavailablePointerStatus
+import dev.pocketinput.ui.pointer.spatial.SpatialPointerRoute
 import dev.pocketinput.ui.settings.SettingsScreen
 import dev.pocketinput.ui.theme.PocketInputTheme
 import dev.pocketinput.ui.trackpad.TrackpadScreen
 import dev.pocketinput.ui.workspace.ControlWorkspace
 
 class MainActivity : ComponentActivity() {
-    private enum class Screen { CONNECT, TRACKPAD, KEYBOARD, POINTER, SETTINGS, DIAGNOSTICS }
+    private enum class Screen { CONNECT, TRACKPAD, KEYBOARD, POINTER, SPATIAL_POINTER, SETTINGS, DIAGNOSTICS }
 
     private lateinit var store: SettingsStore
     private var service: PocketInputService? by mutableStateOf(null)
@@ -236,27 +236,17 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
 
-                            Screen.POINTER -> {
-                                val pointerSession = pointerGeometry?.sessionId
-                                fun current() = pointerSession != null && transport.route == ControlRoute.AGENT &&
-                                    transport.link.sessionId == pointerSession
-                                PointerScreen(
-                                    geometry = pointerGeometry,
-                                    anchor = transport.anchor,
-                                    calibrationState = pointerCalibration,
-                                    unavailableStatus = unavailablePointerStatus(link),
-                                    onBegin = { mode, display -> current() && transport.beginCalibration(mode, display) },
-                                    onCorner = { corner, yaw, pitch ->
-                                        current() && transport.calibrationCorner(corner, yaw, pitch)
-                                    },
-                                    onEnd = { status, residual -> current() && transport.endCalibration(status, residual) },
-                                    onRecenter = { dx, dy, src -> current() && transport.recenter(dx, dy, src) },
-                                    onMove = { x, y, display -> current() && transport.absoluteMotion(x, y, display) },
-                                    onClick = { x, y, display -> current() && transport.pointerClick(x, y, display) },
-                                    onConnect = { goTo(Screen.CONNECT) },
-                                    onClose = { goTo(controlScreen) },
-                                )
-                            }
+                            Screen.POINTER -> RotationPointerRoute(
+                                transport, pointerGeometry, pointerCalibration,
+                                onOpenCamera = { goTo(Screen.SPATIAL_POINTER) },
+                                onConnect = { goTo(Screen.CONNECT) },
+                                onClose = { goTo(controlScreen) },
+                            )
+
+                            Screen.SPATIAL_POINTER -> SpatialPointerRoute(
+                                transport, pointerGeometry, onCalibrated = pointerCalibration::clear,
+                                onClose = { goTo(Screen.POINTER) },
+                            )
 
                             Screen.DIAGNOSTICS -> DiagnosticsScreen(
                                 transport = transport,
