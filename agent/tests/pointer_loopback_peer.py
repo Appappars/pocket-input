@@ -31,7 +31,10 @@ class RecordingBackend:
         self.events = []
 
     def monitors(self):
-        return [Monitor(0, 0, 1920, 1080, True), Monitor(-1280, -120, 1280, 1024)]
+        return [
+            Monitor(0, 0, 1920, 1080, True, ("loopback-primary",), 0),
+            Monitor(-1280, -120, 1280, 1024, False, ("loopback-secondary",), 0),
+        ]
 
     def interactive(self):
         return True

@@ -9,7 +9,7 @@ from collections import OrderedDict
 from dataclasses import dataclass
 from enum import IntEnum
 
-MAJOR, MINOR = 1, 4
+MAJOR, MINOR = 1, 5
 AUTH_MAGIC = 0xA5
 CAP_INPUT, CAP_TEXT, CAP_POINTER, CAP_STATUS = 1, 2, 4, 8
 CAP_POINTER_FEEDBACK = 0x10
@@ -32,6 +32,7 @@ class Kind(IntEnum):
     CAL_CORNER = 0x11
     CAL_END = 0x12
     RECENTER = 0x13
+    CAL_RESTORE = 0x14
     HELLO = 0x16
     HEARTBEAT = 0x20
     ANCHOR = 0x21
@@ -41,6 +42,7 @@ class Kind(IntEnum):
     STATUS = 0x25
     POINTER_STATUS = 0x26
     DISPLAY_ORIGIN = 0x27
+    DISPLAY_LAYOUT = 0x28
 
 
 class PointerState(IntEnum):
@@ -60,11 +62,11 @@ class Error(IntEnum):
     BUSY = 6
 
 
-LENGTHS = dict(zip(Kind, (2, 2, 4, 4, 2, 3, 6, 6, 2, 2, 5, 3, 5, 3, 3, 6, 2, 3, 6, 2, 2, 6), strict=True))
+LENGTHS = dict(zip(Kind, (2, 2, 4, 4, 2, 3, 6, 6, 2, 2, 5, 3, 5, 2, 3, 3, 6, 2, 3, 6, 2, 2, 6, 6), strict=True))
 MOTION = {Kind.MOVE, Kind.MOVE16, Kind.ABS}
 RELIABLE = {Kind.BUTTON, Kind.KEY, Kind.TEXT, Kind.MODS, Kind.CAL_BEGIN,
-            Kind.CAL_CORNER, Kind.CAL_END, Kind.RECENTER}
-POINTER = {Kind.ABS, Kind.CAL_BEGIN, Kind.CAL_CORNER, Kind.CAL_END, Kind.RECENTER}
+            Kind.CAL_CORNER, Kind.CAL_END, Kind.RECENTER, Kind.CAL_RESTORE}
+POINTER = {Kind.ABS, Kind.CAL_BEGIN, Kind.CAL_CORNER, Kind.CAL_END, Kind.RECENTER, Kind.CAL_RESTORE}
 
 
 class ProtocolError(Exception):

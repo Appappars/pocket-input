@@ -6,6 +6,7 @@ import struct
 import time
 from dataclasses import dataclass
 
+from .display_layout import Monitor
 from .protocol import Error, Kind, PointerState, ProtocolError, TextChunks
 
 LOG = logging.getLogger(__name__)
@@ -49,15 +50,6 @@ class Event:
     kind: str
     x: int
     y: int = 0
-
-
-@dataclass(frozen=True)
-class Monitor:
-    left: int
-    top: int
-    width: int
-    height: int
-    primary: bool = False
 
 
 def absolute_position(monitors: list[Monitor], display: int, x: int, y: int) -> tuple[int, int]:
@@ -291,21 +283,23 @@ class InputSession:
             self.optical_buttons = 0
             LOG.info("pointer_optical_stopped reason=%s", reason)
         elif accepted:
-            spatial = self.step == SPATIAL_MARKER_STEP
-            if not self.multi_display or spatial or self.spatial_calibration:
-                self.calibrated_displays.clear()
-            self.calibrated_displays.add(self.display)
-            self.spatial_calibration = spatial
-            self.pointer_state = PointerState.READY
-            self.last_pointer_motion = None
-            self.first_motion_deadline = time.monotonic() + FIRST_MOTION_WAIT_S
-            self.reported_other_display = False
-            self.awaiting_gyro_receipt = False
+            self.mark_calibrated(self.display, spatial=self.step == SPATIAL_MARKER_STEP)
             LOG.info("pointer_calibration_accepted")
         else:
             self.pointer_state = PointerState.READY if self.calibrated_displays else PointerState.NEEDS_CALIBRATION
             LOG.info("pointer_calibration_stopped reason=%s", reason)
         self.step = None
+
+    def mark_calibrated(self, display, *, spatial=False):
+        if not self.multi_display or spatial or self.spatial_calibration:
+            self.calibrated_displays.clear()
+        self.calibrated_displays.add(display)
+        self.spatial_calibration = spatial
+        self.pointer_state = PointerState.READY
+        self.last_pointer_motion = None
+        self.first_motion_deadline = time.monotonic() + FIRST_MOTION_WAIT_S
+        self.reported_other_display = False
+        self.awaiting_gyro_receipt = False
 
     def report_pointer_stall(self, now: float) -> None:
         if (self.step in (None, OPTICAL_CONTROL_STEP) and self.first_motion_deadline is not None
@@ -410,6 +404,13 @@ class InputSession:
             text = self.text.feed(data, time.monotonic())
             if text is not None:
                 self.injector.text(text, settings.inject_method)
+        elif kind == Kind.CAL_RESTORE:
+            display, reserved = data
+            if reserved or display >= len(self.monitors):
+                raise ProtocolError(Error.LENGTH, kind)
+            if self.step is not None or self.optical_requires_cancel:
+                raise ProtocolError(Error.BUSY, kind)
+            self.mark_calibrated(display)
         elif kind == Kind.CAL_BEGIN:
             mode, display = data
             if mode not in {0, 1, 2, 3, 4} or display >= len(self.monitors):

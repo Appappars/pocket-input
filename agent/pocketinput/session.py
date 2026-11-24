@@ -8,6 +8,7 @@ from collections import deque
 from dataclasses import dataclass
 from queue import Empty, SimpleQueue
 
+from .display_layout import display_layout_digest
 from .injector import OPTICAL_STEPS, InjectionFailure, InputSession
 from .pairing import PAIR_READY
 from .protocol import (
@@ -173,6 +174,10 @@ class InputLane:
             previous = self.session.reported_pointer_state
             previous_step = self.session.step
             try:
+                if work.frame.kind == Kind.CAL_RESTORE:
+                    saved_layout = display_layout_digest(self.session.monitors)
+                    if saved_layout is None or display_layout_digest(self.injector.backend.monitors()) != saved_layout:
+                        raise ProtocolError(Error.BUSY, Kind.GEOMETRY)
                 response = self.session.handle(work.frame, work.settings)
             except (ProtocolError, InjectionFailure) as error:
                 if work.frame.kind in POINTER and self.enabled():
@@ -223,6 +228,10 @@ class InputLane:
 
 
 def send_geometry(writer, monitors, minor):
+    if minor >= 5:
+        digest = display_layout_digest(monitors) or bytes(20)
+        for part in range(4):
+            writer.send(Kind.DISPLAY_LAYOUT, bytes((part,)) + digest[part * 5: (part + 1) * 5])
     for index, monitor in enumerate(monitors):
         if minor >= 4:
             writer.send(Kind.DISPLAY_ORIGIN, struct.pack("<BiB", index, monitor.left, 0))
@@ -245,6 +254,7 @@ def session(stream, device, controller, *, confirm_pairing=None, pairing_cancell
     if not caps & CAP_INPUT:
         raise ProtocolError(Error.VERSION)
     input_monitors = monitors if caps & CAP_POINTER else []
+    layout_digest = display_layout_digest(input_monitors) if minor >= 5 else None
     if confirm_pairing is not None:
         if not caps & CAP_STATUS:
             raise ProtocolError(Error.VERSION)
@@ -319,8 +329,11 @@ def session(stream, device, controller, *, confirm_pairing=None, pairing_cancell
                 raise TimeoutError
             if now >= refresh:
                 settings = controller.reload(device)
-                if stream.mode == "rfcomm" and controller.backend.monitors() != monitors:
-                    raise ProtocolError(Error.BUSY, Kind.GEOMETRY)
+                if stream.mode == "rfcomm":
+                    current = controller.backend.monitors()
+                    current_digest = display_layout_digest(current) if layout_digest is not None else None
+                    if current != monitors or (current_digest is not None and current_digest != layout_digest):
+                        raise ProtocolError(Error.BUSY, Kind.GEOMETRY)
                 refresh = now + 1
             if state == 0 and now - last_input >= settings.idle_lock_s:
                 controller.idle_lock()
@@ -367,6 +380,8 @@ def session(stream, device, controller, *, confirm_pairing=None, pairing_cancell
             if frame.kind not in ALLOWED:
                 raise ProtocolError(Error.TYPE, frame.kind)
             if frame.kind in POINTER and not caps & CAP_POINTER:
+                raise ProtocolError(Error.TYPE, frame.kind)
+            if frame.kind == Kind.CAL_RESTORE and layout_digest is None:
                 raise ProtocolError(Error.TYPE, frame.kind)
             if frame.kind == Kind.CAL_BEGIN:
                 mode = frame.data[0]

@@ -6,8 +6,10 @@ import time
 from ctypes import wintypes as wt
 from pathlib import Path
 
-from .injector import InjectionFailure, Monitor
+from .display_layout import Monitor
+from .injector import InjectionFailure
 from .optical_marker import optical_image
+from .windisplay import active_monitors
 
 DWORD_PTR = ct.c_size_t
 LRESULT = ct.c_ssize_t
@@ -50,17 +52,6 @@ DESKTOP_INFO = api(user32, "GetUserObjectInformationW", wt.BOOL,
 CREATE_WINDOW = api(user32, "CreateWindowExW", wt.HWND, wt.DWORD, wt.LPCWSTR, wt.LPCWSTR,
                     wt.DWORD, ct.c_int, ct.c_int, ct.c_int, ct.c_int, wt.HWND, wt.HMENU, wt.HINSTANCE, ct.c_void_p)
 DESTROY = api(user32, "DestroyWindow", wt.BOOL, wt.HWND)
-MONITOR_ENUM = ct.WINFUNCTYPE(wt.BOOL, wt.HANDLE, wt.HDC, ct.POINTER(wt.RECT), wt.LPARAM)
-ENUM_MONITORS = api(user32, "EnumDisplayMonitors", wt.BOOL, wt.HDC, ct.POINTER(wt.RECT), MONITOR_ENUM, wt.LPARAM)
-
-
-class MonitorInfo(ct.Structure):
-    _fields_ = [("size", wt.DWORD), ("area", wt.RECT), ("work", wt.RECT), ("flags", wt.DWORD)]
-
-
-MONITOR_INFO = api(user32, "GetMonitorInfoW", wt.BOOL, wt.HANDLE, ct.POINTER(MonitorInfo))
-
-
 def enable_dpi() -> bool:
     set_dpi = api(user32, "SetProcessDpiAwarenessContext", wt.BOOL, wt.HANDLE)
     return bool(set_dpi(ct.c_void_p(-4)))
@@ -115,24 +106,7 @@ class WindowsInput:
         return SEND(len(payload), payload, ct.sizeof(Input))
 
     def monitors(self) -> list[Monitor]:
-        if not self.dpi:
-            return []
-        monitors = []
-
-        @MONITOR_ENUM
-        def read(handle, _dc, _rect, _extra):
-            info = MonitorInfo(size=ct.sizeof(MonitorInfo))
-            if MONITOR_INFO(handle, ct.byref(info)):
-                area = info.area
-                monitors.append(Monitor(area.left, area.top, area.right - area.left,
-                                        area.bottom - area.top, bool(info.flags & 1)))
-            return True
-
-        if not ENUM_MONITORS(None, None, read, 0):
-            return []
-        if len(monitors) > 256 or any(not (0 < m.width <= 65535 and 0 < m.height <= 65535) for m in monitors):
-            return []
-        return sorted(monitors, key=lambda m: (not m.primary, m.left, m.top, m.width, m.height))
+        return active_monitors() if self.dpi else []
 
     def paste(self, text, send_paste, permitted):
         if self.clipboard is not None:

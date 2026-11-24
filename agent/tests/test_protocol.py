@@ -52,7 +52,7 @@ def test_partial_stream_keeps_bytes_after_timeout():
     assert reader.frame() == frame
 
 
-@pytest.mark.parametrize(("peer_minor", "common_minor"), [(1, 1), (2, 2), (3, 3), (4, 4), (5, 4)])
+@pytest.mark.parametrize(("peer_minor", "common_minor"), [(1, 1), (2, 2), (3, 3), (4, 4), (5, 5), (6, 5)])
 def test_auth_verifies_both_proofs_before_negotiated_hello(peer_minor, common_minor):
     key = bytes(range(16))
     android = bytes(range(16, 32))
