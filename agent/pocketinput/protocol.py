@@ -9,7 +9,7 @@ from collections import OrderedDict
 from dataclasses import dataclass
 from enum import IntEnum
 
-MAJOR, MINOR = 1, 2
+MAJOR, MINOR = 1, 3
 AUTH_MAGIC = 0xA5
 CAP_INPUT, CAP_TEXT, CAP_POINTER, CAP_STATUS = 1, 2, 4, 8
 CAP_POINTER_FEEDBACK = 0x10

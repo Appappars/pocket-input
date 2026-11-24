@@ -83,6 +83,8 @@ def main(port):
     for event in controller.backend.events:
         if event.kind == "absolute":
             print(f"ABS {event.x} {event.y}")
+        elif event.kind == "button":
+            print(f"BTN {event.x} {event.y}")
 
 
 if __name__ == "__main__":

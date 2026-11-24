@@ -219,13 +219,15 @@ class GyroProgress:
 
 
 class InputSession:
-    def __init__(self, injector: Injector, monitors: list[Monitor], marker):
+    def __init__(self, injector: Injector, monitors: list[Monitor], marker, *, multi_display=False):
         self.injector = injector
         self.monitors = monitors
         self.marker = marker
         self.text = TextChunks()
         self.display = 0
-        self.calibrated_display = None
+        self.multi_display = multi_display
+        self.calibrated_displays: set[int] = set()
+        self.spatial_calibration = False
         self.step = None
         self.calibration_deadline = 0.0
         self.pointer_state = PointerState.NEEDS_CALIBRATION
@@ -289,7 +291,11 @@ class InputSession:
             self.optical_buttons = 0
             LOG.info("pointer_optical_stopped reason=%s", reason)
         elif accepted:
-            self.calibrated_display = self.display
+            spatial = self.step == SPATIAL_MARKER_STEP
+            if not self.multi_display or spatial or self.spatial_calibration:
+                self.calibrated_displays.clear()
+            self.calibrated_displays.add(self.display)
+            self.spatial_calibration = spatial
             self.pointer_state = PointerState.READY
             self.last_pointer_motion = None
             self.first_motion_deadline = time.monotonic() + FIRST_MOTION_WAIT_S
@@ -297,7 +303,7 @@ class InputSession:
             self.awaiting_gyro_receipt = False
             LOG.info("pointer_calibration_accepted")
         else:
-            self.pointer_state = PointerState.READY if self.calibrated_display is not None else PointerState.NEEDS_CALIBRATION
+            self.pointer_state = PointerState.READY if self.calibrated_displays else PointerState.NEEDS_CALIBRATION
             LOG.info("pointer_calibration_stopped reason=%s", reason)
         self.step = None
 
@@ -325,7 +331,7 @@ class InputSession:
             return
         position = absolute_position(self.monitors, monitor, x, y)
         self.injector.send([Event("absolute", *position)])
-        if optical or monitor == self.calibrated_display:
+        if optical or monitor in self.calibrated_displays:
             first = self.last_pointer_motion is None
             now = time.monotonic()
             self.last_pointer_motion = now
@@ -410,7 +416,7 @@ class InputSession:
                 raise ProtocolError(Error.LENGTH, kind)
             if mode == 4:
                 return self.arm_optical(display)
-            if mode == 1 and display != self.calibrated_display:
+            if mode == 1 and display not in self.calibrated_displays:
                 raise ProtocolError(Error.BUSY, kind)
             if self.step is not None and (mode == 3 or self.step in OPTICAL_STEPS):
                 raise ProtocolError(Error.BUSY, kind)

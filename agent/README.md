@@ -8,7 +8,7 @@ Use **Pause input** or **Ctrl+Alt+Pause** to stop input from Windows. A user pau
 
 Unicode and Auto send UTF-16 through Windows SendInput. If a specific application expects paste, select **Clipboard** in the tray before typing. The agent temporarily stages text, checks the foreground window and restores the previous clipboard if Windows still reports the same clipboard sequence. Clipboard contents that cannot be preserved cause the paste to be declined.
 
-The pointer needs RFCOMM and one selected monitor. Aim at the four Windows markers, then capture the center for the independent check. Use the center marker again to recenter after changing position. Display or session changes require recalibration.
+The pointer uses RFCOMM. Aim at the four Windows markers and then check the center. With Android 0.5.4 and agent 0.1.10, open **Pointer settings**, select another monitor and calibrate it from the same position. **All calibrated monitors** lets the pointer cross between them. Changing the desktop layout or starting a new session requires calibration. Use **Recenter pointer** on the selected monitor after changing position.
 
 **Camera pointer** uses ARCore on a compatible Android phone. Open it from **Pointer**, choose the monitor and show the temporary mark on Windows. Point the rear camera at the mark and move the phone slightly sideways until Windows confirms calibration. The mark clears after calibration. Point with the crosshair and move or rotate the phone to move the cursor. Tracking pauses when the camera loses the reference pose.
 

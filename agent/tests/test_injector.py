@@ -146,6 +146,65 @@ def test_spatial_calibration_validates_completion_and_cancellation():
     assert error.value.code == Error.LENGTH
 
 
+@pytest.mark.parametrize("multi_display", [True, False])
+def test_ordinary_pointer_retains_calibration_on_each_monitor(multi_display):
+    backend = Backend()
+    marker = SimpleNamespace(show=lambda *_: None, show_optical=lambda *_: None, show_spatial=lambda *_: None,
+                             hide=lambda: True)
+    monitors = [Monitor(0, 0, 1920, 1080, True), Monitor(-1280, -100, 1280, 1024)]
+    pointer = InputSession(Injector(backend), monitors, marker, multi_display=multi_display)
+
+    def handle(kind, data):
+        pointer.handle(Frame(kind, 0, data), None)
+
+    def move(display):
+        handle(Kind.ABS, struct.pack("<HHBB", 300, 400, display, 0))
+        assert backend.events[-1] == Event("absolute", *absolute_position(monitors, display, 300, 400))
+        assert pointer.reported_pointer_state == PointerState.MOVEMENT_APPLIED
+
+    def calibrate(display):
+        handle(Kind.CAL_BEGIN, bytes((0, display)))
+        for step in range(4):
+            handle(Kind.CAL_CORNER, bytes((step, 0, 0, 0, 0)))
+        handle(Kind.CAL_END, bytes(3))
+
+    calibrate(0)
+    calibrate(1)
+    if not multi_display:
+        with pytest.raises(ProtocolError) as error:
+            handle(Kind.CAL_BEGIN, b"\x01\x00")
+        assert error.value.code == Error.BUSY
+        move(1)
+        return
+
+    for display in range(2):
+        handle(Kind.CAL_BEGIN, bytes((1, display)))
+        assert pointer.reported_pointer_state == PointerState.CALIBRATING
+        handle(Kind.RECENTER, bytes(5))
+        handle(Kind.CAL_END, bytes(3))
+        assert pointer.reported_pointer_state == PointerState.READY
+        move(display)
+
+    handle(Kind.CAL_BEGIN, b"\x00\x00")
+    handle(Kind.CAL_END, b"\x01\x00\x00")
+    move(0)
+    move(1)
+    handle(Kind.CAL_BEGIN, b"\x03\x01")
+    handle(Kind.CAL_BEGIN, b"\x04\x01")
+    handle(Kind.CAL_END, b"\x01\x00\x00")
+    assert pointer.reported_pointer_state == PointerState.READY
+    move(0)
+    move(1)
+
+    handle(Kind.CAL_BEGIN, b"\x02\x00")
+    handle(Kind.CAL_END, bytes(3))
+    assert pointer.calibrated_displays == {0}
+    move(0)
+    calibrate(1)
+    assert pointer.calibrated_displays == {1}
+    move(1)
+
+
 def test_optical_reference_never_commits_a_calibration_and_preserves_other_display():
     backend = Backend()
     references = []
@@ -186,7 +245,7 @@ def test_optical_reference_never_commits_a_calibration_and_preserves_other_displ
 
     handle(Kind.CAL_END, b"\x01\x00\x00")
     assert pointer.step is None
-    assert pointer.calibrated_display == 0
+    assert pointer.calibrated_displays == {0}
     assert pointer.last_pointer_motion == prior_motion
     handle(Kind.ABS, motion)
     assert len(backend.events) == 4
@@ -234,7 +293,7 @@ def test_optical_control_requires_fresh_pinned_move_and_restores_gyro_state(exit
     handle(Kind.CAL_BEGIN, b"\x04\x01")
     assert len(markers) == 1
     assert pointer.pointer_state == PointerState.READY
-    assert pointer.calibrated_display == 0
+    assert pointer.calibrated_displays == {0}
 
     handle(Kind.BUTTON, down)
     handle(Kind.MOVE, b"\x02\x02")
@@ -262,7 +321,8 @@ def test_optical_control_requires_fresh_pinned_move_and_restores_gyro_state(exit
     else:
         handle(Kind.CAL_END, b"\x01\x00\x00")
     assert pointer.step is None
-    assert pointer.display == pointer.calibrated_display == 0
+    assert pointer.display == 0
+    assert pointer.calibrated_displays == {0}
     assert pointer.pointer_state == PointerState.MOVEMENT_APPLIED
     assert pointer.last_pointer_motion == previous_motion
     assert injector.button_mask() == 2

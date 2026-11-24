@@ -74,12 +74,12 @@ class InputLane:
         self.thread = threading.Thread(target=self._run, name="input", daemon=True)
         self.thread.start()
 
-    def enable(self, settings, monitors) -> bool:
+    def enable(self, settings, monitors, *, multi_display=False) -> bool:
         with self.condition:
             if (self.stop or self.cleanup or self.session is not None or self.invalidate_requested.is_set()
                     or not self.injector.backend.interactive()):
                 return False
-            self.session = InputSession(self.injector, monitors, self.marker)
+            self.session = InputSession(self.injector, monitors, self.marker, multi_display=multi_display)
             self.settings = settings
             self.last_fault = None
             self.results = SimpleQueue()
@@ -330,7 +330,7 @@ def session(stream, device, controller, *, confirm_pairing=None, pairing_cancell
                 report_recent_motion(now)
             if state != reason or (reason == 0 and not lane.enabled()):
                 if reason == 0:
-                    if lane.enable(settings, input_monitors):
+                    if lane.enable(settings, input_monitors, multi_display=minor >= 3):
                         results = lane.results
                         last_input = now
                     else:
