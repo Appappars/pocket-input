@@ -2,13 +2,17 @@ import ctypes
 import os
 import socket
 import struct
+import subprocess
+import sys
 import tempfile
 import unittest
+from contextlib import nullcontext
 from pathlib import Path
 from unittest.mock import Mock, patch
 from uuid import UUID
 
 from pocketinput import bluetooth, config, tray
+from pocketinput.tray_strings import RUSSIAN
 
 ADDRESS = "12:34:56:78:9A:BC"
 BLE_ADDRESS = "21:43:65:87:A9:CB"
@@ -147,6 +151,17 @@ class BluetoothTests(unittest.TestCase):
 
 
 class TrayTests(unittest.TestCase):
+    @unittest.skipUnless(os.name == "nt", "Requires Windows registry")
+    def test_startup_only_checked_for_current_executable(self):
+        import winreg
+
+        command = subprocess.list2cmdline([sys.executable])
+        with patch.object(winreg, "OpenKey", return_value=nullcontext(None)), patch.object(winreg, "QueryValueEx") as query:
+            query.return_value = (command, winreg.REG_SZ)
+            self.assertTrue(tray._startup_enabled())
+            query.return_value = ('"C:\\Previous Windows agent\\PocketInput-Agent.exe"', winreg.REG_SZ)
+            self.assertFalse(tray._startup_enabled())
+
     def test_resume_does_not_clear_windows_lock_and_shortcut_pauses(self):
         controller = Mock()
         events = tray._WinEvents(controller)
@@ -181,10 +196,19 @@ class TrayTests(unittest.TestCase):
         device = config.Device("Phone", ADDRESS, KEY)
         store = Mock()
         store.load.return_value = config.Settings((device,), device)
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        store.path = Path(folder.name) / "agent.yaml"
         seen = []
 
         def inspect_menu(icon):
             with patch.object(icon, "refresh"), patch.object(icon, "notify"), patch.object(icon, "stop") as stop:
+                icon.update_check_after = float("inf")
+                label = "Updates require a release key"
+                unconfigured, = (entry for entry in icon.menu if entry.text in (label, RUSSIAN[label]))
+                self.assertFalse(unconfigured.enabled)
+                self.assertNotIn("Check for updates", [entry.text for entry in icon.menu])
+                store.path.with_name("update-key.hex").write_text("00" * 32, encoding="ascii")
                 seen.extend(entry.text for entry in icon.menu)
                 for english, russian in (("Reconnect", "Переподключить"),
                                          ("Check for updates", "Проверить обновления"),

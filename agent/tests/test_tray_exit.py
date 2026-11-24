@@ -12,26 +12,33 @@ def run_tray_exit(state):
 
     import pystray
     from pocketinput import tray
-    from pocketinput.config import Settings
+    from pocketinput.config import Device, Settings
     from pocketinput.tray_strings import RUSSIAN
     from pystray._util import win32
 
     controller = Mock()
     controller.snapshot.return_value = {"state": "waiting"}
     store = Mock()
-    store.load.return_value = Settings()
+    device = Device("Test phone", "12:34:56:78:90:AB", bytes(16))
+    store.load.return_value = Settings((device,), device) if state == "revoke" else Settings()
     test_message = 0x8490
     icon_run = pystray.Icon.run
 
+    def menu_item(icon, label):
+        return next(entry for entry in icon.menu if entry.text in (label, RUSSIAN[label]))
+
     def activate(icon, label):
-        next(entry for entry in icon.menu if entry.text in (label, RUSSIAN[label]))(icon)
+        menu_item(icon, label)(icon)
 
     def run(icon):
         def setup(_icon):
             win32.PostMessage(icon._hwnd, test_message, 0, 0)
 
         def start(_wparam, _lparam):
-            activate(icon, {"idle": "Exit", "diagnostics": "Diagnostics…", "pairing": "Connect a phone…"}[state])
+            if state == "revoke":
+                next(iter(menu_item(icon, "Remove trust…").submenu))(icon)
+            else:
+                activate(icon, {"idle": "Exit", "diagnostics": "Diagnostics…", "pairing": "Connect a phone…"}[state])
 
         def make_dialog(_title):
             dialog = tk.Tk()
@@ -50,10 +57,12 @@ def run_tray_exit(state):
     controller.close.assert_called_once_with()
     if state == "diagnostics":
         controller.pause.assert_called_once_with()
+    if state == "revoke":
+        store.revoke.assert_not_called()
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Requires the Windows tray message loop")
-@pytest.mark.parametrize("state", ["idle", "diagnostics", "pairing"])
+@pytest.mark.parametrize("state", ["idle", "diagnostics", "pairing", "revoke"])
 def test_exit_ends_native_loop(state):
     path = Path(__file__).resolve()
     subprocess.run(

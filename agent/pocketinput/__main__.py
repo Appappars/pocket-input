@@ -68,6 +68,13 @@ def main():
                                        int(options.apply_staged_update[1]))
         except Exception:
             LOG.exception("signed_update_install_failed")
+            from tkinter import messagebox
+
+            from .tray_strings import RUSSIAN
+
+            language = api(kernel32, "GetUserDefaultUILanguage", wt.WORD)()
+            message = "Could not finish the update. Open Pocket Input again. Details are in the event log."
+            messagebox.showerror("Pocket Input", RUSSIAN[message] if language & 0x3FF == 0x19 else message)
             return 5
         return 6
 

@@ -49,7 +49,7 @@ def show_diagnostics(dialog, *, translate, state_text, summary_text, open_pairin
     history.grid(row=5, column=0, sticky="nsew")
     history.columnconfigure(0, weight=1)
     history.rowconfigure(0, weight=1)
-    view = Text(history, width=60, height=12, wrap="word", font="TkFixedFont")
+    view = Text(history, width=60, height=12, wrap="word", font="TkFixedFont", takefocus=True)
     scrollbar = ttk.Scrollbar(history, orient="vertical", command=view.yview)
     view.configure(yscrollcommand=scrollbar.set)
     view.grid(row=0, column=0, sticky="nsew")

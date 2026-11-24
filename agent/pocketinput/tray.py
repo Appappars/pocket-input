@@ -16,6 +16,7 @@ from . import __version__
 from .config import ConfigError
 from .diagnostics_dialog import show_diagnostics
 from .pairing_dialog import show_pairing
+from .revoke_dialog import confirm_revoke
 from .tray_strings import RUSSIAN
 
 APP_NAME = "Pocket Input"
@@ -171,10 +172,11 @@ def _startup_enabled() -> bool:
 
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, STARTUP_PATH) as key:
-            winreg.QueryValueEx(key, STARTUP_NAME)
-        return True
+            command, value_type = winreg.QueryValueEx(key, STARTUP_NAME)
     except OSError:
         return False
+    return (value_type == winreg.REG_SZ and isinstance(command, str)
+            and os.path.normcase(command) == os.path.normcase(subprocess.list2cmdline([sys.executable])))
 
 
 def _toggle_startup():
@@ -217,7 +219,7 @@ def _icon_image(state):
 
 
 def run(controller, store):
-    from tkinter import TclError, messagebox
+    from tkinter import TclError
 
     import pystray
 
@@ -284,13 +286,8 @@ def run(controller, store):
         show_pairing(dialog, controller, translate)
 
     def revoke(device):
-        dialog = _dialog(APP_NAME)
-        dialog.withdraw()
-        try:
-            confirmed = messagebox.askyesno(APP_NAME, translate("Remove trust for {name}?").format(name=device.name),
-                                             parent=dialog, default=messagebox.NO)
-        finally:
-            dialog.destroy()
+        dialog = open_dialog(translate("Remove trust"))
+        confirmed = confirm_revoke(dialog, _text(device.name), translate)
         if not confirmed or stopping:
             return
         selected = store.load().selected
@@ -369,6 +366,9 @@ def run(controller, store):
             return translate(_text(error))
         return None
 
+    def updates_configured():
+        return isinstance(store.path, Path) and store.path.with_name("update-key.hex").is_file()
+
     def choose(device):
         if controller.snapshot().get("pairing_pending"):
             raise ConfigError("Finish the current pairing first.")
@@ -423,12 +423,14 @@ def run(controller, store):
         if preferences:
             yield item(translate("Settings"), menu(*preferences))
         if callable(check_updates := getattr(controller, "check_updates", None)):
-            label = "Checking for updates…" if update_busy == "check" else "Check for updates"
-            yield item(translate(label), action(lambda: update("check", check_updates)), enabled=not update_busy)
-        if callable(apply_update := getattr(controller, "apply_update", None)):
-            label = "Preparing update…" if update_busy == "apply" else "Install update"
-            available = bool(snapshot.get("update_available"))
-            yield item(translate(label), action(lambda: update("apply", apply_update)), enabled=available and not update_busy)
+            if updates_configured():
+                label = "Checking for updates…" if update_busy == "check" else "Check for updates"
+                yield item(translate(label), action(lambda: update("check", check_updates)), enabled=not update_busy)
+                if snapshot.get("update_available") and callable(apply_update := getattr(controller, "apply_update", None)):
+                    label = "Preparing update…" if update_busy == "apply" else "Install update"
+                    yield item(translate(label), action(lambda: update("apply", apply_update)), enabled=not update_busy)
+            else:
+                yield item(translate("Updates require a release key"), None, enabled=False)
         yield menu.SEPARATOR
         yield item(translate("Exit"), lambda icon, _: icon.stop())
 
@@ -463,8 +465,7 @@ def run(controller, store):
                 show_update_result(self)
                 now = time.monotonic()
                 if (not update_busy and now >= self.update_check_after
-                        and isinstance(store.path, Path)
-                        and store.path.with_name("update-key.hex").is_file()
+                        and updates_configured()
                         and callable(check := getattr(controller, "check_updates", None))):
                     self.update_check_after = now + 24 * 60 * 60
                     update("auto", check)

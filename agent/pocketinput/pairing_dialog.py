@@ -118,6 +118,8 @@ def show_pairing(dialog, controller, translate):
         ble_toggle.grid()
         update_actions()
         close.configure(text=translate("Close"))
+        focus = close if state == "paired" else draw if phone.current() >= 0 else phone
+        focus.focus_set()
         status.set(translate({
             "paired": "Phone saved. You can close this window.",
             "expired": "The code expired. Show a new QR code to try again.",
@@ -169,7 +171,8 @@ def show_pairing(dialog, controller, translate):
     advanced.grid(row=8, column=0, sticky="ew", pady=4)
     advanced.grid_remove()
     ttk.Label(advanced, text=translate("BLE address (optional)")).pack(anchor="w")
-    ttk.Entry(advanced, textvariable=ble_address).pack(anchor="w", fill="x")
+    ble_entry = ttk.Entry(advanced, textvariable=ble_address)
+    ble_entry.pack(anchor="w", fill="x")
 
     def toggle_advanced():
         if advanced.winfo_manager():
@@ -178,6 +181,7 @@ def show_pairing(dialog, controller, translate):
         else:
             advanced.grid()
             ble_toggle.configure(text=translate("Hide BLE settings"))
+            ble_entry.focus_set()
 
     ble_toggle = ttk.Button(panel, text=translate("BLE settings"), command=toggle_advanced)
     ble_toggle.grid(row=7, column=0, sticky="w", pady=(4, 0))
