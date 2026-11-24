@@ -26,6 +26,7 @@ internal fun RotationPointerPad(
     settings: SettingsState,
     tracking: RotationPointerTracking,
     sessionId: Long,
+    onFocusChangingInput: () -> Unit,
 ) {
     PointerTouchSurface(
         settings = settings,
@@ -33,12 +34,12 @@ internal fun RotationPointerPad(
         onTap = { button ->
             tracking.atCurrentAim { x, y, display, freshness ->
                 transport.aimedClick(x, y, display, sessionId, freshness, button)
-            }
+            }.also { if (it) onFocusChangingInput() }
         },
         onHold = { pressed, delivered ->
             if (pressed) tracking.atCurrentAim { x, y, display, freshness ->
                 transport.aimHold(x, y, display, sessionId, freshness, delivered)
-            } else transport.releaseAimHold(sessionId)
+            }.also { if (it) onFocusChangingInput() } else transport.releaseAimHold(sessionId)
         },
         onCancelHold = {
             transport.cancelAimInput(sessionId)
@@ -51,7 +52,10 @@ internal fun RotationPointerPad(
             if (tracking.clickPosition() != null) transport.pointerWheel(0, units, true, sessionId)
         },
         onCancelScroll = { transport.cancelPointerWheel(sessionId) },
-        onSwipe = { transport.trackpadSwipe(it, sessionId) },
+        onSwipe = {
+            onFocusChangingInput()
+            transport.trackpadSwipe(it, sessionId)
+        },
         modifier = Modifier.fillMaxWidth().layoutId(PointerLevelSlot),
     )
 }

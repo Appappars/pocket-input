@@ -14,6 +14,8 @@ internal class RotationPointerTracking(
     private var lastAt: Long? = null
     private var outside = false
     private var current: PointerDisplay? = null
+    private var exit: RotationAim? = null
+    private var crossing: Crossing? = null
     var atEdge = false
         private set
 
@@ -23,6 +25,7 @@ internal class RotationPointerTracking(
     fun offer(
         sample: PointerSample,
         discard: () -> Unit,
+        handoff: (RotationAim, RotationAim, Long, (Boolean) -> Unit) -> Boolean,
         move: (Int, Int, Int, Long) -> Boolean,
     ) {
         val at = sample.atNanos
@@ -35,7 +38,7 @@ internal class RotationPointerTracking(
         }
         if (previous != null && at - previous > FRESH_AIM_NS) reset(discard)
         lastAt = at
-        val target = mapper.target(sample.ray, at)
+        val target = mapper.target(sample.ray, at, sample.angularSpeed)
         if (target == null) {
             reset(discard)
             outside = true
@@ -46,6 +49,36 @@ internal class RotationPointerTracking(
         if (at - entered < REENTRY_NS) return
 
         outside = false
+        if (crossing == null && target.transition && current != null) {
+            if (target.display == current) {
+                exit = target
+                return
+            }
+            exit?.let { crossing = Crossing(it, target) }
+        }
+        exit = null
+        val inProgress = crossing
+        if (inProgress != null) {
+            if (target.display == inProgress.entry.display) {
+                if (!inProgress.queued) {
+                    inProgress.queued = handoff(inProgress.exit, inProgress.entry, remaining) { delivered ->
+                        if (crossing === inProgress) {
+                            inProgress.queued = false
+                            if (delivered) {
+                                mapper.confirmEntry(inProgress.entry, sampleClock())
+                                current = inProgress.entry.display
+                                motion = PointerMotion(retryStable = true, clock = receiptClock)
+                                atEdge = true
+                                crossing = null
+                            }
+                        }
+                    }
+                }
+                return
+            }
+            crossing = null
+            discard()
+        }
         if (current != target.display) {
             motion = PointerMotion(retryStable = true, clock = receiptClock)
             current = target.display
@@ -56,6 +89,8 @@ internal class RotationPointerTracking(
 
     fun reset(discard: () -> Unit) {
         mapper.reset()
+        exit = null
+        crossing = null
         if (enteredAt != null) {
             discard()
             motion = PointerMotion(retryStable = true, clock = receiptClock)
@@ -68,7 +103,9 @@ internal class RotationPointerTracking(
     fun observeReceipt(appliedAt: Long?) = motion.observeReceipt(appliedAt)
 
     fun clickPosition(now: Long = sampleClock()): Pair<Int, Int>? =
-        if (aim == PointerAim.QUEUED && remainingMillis(now, lastAt) > 0) motion.clickPosition(now) else null
+        motion.clickPosition(now).takeIf {
+            aim == PointerAim.QUEUED && crossing == null && exit == null && remainingMillis(now, lastAt) > 0
+        }
 
     fun atCurrentAim(send: (Int, Int, Int, Long) -> Boolean): Boolean {
         val display = current ?: return false
@@ -81,6 +118,8 @@ internal class RotationPointerTracking(
         val age = now - (at ?: return 0)
         return if (age in 0 until FRESH_AIM_NS) (FRESH_AIM_NS - age) / 1_000_000 else 0
     }
+
+    private class Crossing(val exit: RotationAim, val entry: RotationAim, var queued: Boolean = false)
 
     private companion object {
         const val FRESH_AIM_NS = 100_000_000L

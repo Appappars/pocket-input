@@ -41,19 +41,21 @@ import dev.pocketinput.hid.LinkState
 import dev.pocketinput.service.ControlRoute
 import dev.pocketinput.service.PocketInputService
 import dev.pocketinput.ui.connect.ConnectScreen
-import dev.pocketinput.ui.keyboard.KeyboardScreen
 import dev.pocketinput.ui.link.DiagnosticsScreen
-import dev.pocketinput.ui.pointer.RotationPointerRoute
 import dev.pocketinput.ui.pointer.optical.OpticalPointerRoute
 import dev.pocketinput.ui.pointer.rememberPointerCalibration
 import dev.pocketinput.ui.pointer.spatial.SpatialPointerRoute
 import dev.pocketinput.ui.settings.SettingsScreen
 import dev.pocketinput.ui.theme.PocketInputTheme
-import dev.pocketinput.ui.trackpad.TrackpadScreen
 import dev.pocketinput.ui.workspace.ControlWorkspace
+import dev.pocketinput.ui.workspace.WorkspaceContent
+import dev.pocketinput.ui.workspace.WorkspaceMode
 
 class MainActivity : ComponentActivity() {
-    private enum class Screen { CONNECT, TRACKPAD, KEYBOARD, POINTER, SPATIAL_POINTER, OPTICAL_POINTER, SETTINGS, DIAGNOSTICS }
+    private enum class Screen(val mode: WorkspaceMode? = null) {
+        CONNECT, TRACKPAD(WorkspaceMode.BOARD), KEYBOARD(WorkspaceMode.INPUT), POINTER(WorkspaceMode.POINTER),
+        SPATIAL_POINTER, OPTICAL_POINTER, SETTINGS, DIAGNOSTICS,
+    }
 
     private lateinit var store: SettingsStore
     private var service: PocketInputService? by mutableStateOf(null)
@@ -108,12 +110,17 @@ class MainActivity : ComponentActivity() {
             var settings by remember { mutableStateOf(store.load()) }
             var screenName by rememberSaveable { mutableStateOf(Screen.CONNECT.name) }
             var controlScreenName by rememberSaveable { mutableStateOf(Screen.KEYBOARD.name) }
+            var lastNonPointerName by rememberSaveable { mutableStateOf(Screen.KEYBOARD.name) }
+            var showPointerKeyboard by rememberSaveable { mutableStateOf(false) }
             var connectionFromDiagnostics by rememberSaveable { mutableStateOf(false) }
             var connectionFromWorkspace by rememberSaveable { mutableStateOf(false) }
-            val screen = Screen.valueOf(screenName)
-            val controlScreen = Screen.valueOf(controlScreenName)
             val ime = LocalSoftwareKeyboardController.current
             val transport = service?.transport
+            val pointerAvailable = transport?.route == ControlRoute.AGENT
+            val lastNonPointer = Screen.valueOf(lastNonPointerName)
+            fun available(screen: Screen) = if (!pointerAvailable && screen == Screen.POINTER) lastNonPointer else screen
+            val screen = available(Screen.valueOf(screenName))
+            val controlScreen = available(Screen.valueOf(controlScreenName))
             val pointerGeometry = transport?.geometry
             val pointerCalibration = rememberPointerCalibration(pointerGeometry)
             val link = when {
@@ -135,9 +142,11 @@ class MainActivity : ComponentActivity() {
 
             fun goTo(target: Screen) {
                 if (target == screen) return
-                if (screen == Screen.KEYBOARD) ime?.hide()
-                if (target == Screen.TRACKPAD || target == Screen.KEYBOARD) {
+                if (screen == Screen.KEYBOARD || screen == Screen.POINTER) ime?.hide()
+                if (screen == Screen.POINTER) showPointerKeyboard = false
+                if (target.mode != null) {
                     controlScreenName = target.name
+                    if (target != Screen.POINTER) lastNonPointerName = target.name
                 }
                 connectionFromDiagnostics = target == Screen.CONNECT && screen == Screen.DIAGNOSTICS
                 connectionFromWorkspace = target == Screen.CONNECT && screen != Screen.DIAGNOSTICS
@@ -156,10 +165,16 @@ class MainActivity : ComponentActivity() {
                     transport?.cancelAgentPairing()
                     return@BackHandler
                 }
+                if (screen == Screen.POINTER && showPointerKeyboard) {
+                    showPointerKeyboard = false
+                    ime?.hide()
+                    return@BackHandler
+                }
                 goTo(
                     when {
                         showConnection && connectionFromDiagnostics -> Screen.DIAGNOSTICS
                         screen == Screen.KEYBOARD -> Screen.TRACKPAD
+                        screen == Screen.POINTER -> lastNonPointer
                         else -> controlScreen
                     },
                 )
@@ -217,33 +232,25 @@ class MainActivity : ComponentActivity() {
                         )
                     } else {
                         when (screen) {
-                            Screen.KEYBOARD, Screen.TRACKPAD -> ControlWorkspace(
+                            Screen.KEYBOARD, Screen.TRACKPAD, Screen.POINTER -> ControlWorkspace(
                                 link = link,
-                                inputSelected = screen == Screen.KEYBOARD,
-                                onSelectInput = { input -> goTo(if (input) Screen.KEYBOARD else Screen.TRACKPAD) },
+                                mode = checkNotNull(screen.mode),
+                                pointerAvailable = pointerAvailable,
+                                onSelectMode = { mode -> goTo(Screen.entries.single { it.mode == mode }) },
                                 onOpenSettings = { goTo(Screen.SETTINGS) },
                                 onOpenDiagnostics = { goTo(Screen.DIAGNOSTICS) },
                                 onOpenConnection = { goTo(Screen.CONNECT) },
-                                onOpenPointer = ({ goTo(Screen.POINTER) }).takeIf { transport.route == ControlRoute.AGENT },
+                                pointerKeyboard = showPointerKeyboard,
+                                onTogglePointerKeyboard = { showPointerKeyboard = it },
                             ) {
-                                if (screen == Screen.KEYBOARD) {
-                                    KeyboardScreen(
-                                        transport = transport,
-                                        settings = settings,
-                                        onLayoutChange = { layout -> apply(settings.copy(layout = layout)) },
-                                    )
-                                } else {
-                                    TrackpadScreen(transport = transport, settings = settings)
-                                }
+                                WorkspaceContent(
+                                    checkNotNull(screen.mode), transport, settings, pointerCalibration, showPointerKeyboard,
+                                    onLayoutChange = { layout -> apply(settings.copy(layout = layout)) },
+                                    onOpenCamera = { goTo(Screen.SPATIAL_POINTER) },
+                                    onOpenOptical = { goTo(Screen.OPTICAL_POINTER) },
+                                    onConnect = { goTo(Screen.CONNECT) },
+                                )
                             }
-
-                            Screen.POINTER -> RotationPointerRoute(
-                                transport, settings, pointerGeometry, pointerCalibration,
-                                onOpenCamera = { goTo(Screen.SPATIAL_POINTER) },
-                                onOpenOptical = { goTo(Screen.OPTICAL_POINTER) },
-                                onConnect = { goTo(Screen.CONNECT) },
-                                onClose = { goTo(controlScreen) },
-                            )
 
                             Screen.SPATIAL_POINTER -> SpatialPointerRoute(
                                 transport, pointerGeometry, onCalibrated = pointerCalibration::clear,

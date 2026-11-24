@@ -81,6 +81,8 @@ internal fun KeyboardScreen(
     transport: RoutedInput,
     settings: SettingsState,
     onLayoutChange: (String) -> Unit,
+    showEditor: Boolean = true,
+    pointerContent: (@Composable (() -> Unit, Boolean) -> Unit)? = null,
 ) {
     val link = transport.link
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -94,7 +96,7 @@ internal fun KeyboardScreen(
     }
 
     val connected = link.state == LinkState.CONNECTED && link.sessionId != 0L
-    val sessionId = if (resumed && connected) link.sessionId else 0L
+    val sessionId = if (showEditor && resumed && connected) link.sessionId else 0L
     val editorActive = sessionId != 0L
     val editRevision = link.keyboardRevision
     var revision by remember(transport, sessionId, editRevision) { mutableIntStateOf(0) }
@@ -216,7 +218,11 @@ internal fun KeyboardScreen(
         if (isCurrentEditor()) panel = target
     }
 
-    if (!editorActive) return
+    fun prepareForPointerInput() {
+        if (field.text.isNotEmpty() || field.composition != null) resetEditor()
+    }
+
+    if (!editorActive && pointerContent == null) return
     val visiblePanel = panel
     BackHandler(enabled = visiblePanel != null) { panel = null }
 
@@ -233,12 +239,13 @@ internal fun KeyboardScreen(
     var editorHeightPx by remember { mutableIntStateOf(0) }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val compact = maxHeight < 216.dp || maxWidth < 304.dp || density.fontScale > 1.25f
+        val compact = maxHeight < (if (pointerContent != null) 380.dp else 216.dp) ||
+            maxWidth < 304.dp || density.fontScale > 1.25f
         Column(
             modifier = Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 10.dp),
         ) {
-            key(transport, sessionId, editRevision, editorRevision) {
+            if (editorActive) key(transport, sessionId, editRevision, editorRevision) {
                 var editorFocused by remember { mutableStateOf(false) }
                 val renderedTrimRevision = trimRevision
                 Row(
@@ -280,7 +287,7 @@ internal fun KeyboardScreen(
                 }
             }
 
-            if (visiblePanel == null) {
+            if (editorActive && visiblePanel == null) {
                 if (!compact) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         InputAction(layoutLabel, { openPanel(KeyboardPanel.LAYOUT) }, Modifier.weight(1.05f))
@@ -300,15 +307,19 @@ internal fun KeyboardScreen(
                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     )
                 }
+            }
+            if (pointerContent != null) {
+                Box(Modifier.fillMaxWidth().weight(1f)) {
+                    pointerContent(::prepareForPointerInput, visiblePanel == null)
+                }
+            } else if (visiblePanel == null) {
                 TrackpadSurface(
                     transport = transport,
                     settings = settings,
                     modifier = Modifier.fillMaxWidth().weight(1f),
                     label = stringResource(R.string.workspace_mini_pad),
                     hint = stringResource(R.string.workspace_tap_click),
-                    onFocusChangingInput = {
-                        if (field.text.isNotEmpty() || field.composition != null) resetEditor()
-                    },
+                    onFocusChangingInput = ::prepareForPointerInput,
                 )
             }
         }

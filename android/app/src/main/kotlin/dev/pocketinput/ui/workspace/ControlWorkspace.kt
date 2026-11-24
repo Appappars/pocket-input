@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,6 +32,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -45,15 +49,23 @@ import androidx.compose.ui.unit.dp
 import dev.pocketinput.R
 import dev.pocketinput.hid.LinkSnapshot
 
+internal enum class WorkspaceMode(val label: Int) {
+    INPUT(R.string.workspace_input),
+    BOARD(R.string.workspace_board),
+    POINTER(R.string.pointer_title),
+}
+
 @Composable
 internal fun ControlWorkspace(
     link: LinkSnapshot,
-    inputSelected: Boolean,
-    onSelectInput: (Boolean) -> Unit,
+    mode: WorkspaceMode,
+    pointerAvailable: Boolean,
+    onSelectMode: (WorkspaceMode) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenDiagnostics: () -> Unit,
     onOpenConnection: () -> Unit,
-    onOpenPointer: (() -> Unit)?,
+    pointerKeyboard: Boolean,
+    onTogglePointerKeyboard: (Boolean) -> Unit,
     content: @Composable BoxScope.() -> Unit,
 ) {
     BoxWithConstraints(modifier = Modifier.fillMaxSize().imePadding()) {
@@ -69,8 +81,9 @@ internal fun ControlWorkspace(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    ModeTabs(inputSelected, onSelectInput, Modifier.weight(1f))
-                    WorkspaceMenu(onOpenSettings, onOpenDiagnostics, onOpenConnection, onOpenPointer)
+                    ModeTabs(mode, pointerAvailable, onSelectMode, Modifier.weight(1f))
+                    if (mode == WorkspaceMode.POINTER) KeyboardToggle(pointerKeyboard, link.isConnected, onTogglePointerKeyboard)
+                    WorkspaceMenu(onOpenSettings, onOpenDiagnostics, onOpenConnection)
                 }
             } else {
                 Row(
@@ -85,15 +98,15 @@ internal fun ControlWorkspace(
                         ) {
                             Box(
                                 Modifier.size(8.dp).background(
-                                    MaterialTheme.colorScheme.tertiary,
+                                    if (link.isConnected) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.outline,
                                     CircleShape,
                                 ),
                             )
                             Text(
-                                text = stringResource(
+                                text = if (link.isConnected) stringResource(
                                     R.string.workspace_connected,
                                     link.peer?.takeIf { it.isNotBlank() } ?: stringResource(R.string.workspace_pc),
-                                ),
+                                ) else stringResource(R.string.notif_disconnected),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 style = MaterialTheme.typography.bodySmall,
                                 maxLines = 1,
@@ -101,9 +114,10 @@ internal fun ControlWorkspace(
                             )
                         }
                     }
-                    WorkspaceMenu(onOpenSettings, onOpenDiagnostics, onOpenConnection, onOpenPointer)
+                    if (mode == WorkspaceMode.POINTER) KeyboardToggle(pointerKeyboard, link.isConnected, onTogglePointerKeyboard)
+                    WorkspaceMenu(onOpenSettings, onOpenDiagnostics, onOpenConnection)
                 }
-                ModeTabs(inputSelected, onSelectInput, Modifier.fillMaxWidth())
+                ModeTabs(mode, pointerAvailable, onSelectMode, Modifier.fillMaxWidth())
             }
             Box(modifier = Modifier.fillMaxWidth().weight(1f), content = content)
         }
@@ -111,7 +125,12 @@ internal fun ControlWorkspace(
 }
 
 @Composable
-private fun ModeTabs(inputSelected: Boolean, onSelectInput: (Boolean) -> Unit, modifier: Modifier) {
+private fun ModeTabs(
+    mode: WorkspaceMode,
+    pointerAvailable: Boolean,
+    onSelectMode: (WorkspaceMode) -> Unit,
+    modifier: Modifier,
+) {
     val colors = MaterialTheme.colorScheme
     Row(
         modifier = modifier
@@ -120,22 +139,65 @@ private fun ModeTabs(inputSelected: Boolean, onSelectInput: (Boolean) -> Unit, m
             .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        for (input in listOf(true, false)) {
-            val selected = input == inputSelected
+        for (item in WorkspaceMode.entries) {
+            if (!pointerAvailable && item == WorkspaceMode.POINTER) continue
+            val selected = item == mode
             Box(
                 modifier = Modifier.weight(1f)
                     .clip(RoundedCornerShape(10.dp))
                     .background(if (selected) colors.primary else colors.surface)
-                    .selectable(selected = selected, role = Role.Tab, onClick = { onSelectInput(input) })
+                    .selectable(selected = selected, role = Role.Tab, onClick = { onSelectMode(item) })
                     .heightIn(min = 48.dp)
                     .padding(horizontal = 6.dp, vertical = 8.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = stringResource(if (input) R.string.workspace_input else R.string.workspace_board),
+                    text = stringResource(item.label),
                     color = if (selected) colors.onPrimary else colors.onSurface,
                     style = MaterialTheme.typography.labelLarge,
                     textAlign = TextAlign.Center,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun KeyboardToggle(checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val label = stringResource(if (checked) R.string.workspace_hide_keyboard else R.string.workspace_show_keyboard)
+    val color = if (checked) colors.onPrimaryContainer else colors.onSurfaceVariant
+    IconToggleButton(
+        checked = checked,
+        onCheckedChange = onChange,
+        enabled = enabled,
+        modifier = Modifier.size(48.dp).semantics { contentDescription = label },
+    ) {
+        Box(
+            modifier = Modifier.size(36.dp).background(
+                if (checked) colors.primaryContainer else colors.surface.copy(alpha = 0f),
+                CircleShape,
+            ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(Modifier.size(22.dp, 17.dp)) {
+                val stroke = 1.5.dp.toPx()
+                drawRoundRect(
+                    color = color,
+                    topLeft = Offset(stroke / 2, stroke / 2),
+                    size = Size(size.width - stroke, size.height - stroke),
+                    cornerRadius = CornerRadius(3.dp.toPx()),
+                    style = Stroke(stroke),
+                )
+                for (row in 1..2) for (column in 1..4) {
+                    drawCircle(color, stroke / 2, Offset(size.width * column / 5, size.height * row / 4))
+                }
+                drawLine(
+                    color,
+                    Offset(size.width * 0.32f, size.height * 0.75f),
+                    Offset(size.width * 0.68f, size.height * 0.75f),
+                    strokeWidth = stroke,
+                    cap = StrokeCap.Round,
                 )
             }
         }
@@ -147,7 +209,6 @@ private fun WorkspaceMenu(
     onOpenSettings: () -> Unit,
     onOpenDiagnostics: () -> Unit,
     onOpenConnection: () -> Unit,
-    onOpenPointer: (() -> Unit)?,
 ) {
     var open by remember { mutableStateOf(false) }
     val label = stringResource(R.string.workspace_menu)
@@ -172,15 +233,6 @@ private fun WorkspaceMenu(
             }
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            if (onOpenPointer != null) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.pointer_title)) },
-                    onClick = {
-                        open = false
-                        onOpenPointer()
-                    },
-                )
-            }
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.connect_title)) },
                 onClick = {

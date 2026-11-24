@@ -14,7 +14,8 @@ internal fun RotationPointerRoute(
     onOpenCamera: () -> Unit,
     onOpenOptical: () -> Unit,
     onConnect: () -> Unit,
-    onClose: () -> Unit,
+    onFocusChangingInput: () -> Unit,
+    touchEnabled: Boolean,
 ) {
     fun current() = geometry != null && transport.route == ControlRoute.AGENT &&
         transport.link.sessionId == geometry.sessionId
@@ -32,6 +33,8 @@ internal fun RotationPointerRoute(
         onOpenCamera = onOpenCamera.takeIf { geometry?.spatialPointer == true },
         onOpenOptical = onOpenOptical.takeIf { geometry?.opticalReference == true },
         onConnect = onConnect,
-        onClose = onClose,
+        onFocusChangingInput = onFocusChangingInput,
+        touchEnabled = touchEnabled,
+        onClose = null,
     )
 }

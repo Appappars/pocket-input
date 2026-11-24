@@ -11,6 +11,33 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PointerCalibrationTest {
+    @Test
+    fun calibrationUsesSteadySamplesBeforeTheTapEvenIfTouchMovesThePhone() {
+        val history = PointerSamples()
+        for (i in 0..19) {
+            val noise = if (i % 2 == 0) 0.0005 else -0.0005
+            history.add(PointerSample(i * 10_000_000L, checkNotNull(PointerRay(noise, 1.0, 0.0).unit())))
+        }
+        val touch = PointerSample(200_000_000L, checkNotNull(PointerRay(0.05, 1.0, 0.0).unit()))
+        history.add(touch)
+        val captured = checkNotNull(history.calibrationRay(touch, beforeTouch = true))
+        assertEquals(0.0, captured.x, 0.0001)
+        assertNull(history.calibrationRay(touch, beforeTouch = false))
+    }
+
+    @Test
+    fun calibrationRejectsAimingWhileMovingAndSensorGaps() {
+        val history = PointerSamples()
+        for (i in 0..10) {
+            history.add(PointerSample(i * 15_000_000L, checkNotNull(PointerRay(i * 0.003, 1.0, 0.0).unit())))
+        }
+        val moving = checkNotNull(history.latest(150_000_000L))
+        assertNull(history.calibrationRay(moving, beforeTouch = false))
+        history.clear()
+        for (at in listOf(0L, 30_000_000L, 130_000_000L)) history.add(PointerSample(at, moving.ray))
+        assertNull(history.calibrationRay(checkNotNull(history.latest(130_000_000L)), beforeTouch = false))
+    }
+
     private val corners = listOf(
         PointerPoint(24.0, 24.0),
         PointerPoint(1895.0, 24.0),

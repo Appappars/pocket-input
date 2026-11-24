@@ -11,6 +11,8 @@ import dev.pocketinput.agent.AgentWire
 import dev.pocketinput.agent.AgentWire.bytes
 import dev.pocketinput.hid.HidTransport
 import dev.pocketinput.hid.LinkSnapshot
+import dev.pocketinput.ui.pointer.RotationAim
+import kotlin.math.roundToInt
 
 
 internal enum class ControlRoute { HID, AGENT }
@@ -285,6 +287,19 @@ internal class RoutedInput(context: Context, private val update: (LinkSnapshot) 
         val move = absoluteCommand(x, y, display, droppable = true) ?: return false
         val until = System.nanoTime() / 1_000_000L + validForMs
         return activeAgent(sessionId)?.enqueue(listOf(move), sessionId, opticalUntil = until) == true
+    }
+
+    fun aimHandoff(
+        exit: RotationAim, entry: RotationAim, sessionId: Long, validForMs: Long, delivered: (Boolean) -> Unit,
+    ): Boolean {
+        fun boundary(aim: RotationAim) =
+            absoluteCommand(aim.point.x.roundToInt(), aim.point.y.roundToInt(), aim.display.id, droppable = false)
+        val first = boundary(exit) ?: return false
+        val second = boundary(entry) ?: return false
+        val until = System.nanoTime() / 1_000_000L + validForMs
+        return activeAgent(sessionId)?.enqueueAbsolutePair(first, second, sessionId, until) { sent ->
+            main.post { delivered(sent && link.sessionId == sessionId) }
+        } == true
     }
 
     fun aimedClick(x: Int, y: Int, display: Int, sessionId: Long, validForMs: Long = 120, button: Int = 1): Boolean {

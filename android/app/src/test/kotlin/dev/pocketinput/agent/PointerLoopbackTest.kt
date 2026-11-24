@@ -36,6 +36,7 @@ import java.nio.file.Path
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import kotlin.math.sqrt
+import kotlin.math.roundToInt
 
 class PointerLoopbackTest {
     @Test
@@ -58,7 +59,7 @@ class PointerLoopbackTest {
 
     @Test
     fun holdsAndDragsAcrossTwoIndependentlyCalibratedMonitors() = loopback(
-        listOf("ABS 13111 32795", "ABS 13111 32795", "BTN 0 1", "ABS 36056 31702", "BTN 0 0"),
+        listOf("ABS 13111 32795", "ABS 13111 32795", "BTN 0 1", "ABS 26202 32795", "ABS 26222 32795", "BTN 0 0"),
         Drive::dragAcrossMonitors,
         recordButtons = true,
     )
@@ -109,15 +110,26 @@ class PointerLoopbackTest {
                 assertTrue(geometry.multiDisplay)
                 val primary = geometry.displays.single { it.primary }
                 val secondary = geometry.displays.single { !it.primary }
+                assertEquals(0, primary.left)
+                assertEquals(0, primary.top)
+                assertEquals(-1280, secondary.left)
+                assertEquals(-120, secondary.top)
                 val models = listOf(
-                    calibrateMonitor(agent, primary, PointerPoint(0.0, 0.0)),
-                    calibrateMonitor(agent, secondary, PointerPoint(-1280.0, -120.0)),
+                    calibrateMonitor(agent, primary),
+                    calibrateMonitor(agent, secondary),
                 )
                 var now = 1_000_000_000L
                 val tracking = RotationPointerTracking(models, smooth = false, sampleClock = { now })
+                val handoff = LinkedBlockingQueue<() -> Unit>()
                 fun aim(x: Double, y: Double, ms: Long) {
                     now += ms * 1_000_000
-                    tracking.offer(PointerSample(now, virtualRay(PointerPoint(x, y))), {}) { px, py, display, _ ->
+                    tracking.offer(PointerSample(now, virtualRay(PointerPoint(x, y))), {}, { exit, entry, freshness, complete ->
+                        val first = AgentWire.absolute(exit.point.x.roundToInt(), exit.point.y.roundToInt(), exit.display.id, false)
+                        val second = AgentWire.absolute(entry.point.x.roundToInt(), entry.point.y.roundToInt(), entry.display.id, false)
+                        agent.enqueueAbsolutePair(first, second, geometry.sessionId, System.nanoTime() / 1_000_000 + freshness) {
+                            sent -> handoff.add { complete(sent) }
+                        }
+                    }) { px, py, display, _ ->
                         agent.enqueue(listOf(AgentWire.absolute(px, py, display, droppable = true)))
                     }
                 }
@@ -132,7 +144,9 @@ class PointerLoopbackTest {
                     ) { press.add(it) }
                 })
                 assertEquals(true, press.poll(5, TimeUnit.SECONDS))
-                aim(480.0, 460.0, 20)
+                aim(480.0, 480.0, 5)
+                aim(480.0, 480.0, 5)
+                checkNotNull(handoff.poll(5, TimeUnit.SECONDS)).invoke()
                 awaitInputFence(agent)
                 await { (it.geometry?.appliedAtNanos ?: 0) > checkNotNull(first.appliedAtNanos) }
                 assertTrue(agent.setButtons(1, false, geometry.sessionId))
@@ -140,7 +154,8 @@ class PointerLoopbackTest {
             }
         }
 
-        private fun calibrateMonitor(agent: AgentSession, display: PointerDisplay, origin: PointerPoint): RotationAimDisplay {
+        private fun calibrateMonitor(agent: AgentSession, display: PointerDisplay): RotationAimDisplay {
+            val origin = PointerPoint(checkNotNull(display.left).toDouble(), checkNotNull(display.top).toDouble())
             val accepted = checkNotNull(agent.snapshot.geometry).calibrationAccepted
             send(agent, AgentWire.CALIB_BEGIN, 0, display.id)
             val points = mutableListOf<PointerPoint>()

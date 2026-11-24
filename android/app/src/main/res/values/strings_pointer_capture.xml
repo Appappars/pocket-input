@@ -11,4 +11,5 @@
     <string name="pointer_capture_no_height">The aim is still too high. Lower the top edge towards the bottom-right mark and record it again.</string>
     <string name="pointer_capture_shape_invalid">The four readings do not form a monitor outline. Aim at the current mark and record it again.</string>
     <string name="pointer_capture_restart">Start from the first corner</string>
+    <string name="pointer_capture_steady">Hold the top edge on the mark briefly, then record it again.</string>
 </resources>

@@ -1,6 +1,7 @@
 package dev.pocketinput.agent
 
 import dev.pocketinput.agent.AgentWire.bytes
+import dev.pocketinput.ui.pointer.PointerDisplay
 import dev.pocketinput.ui.pointer.PointerFeedback
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -60,9 +61,54 @@ class AgentSessionTest {
             channel.send(AgentWire.HELLO, bytes(1, 1, 15))
             channel.send(AgentWire.STATUS, bytes(0, 0))
             channel.send(AgentWire.GEOMETRY, bytes(0x80, 7, 0x38, 4, 0, 3))
-            assertNull(await(snapshots) { it.geometry != null }.geometry?.feedback)
+            val geometry = checkNotNull(await(snapshots) { it.geometry != null }.geometry)
+            assertNull(geometry.feedback)
+            assertEquals(PointerDisplay(1920, 1080, 0, true), geometry.displays.single())
             channel.ack(channel.expect(AgentWire.MODIFIERS))
             channel.ack(channel.expect(AgentWire.BUTTON))
+        }
+    }
+
+    @Test
+    fun negotiatedGeometryDeliversSignedOriginPairsToTheCurrentSession() {
+        val channel = FakeChannel()
+        val snapshots = LinkedBlockingQueue<AgentSession.Snapshot>()
+        val key = ByteArray(16) { it.toByte() }
+        AgentSession(channel, key.copyOf(), { snapshots.add(it) }, {}).use { agent ->
+            agent.start()
+            channel.authenticate(key)
+            channel.send(AgentWire.HELLO, bytes(1, 4, 15))
+            channel.send(AgentWire.STATUS, bytes(0, 0))
+            channel.origin(0, -1920, 0)
+            channel.origin(0, 33001, 1)
+            channel.send(AgentWire.GEOMETRY, bytes(0x80, 7, 0x38, 4, 0, 0))
+            channel.origin(1, 0, 0)
+            channel.origin(1, 0, 1)
+            channel.send(AgentWire.GEOMETRY, bytes(0x80, 7, 0x38, 4, 1, 3))
+            val geometry = checkNotNull(await(snapshots) { it.geometry != null }.geometry)
+            assertEquals(
+                listOf(PointerDisplay(1920, 1080, 0, false, -1920, 33001), PointerDisplay(1920, 1080, 1, true, 0, 0)),
+                geometry.displays,
+            )
+        }
+    }
+
+    @Test
+    fun partialOriginIsDiscardedAtALockBoundary() {
+        val channel = FakeChannel()
+        val failures = LinkedBlockingQueue<AgentSession.Failure>()
+        val key = ByteArray(16) { it.toByte() }
+        AgentSession(channel, key.copyOf(), {}, { failures.add(it) }).use { agent ->
+            agent.start()
+            channel.authenticate(key)
+            channel.send(AgentWire.HELLO, bytes(1, 4, 15))
+            channel.send(AgentWire.STATUS, bytes(0, 0))
+            channel.origin(0, -1920, 0)
+            channel.send(AgentWire.STATUS, bytes(1, 3))
+            channel.send(AgentWire.STATUS, bytes(0, 0))
+            channel.origin(0, 0, 1)
+            channel.send(AgentWire.GEOMETRY, bytes(0x80, 7, 0x38, 4, 0, 3))
+            assertEquals(AgentSession.Failure.PROTOCOL, failures.poll(2, TimeUnit.SECONDS))
         }
     }
 
@@ -279,6 +325,49 @@ class AgentSessionTest {
         error("Expected session state did not arrive")
     }
 
+    @Test
+    fun consecutiveAbsoluteFramesShareOneWrite() = exerciseAbsolutePair()
+
+    @Test
+    fun expiredAbsolutePairBehindReliableAckNeverWritesEitherFrame() = exerciseAbsolutePair(Long.MIN_VALUE)
+
+    @Test
+    fun cancellingAnAbsolutePairDropsBothFrames() = exerciseAbsolutePair(cancel = true)
+
+    private fun exerciseAbsolutePair(deadline: Long = Long.MAX_VALUE, cancel: Boolean = false) {
+        val channel = FakeChannel()
+        val snapshots = LinkedBlockingQueue<AgentSession.Snapshot>()
+        val delivered = LinkedBlockingQueue<Boolean>()
+        val key = ByteArray(16) { it.toByte() }
+        AgentSession(channel, key.copyOf(), { snapshots.add(it) }, {}).use { agent ->
+            agent.start()
+            channel.authenticate(key)
+            channel.send(AgentWire.HELLO, bytes(1, 4, 15))
+            channel.send(AgentWire.STATUS, bytes(0, 0))
+            val id = await(snapshots) { it.id != 0L }.id
+            val fence = channel.expect(AgentWire.MODIFIERS)
+            val first = AgentWire.absolute(500, 200, 0, false)
+            val second = AgentWire.absolute(0, 200, 1, false)
+            val following = AgentWire.absolute(20, 200, 1, true)
+            assertTrue(agent.enqueueAbsolutePair(first, second, id, deadline) { delivered.add(it) })
+            assertTrue(agent.enqueue(listOf(following)))
+            if (cancel) agent.cancelOpticalInput(id)
+            channel.ack(fence)
+            val reset = channel.expect(AgentWire.BUTTON)
+            channel.ack(reset)
+            val sent = !cancel && deadline == Long.MAX_VALUE
+            if (sent) {
+                val frames = first.frame((reset.seq + 1) and 255).encode() + second.frame((reset.seq + 2) and 255).encode()
+                assertArrayEquals(frames, channel.next())
+            }
+            val movement = channel.expect(AgentWire.ABSOLUTE)
+            assertArrayEquals(following.payload, movement.payload)
+            assertEquals((reset.seq + if (sent) 3 else 1) and 255, movement.seq)
+            assertEquals(sent, delivered.poll(2, TimeUnit.SECONDS))
+            assertNull(delivered.poll())
+        }
+    }
+
     private class FakeChannel : AgentChannel {
         override val input = PipedInputStream()
         private val toAgent = PipedOutputStream(input)
@@ -311,6 +400,9 @@ class AgentSessionTest {
             toAgent.write(AgentWire.Frame(type, sequence++, payload).encode())
             toAgent.flush()
         }
+
+        fun origin(id: Int, value: Int, axis: Int) =
+            send(AgentWire.DISPLAY_ORIGIN, bytes(id, value, value shr 8, value shr 16, value shr 24, axis))
 
         fun ack(frame: AgentWire.Frame) = send(AgentWire.ACK, bytes(frame.seq, 0, 0))
 

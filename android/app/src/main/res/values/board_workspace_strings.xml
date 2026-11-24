@@ -3,6 +3,8 @@
     <string name="workspace_title">PC control</string>
     <string name="workspace_input">Input</string>
     <string name="workspace_board">Board</string>
+    <string name="workspace_show_keyboard">Show keyboard</string>
+    <string name="workspace_hide_keyboard">Hide keyboard</string>
     <string name="workspace_pc">PC</string>
     <string name="workspace_connected">%1$s · connected</string>
     <string name="workspace_menu">Connection and settings</string>

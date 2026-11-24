@@ -46,6 +46,8 @@ internal object AgentWire {
     const val GEOMETRY = 0x24
     const val STATUS = 0x25
     const val POINTER_STATUS = 0x26
+    const val DISPLAY_ORIGIN = 0x27
+    const val MAX_MINOR = 4
 
     data class Frame(val type: Int, val seq: Int, val payload: ByteArray) {
         fun encode(): ByteArray = bytes(1, type, payload.size, seq) + payload
@@ -63,11 +65,12 @@ internal object AgentWire {
     fun bytes(vararg values: Int): ByteArray = ByteArray(values.size) { values[it].toByte() }
     fun u8(bytes: ByteArray, at: Int): Int = bytes[at].toInt() and 255
     fun u16(bytes: ByteArray, at: Int): Int = u8(bytes, at) or (u8(bytes, at + 1) shl 8)
+    fun i32(bytes: ByteArray, at: Int): Int = u16(bytes, at) or (u16(bytes, at + 2) shl 16)
 
     fun hello(medium: Int): Command {
         val pointer = CAP_POINTER or CAP_POINTER_FEEDBACK or CAP_POINTER_LIVE or CAP_POINTER_SPATIAL or CAP_POINTER_OPTICAL
         val caps = CAP_CONTROL or CAP_UNICODE or CAP_LOCK or (if (medium == RFCOMM) pointer else 0)
-        return Command(HELLO, bytes(1, 3, caps), reliable = false)
+        return Command(HELLO, bytes(1, MAX_MINOR, caps), reliable = false)
     }
 
     fun absolute(x: Int, y: Int, display: Int, droppable: Boolean) = Command(

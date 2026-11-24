@@ -5,6 +5,10 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.SystemClock
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -13,7 +17,12 @@ import kotlin.math.roundToInt
 
 internal data class PointerLevelReading(val rollTenths: Int?, val pitchTenths: Int)
 
-internal data class PointerSample(val atNanos: Long, val ray: PointerRay, val rollDegrees: Double? = null) {
+internal data class PointerSample(
+    val atNanos: Long,
+    val ray: PointerRay,
+    val rollDegrees: Double? = null,
+    val angularSpeed: Double? = null,
+) {
     fun levelReading() = PointerLevelReading(
         rollTenths = rollDegrees?.let { (it * 10).roundToInt() },
         pitchTenths = (ray.pitchHundredths() / 10.0).roundToInt(),
@@ -42,25 +51,68 @@ internal class PointerSamples {
     fun at(timeNanos: Long): PointerSample? =
         samples.minByOrNull { abs(it.atNanos - timeNanos) }?.takeIf { abs(it.atNanos - timeNanos) <= 10_000_000 }
 
-    fun calibrationRay(sample: PointerSample): PointerRay {
-        val recent = samples.filter { sample.atNanos - it.atNanos in 0..60_000_000 }
-        if (recent.size < 3 || recent.any { sample.ray.dot(it.ray) < 0.99997 }) return sample.ray
-        return recent.map { it.ray }.reduce(PointerRay::plus).unit() ?: sample.ray
+    fun calibrationRay(sample: PointerSample, beforeTouch: Boolean): PointerRay? {
+        val end = sample.atNanos - if (beforeTouch) 12_000_000 else 0
+        val recent = samples.filter { end - it.atNanos in 0..180_000_000 }
+        if (recent.size < 3) return null
+        val last = recent.last()
+        if (end - last.atNanos > 50_000_000 || last.atNanos - recent.first().atNanos < 95_000_000) return null
+        if (recent.zipWithNext().any { (first, second) -> second.atNanos - first.atNanos > 75_000_000 }) return null
+        if (recent.any { last.ray.dot(it.ray) < 0.99998 }) return null
+        return recent.fold(PointerRay(0.0, 0.0, 0.0)) { sum, next -> sum + next.ray }.unit()
     }
 
     fun clear() = samples.clear()
 }
 
-internal class PointerSensor(private val onSample: (PointerSample) -> Unit) : SensorEventListener {
+@Composable
+internal fun ObservePointerSamples(
+    manager: SensorManager,
+    rotation: Sensor,
+    resumed: Boolean,
+    samples: PointerSamples,
+    onUnavailable: () -> Unit,
+    onSample: (PointerSample) -> Unit,
+) {
+    val publish by rememberUpdatedState(onSample)
+    val unavailable by rememberUpdatedState(onUnavailable)
+    DisposableEffect(manager, rotation, resumed, samples) {
+        val listener = PointerSensor {
+            samples.add(it)
+            publish(it)
+        }
+        val registered = resumed && manager.registerListener(listener, rotation, 5_000, 0)
+        if (registered) {
+            manager.getDefaultSensor(Sensor.TYPE_GYROSCOPE)?.let { manager.registerListener(listener, it, 5_000, 0) }
+        } else if (resumed) {
+            unavailable()
+        }
+        onDispose {
+            if (registered) manager.unregisterListener(listener)
+            samples.clear()
+        }
+    }
+}
+
+private class PointerSensor(private val onSample: (PointerSample) -> Unit) : SensorEventListener {
     private val rotation = FloatArray(9)
+    private var gyroAt = 0L
+    private var angularSpeed = 0.0
 
     override fun onSensorChanged(event: SensorEvent) {
+        if (event.sensor.type == Sensor.TYPE_GYROSCOPE) {
+            gyroAt = event.timestamp
+            // Rotation around the phone's long axis does not change where its top edge points.
+            angularSpeed = hypot(event.values[0].toDouble(), event.values[2].toDouble())
+            return
+        }
         SensorManager.getRotationMatrixFromVector(rotation, event.values)
         // The center column rotates the phone's +Y axis, which points out of the top edge.
         val ray = PointerRay(rotation[1].toDouble(), rotation[4].toDouble(), rotation[7].toDouble()).unit()
         if (ray != null) {
             val roll = pointerRollDegrees(rotation[6].toDouble(), rotation[8].toDouble())
-            onSample(PointerSample(event.timestamp, ray, roll))
+            val speed = angularSpeed.takeIf { gyroAt != 0L && event.timestamp - gyroAt in -12_000_000..60_000_000 }
+            onSample(PointerSample(event.timestamp, ray, roll, speed))
         }
     }
 

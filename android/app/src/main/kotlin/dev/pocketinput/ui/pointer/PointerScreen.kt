@@ -56,7 +56,9 @@ internal fun PointerScreen(
     onOpenCamera: (() -> Unit)?,
     onOpenOptical: (() -> Unit)?,
     onConnect: () -> Unit,
-    onClose: () -> Unit,
+    onFocusChangingInput: () -> Unit,
+    touchEnabled: Boolean,
+    onClose: (() -> Unit)?,
 ) {
     val context = LocalContext.current
     val manager = remember(context) { context.getSystemService(SensorManager::class.java) }
@@ -80,13 +82,11 @@ internal fun PointerScreen(
 
     Surface {
         PointerLayout {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    stringResource(R.string.pointer_title),
-                    style = MaterialTheme.typography.headlineSmall,
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(onClick = onClose) { Text(stringResource(R.string.pointer_back)) }
+            if (onClose != null) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.pointer_title), Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
+                    TextButton(onClick = onClose) { Text(stringResource(R.string.pointer_back)) }
+                }
             }
             when {
                 geometry == null || display == null -> {
@@ -98,7 +98,7 @@ internal fun PointerScreen(
                     PointerControls(
                         transport, settings, geometry, display, anchor, manager, rotation, resumed, calibrationState,
                         onBegin, onCorner, onEnd, onRecenter,
-                        onOpenCamera, onOpenOptical,
+                        onOpenCamera, onOpenOptical, onFocusChangingInput, touchEnabled,
                         acrossDisplays, { acrossDisplays = it },
                         chooseDisplay = { selection = it },
                     )
@@ -106,7 +106,7 @@ internal fun PointerScreen(
             }
         }
     }
-    BackHandler(onBack = onClose)
+    if (onClose != null) BackHandler(onBack = onClose)
 }
 
 @Composable
@@ -126,6 +126,8 @@ private fun PointerControls(
     onRecenter: (Int, Int, Int) -> Boolean,
     onOpenCamera: (() -> Unit)?,
     onOpenOptical: (() -> Unit)?,
+    onFocusChangingInput: () -> Unit,
+    touchEnabled: Boolean,
     acrossDisplays: Boolean,
     toggleDisplays: (Boolean) -> Unit,
     chooseDisplay: (Int) -> Unit,
@@ -169,24 +171,19 @@ private fun PointerControls(
             onEnd(1, 0)
         }
     }
-    val handleSample by rememberUpdatedState<(PointerSample) -> Unit> { sample ->
-        samples.add(sample)
+    ObservePointerSamples(
+        manager, rotation, resumed, samples,
+        onUnavailable = { notice = PointerNotice(R.string.pointer_sensor_unavailable) },
+    ) { sample ->
         if (!sensorReady) sensorReady = true
         if (activeCalibration != null && run == null && resumed) {
-            tracking.offer(sample, ::discardAim) { x, y, monitor, freshness ->
+            tracking.offer(sample, ::discardAim, { exit, entry, freshness, complete ->
+                transport.aimHandoff(exit, entry, geometry.sessionId, freshness, complete)
+            }) { x, y, monitor, freshness ->
                 transport.aimedMotion(x, y, monitor, geometry.sessionId, freshness)
             }
             if (tracking.aim == PointerAim.OUTSIDE) motionStatus = PointerStatus.OUTSIDE
             else if (motionStatus == PointerStatus.OUTSIDE) motionStatus = PointerStatus.VERIFYING
-        }
-    }
-    DisposableEffect(manager, rotation, resumed) {
-        val listener = PointerSensor { handleSample(it) }
-        val registered = resumed && manager.registerListener(listener, rotation, 5_000, 0)
-        if (resumed && !registered) notice = PointerNotice(R.string.pointer_sensor_unavailable)
-        onDispose {
-            if (registered) manager.unregisterListener(listener)
-            samples.clear()
         }
     }
     DisposableEffect(Unit) { onDispose { terminate() } }
@@ -265,12 +262,12 @@ private fun PointerControls(
     fun capture(touchTime: Long?) {
         if (expected == null || target == null) return
         val sample = if (touchTime == null) samples.latest() else samples.at(touchTime)
-        val ray = sample?.let(samples::calibrationRay)
+        val ray = sample?.let { samples.calibrationRay(it, beforeTouch = touchTime != null) }
         cornerIssue = null
         rejectedRay = null
         centerResidual = null
         if (ray == null) {
-            notice = PointerNotice(R.string.pointer_sample_missing)
+            notice = PointerNotice(if (sample == null) R.string.pointer_sample_missing else R.string.pointer_capture_steady)
             return
         }
         notice = null
@@ -396,7 +393,8 @@ private fun PointerControls(
                     Text(stringResource(R.string.pointer_calibrate))
                 }
             } else {
-                RotationPointerPad(transport, settings, tracking, geometry.sessionId.takeIf { resumed } ?: 0)
+                val touchSession = geometry.sessionId.takeIf { resumed && touchEnabled } ?: 0
+                RotationPointerPad(transport, settings, tracking, touchSession, onFocusChangingInput)
                 TextButton(onClick = { showSettings = !showSettings }) {
                     Text(stringResource(if (showSettings) R.string.pointer_hide_settings else R.string.pointer_settings))
                 }

@@ -11,4 +11,5 @@
     <string name="pointer_capture_no_height">Наведение всё ещё слишком высоко. Опустите верхний торец на нижнюю правую метку и зафиксируйте её ещё раз.</string>
     <string name="pointer_capture_shape_invalid">Четыре замера не образуют контур монитора. Наведитесь на текущую метку и зафиксируйте её снова.</string>
     <string name="pointer_capture_restart">Начать с первого угла</string>
+    <string name="pointer_capture_steady">Задержите торец на метке на долю секунды и повторите замер.</string>
 </resources>

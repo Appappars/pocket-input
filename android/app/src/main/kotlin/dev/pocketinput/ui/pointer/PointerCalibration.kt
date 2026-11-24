@@ -33,7 +33,14 @@ internal fun centerCheck(error: Double) = when (error) {
 
 internal data class PointerCenterTarget(val ray: PointerRay, val check: CenterCheck?)
 
-internal data class PointerDisplay(val width: Int, val height: Int, val id: Int, val primary: Boolean)
+internal data class PointerDisplay(
+    val width: Int,
+    val height: Int,
+    val id: Int,
+    val primary: Boolean,
+    val left: Int? = null,
+    val top: Int? = null,
+)
 
 internal data class PointerAnchor(val x: Int, val y: Int, val display: Int, val flags: Int, val revision: Long = 0) {
     val point: PointerPoint get() = PointerPoint(x.toDouble(), y.toDouble())

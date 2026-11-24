@@ -104,7 +104,8 @@ class RotationPointerTrackingTest {
     private fun point(x: Int, y: Int, afterMs: Long = 0, accepted: Boolean = true, backward: Boolean = false) {
         now += afterMs * 1_000_000
         val ray = rayAt(x, y) * (if (backward) -1.0 else 1.0)
-        tracking.offer(PointerSample(now, ray), { discarded++ }) { px, py, monitor, validForMs ->
+        tracking.offer(PointerSample(now, ray), { discarded++ }, { _, _, _, _ -> error("unexpected handoff") }) {
+                px, py, monitor, validForMs ->
             moveValidity = validForMs
             if (accepted) moved += Triple(px, py, monitor)
             accepted

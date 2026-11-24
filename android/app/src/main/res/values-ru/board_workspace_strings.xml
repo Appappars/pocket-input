@@ -3,6 +3,8 @@
     <string name="workspace_title">Управление ПК</string>
     <string name="workspace_input">Ввод</string>
     <string name="workspace_board">Доска</string>
+    <string name="workspace_show_keyboard">Показать клавиатуру</string>
+    <string name="workspace_hide_keyboard">Скрыть клавиатуру</string>
     <string name="workspace_pc">ПК</string>
     <string name="workspace_connected">%1$s · подключено</string>
     <string name="workspace_menu">Подключение и настройки</string>

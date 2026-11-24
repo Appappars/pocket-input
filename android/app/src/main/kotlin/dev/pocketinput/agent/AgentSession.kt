@@ -4,7 +4,6 @@ import dev.pocketinput.agent.AgentWire.bytes
 import dev.pocketinput.agent.AgentWire.u16
 import dev.pocketinput.agent.AgentWire.u8
 import dev.pocketinput.ui.pointer.PointerAnchor
-import dev.pocketinput.ui.pointer.PointerDisplay
 import dev.pocketinput.ui.pointer.PointerFeedback
 import dev.pocketinput.ui.pointer.PointerGeometry
 import java.io.Closeable
@@ -44,6 +43,7 @@ internal class AgentSession(
         val command: AgentWire.Command,
         val complete: ((Boolean) -> Unit)? = null,
         val opticalUntil: Long? = null,
+        val second: AgentWire.Command? = null,
     )
 
     private data class Pending(val item: Item, val frame: AgentWire.Frame, var sentAt: Long, var tries: Int = 1)
@@ -56,7 +56,7 @@ internal class AgentSession(
     }
     private val received = AgentWire.ReceiveWindow()
     private val queue = ArrayDeque<Item>()
-    private val displayList = mutableListOf<PointerDisplay>()
+    private val displayLayout = AgentDisplayLayout()
     private var pending: Pending? = null
     private var seq = 0
     private var handshake = true
@@ -87,7 +87,7 @@ internal class AgentSession(
         opticalUntil: Long? = null,
         complete: ((Boolean) -> Unit)? = null,
     ): Boolean = synchronized(state) {
-        if (closed.get() || expected == 0L || expected != snapshot.id || activeDisables) return false
+        if (!canEnqueue(expected)) return false
         if (commands.isEmpty()) return true
         if (commands.size > QUEUE_CAPACITY) return false
         if (commands.size == 1 && complete == null && replaceMovement(commands.single(), opticalUntil)) return true
@@ -103,6 +103,26 @@ internal class AgentSession(
         }
         true
     }
+
+    fun enqueueAbsolutePair(
+        first: AgentWire.Command,
+        second: AgentWire.Command,
+        expected: Long,
+        deadline: Long,
+        delivered: (Boolean) -> Unit,
+    ): Boolean = synchronized(state) {
+        if (!canEnqueue(expected) || channel.medium != AgentWire.RFCOMM ||
+            !first.pinnedAbsolute() || !second.pinnedAbsolute()) return false
+        if (queue.size == QUEUE_CAPACITY && !queue.removeFirstMovement()) return false
+        queue.addLast(Item(first, delivered, deadline, second))
+        true
+    }
+
+    private fun canEnqueue(expected: Long) =
+        expected != 0L && expected == snapshot.id && !activeDisables && !closed.get()
+
+    private fun AgentWire.Command.pinnedAbsolute() =
+        type == AgentWire.ABSOLUTE && !droppable && !reliable && payload.size == 6 && u8(payload, 5) == 1
 
     fun cancelWheel() = synchronized(state) {
         queue.removeAll { it.command.type == AgentWire.WHEEL && it.complete == null }
@@ -132,7 +152,7 @@ internal class AgentSession(
         opticalUntil: Long? = null,
         delivered: ((Boolean) -> Unit)? = null,
     ): Boolean = synchronized(state) {
-        if (expected == 0L || expected != snapshot.id || activeDisables || closed.get()) return false
+        if (!canEnqueue(expected)) return false
         if (down && aimPress != null) return false
         val target = if (down) buttons or mask else buttons and mask.inv()
         val changed = buttons xor target
@@ -212,7 +232,7 @@ internal class AgentSession(
                 throw AuthenticationException()
             }
             if (hello.type != AgentWire.HELLO || hello.payload.size != 3 ||
-                u8(hello.payload, 0) != 1 || u8(hello.payload, 1) !in 1..3 || !received.accept(hello)
+                u8(hello.payload, 0) != 1 || u8(hello.payload, 1) !in 1..AgentWire.MAX_MINOR || !received.accept(hello)
             ) throw ProtocolException()
             val minor = u8(hello.payload, 1)
             val caps = localCaps and u8(hello.payload, 2)
@@ -284,6 +304,7 @@ internal class AgentSession(
                 status(u8(body, 0), u8(body, 1))
             }
             AgentWire.GEOMETRY -> geometry(body)
+            AgentWire.DISPLAY_ORIGIN -> synchronized(state) { displayLayout.receiveOrigin(snapshot, body) }
             AgentWire.ANCHOR -> anchor(body)
             AgentWire.POINTER_STATUS -> pointerStatus(body)
             else -> throw ProtocolException()
@@ -318,39 +339,17 @@ internal class AgentSession(
         if (value == 1) {
             clearInputs()
             activeDisables = true
-            displayList.clear()
+            displayLayout.clear()
             publish(snapshot.copy(id = 0L, blocked = reason, geometry = null, anchor = null))
         } else if (snapshot.id == 0L) {
-            displayList.clear()
+            displayLayout.clear()
             enable()
         }
     }
 
     private fun geometry(body: ByteArray) = synchronized(state) {
-        if (body.size != 6 || snapshot.capabilities and AgentWire.CAP_POINTER == 0) throw ProtocolException()
-        val width = u16(body, 0)
-        val height = u16(body, 2)
-        val display = u8(body, 4)
-        val flags = u8(body, 5)
-        if (width == 0 || height == 0 || flags and 0xFC != 0 ||
-            snapshot.geometry != null || displayList.any { it.id == display }
-        ) throw ProtocolException()
-        displayList.add(PointerDisplay(width, height, display, flags and 1 != 0))
-        if (flags and 2 != 0) {
-            if (displayList.count { it.primary } != 1) throw ProtocolException()
-            val liveCaps = AgentWire.CAP_POINTER_FEEDBACK or AgentWire.CAP_POINTER_LIVE
-            val spatialCaps = AgentWire.CAP_POINTER_FEEDBACK or AgentWire.CAP_POINTER_SPATIAL
-            val opticalCaps = AgentWire.CAP_POINTER_FEEDBACK or AgentWire.CAP_POINTER_OPTICAL
-            val geometry = PointerGeometry(
-                snapshot.id, displayList.toList(), calibrationAccepted,
-                liveFeedback = snapshot.capabilities and liveCaps == liveCaps,
-                spatialPointer = snapshot.capabilities and spatialCaps == spatialCaps,
-                opticalReference = snapshot.capabilities and opticalCaps == opticalCaps,
-                opticalControl = snapshot.wireMinor >= 2 && snapshot.capabilities and opticalCaps == opticalCaps,
-                multiDisplay = snapshot.wireMinor >= 3,
-            )
-            publish(snapshot.copy(geometry = geometry))
-        }
+        val geometry = displayLayout.receiveDisplay(snapshot, body, calibrationAccepted) ?: return@synchronized
+        publish(snapshot.copy(geometry = geometry))
     }
 
     private fun anchor(body: ByteArray) = synchronized(state) {
@@ -411,6 +410,7 @@ internal class AgentSession(
     private fun sendQueued(now: Long) {
         var failed = false
         var unacknowledged = false
+        var pair: Item? = null
         val generation: Long
         val frame = synchronized(state) {
             if (closed.get() || activeDisables || handshake) return
@@ -431,6 +431,7 @@ internal class AgentSession(
                     queue.removeFirst().complete?.invoke(false)
                 }
                 val item = queue.removeFirstOrNull() ?: return
+                if (item.second != null) pair = item
                 nextFrame(item.command).also {
                     if (item.command.reliable) pending = Pending(item, it, now)
                     else unacknowledged = true
@@ -441,10 +442,22 @@ internal class AgentSession(
             finish(Failure.TRANSPORT)
             return
         }
-        if (frame == null || closed.get()) return
-        channel.write(frame.encode())
+        if (frame == null || closed.get()) {
+            pair?.complete?.invoke(false)
+            return
+        }
+        val first = frame.encode()
+        val second = pair?.second
+        try {
+            channel.write(if (second == null) first else first + nextFrame(second).encode())
+        } catch (error: Exception) {
+            pair?.complete?.invoke(false)
+            throw error
+        }
         if (unacknowledged) synchronized(state) {
-            if (generation == snapshot.id) publish(snapshot.copy(sent = snapshot.sent + 1))
+            val active = generation == snapshot.id && !closed.get()
+            if (active) publish(snapshot.copy(sent = snapshot.sent + if (second == null) 1 else 2))
+            pair?.complete?.invoke(active)
         }
     }
 
