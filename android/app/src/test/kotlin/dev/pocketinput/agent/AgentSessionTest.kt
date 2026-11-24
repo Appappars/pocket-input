@@ -60,6 +60,98 @@ class AgentSessionTest {
         }
     }
 
+    @Test
+    fun pairingStagesAfterMutualHelloAndPromotesBeforeSendingInput() {
+        val channel = FakeChannel()
+        val key = ByteArray(16) { it.toByte() }
+        val snapshots = LinkedBlockingQueue<AgentSession.Snapshot>()
+        val events = LinkedBlockingQueue<String>()
+        val gate = AgentSession.PairingGate(
+            stage = { events.add("stage") },
+            promote = { events.add("promote") },
+        )
+        AgentSession(channel, key.copyOf(), { snapshots.add(it) }, {}, gate).use { agent ->
+            agent.start()
+            channel.authenticate(key)
+            assertNull(events.poll(40, TimeUnit.MILLISECONDS))
+            channel.send(AgentWire.HELLO, bytes(1, 1, 15))
+            val ready = channel.expect(AgentWire.NOOP)
+            assertEquals(1, ready.seq)
+            assertArrayEquals(bytes(0x50, 0x49), ready.payload)
+            assertEquals("stage", events.poll(1, TimeUnit.SECONDS))
+            assertNull(channel.next(40))
+            assertFalse(agent.enqueue(listOf(AgentWire.motion(1, 1))))
+            channel.send(AgentWire.STATUS, bytes(0, 0))
+            await(snapshots) { it.id != 0L }
+            assertEquals("promote", events.poll(1, TimeUnit.SECONDS))
+            channel.ack(channel.expect(AgentWire.MODIFIERS))
+            channel.ack(channel.expect(AgentWire.BUTTON))
+        }
+    }
+
+    @Test
+    fun failedPairingPromotionClosesWithoutEnablingInput() {
+        val channel = FakeChannel()
+        val key = ByteArray(16) { it.toByte() }
+        val failure = LinkedBlockingQueue<AgentSession.Failure>()
+        val gate = AgentSession.PairingGate(stage = { true }, promote = { false })
+        AgentSession(channel, key.copyOf(), {}, { failure.add(it) }, gate).use { agent ->
+            agent.start()
+            channel.authenticate(key)
+            channel.send(AgentWire.HELLO, bytes(1, 1, 15))
+            channel.expect(AgentWire.NOOP)
+            channel.send(AgentWire.STATUS, bytes(0, 0))
+            assertEquals(AgentSession.Failure.PAIRING_STORAGE, failure.poll(1, TimeUnit.SECONDS))
+            assertFalse(agent.enqueue(listOf(AgentWire.motion(1, 1))))
+            assertNull(channel.next(40))
+        }
+    }
+
+    @Test
+    fun durableRecoveryOnlyPromotesAnAlreadyTrustedPcAndDoesNotSendReady() {
+        val channel = FakeChannel()
+        val key = ByteArray(16) { it.toByte() }
+        val snapshots = LinkedBlockingQueue<AgentSession.Snapshot>()
+        val events = LinkedBlockingQueue<String>()
+        val gate = AgentSession.PairingGate(
+            stage = { events.add("recover") },
+            promote = { events.add("promote") },
+            sendReady = false,
+        )
+        AgentSession(channel, key.copyOf(), { snapshots.add(it) }, {}, gate).use { agent ->
+            agent.start()
+            channel.authenticate(key)
+            channel.send(AgentWire.HELLO, bytes(1, 1, 15))
+            assertEquals("recover", events.poll(1, TimeUnit.SECONDS))
+            assertNull(channel.next(40))
+            assertNull(events.poll(40, TimeUnit.MILLISECONDS))
+            channel.send(AgentWire.STATUS, bytes(1, 3))
+            await(snapshots) { it.blocked == 3 }
+            assertEquals("promote", events.poll(1, TimeUnit.SECONDS))
+            assertFalse(agent.enqueue(listOf(AgentWire.motion(1, 1))))
+            assertNull(channel.next(40))
+        }
+    }
+
+    @Test
+    fun invalidLockedStatusDoesNotPromoteAStagedKey() {
+        val channel = FakeChannel()
+        val key = ByteArray(16) { it.toByte() }
+        val failure = LinkedBlockingQueue<AgentSession.Failure>()
+        val promotions = LinkedBlockingQueue<Unit>()
+        val gate = AgentSession.PairingGate(stage = { true }, promote = { promotions.add(Unit) })
+        AgentSession(channel, key.copyOf(), {}, { failure.add(it) }, gate).use { agent ->
+            agent.start()
+            channel.authenticate(key)
+            channel.send(AgentWire.HELLO, bytes(1, 1, 15))
+            channel.expect(AgentWire.NOOP)
+            channel.send(AgentWire.STATUS, bytes(1, 0))
+            assertEquals(AgentSession.Failure.PROTOCOL, failure.poll(1, TimeUnit.SECONDS))
+            assertNull(promotions.poll())
+            assertNull(channel.next(40))
+        }
+    }
+
     private fun await(
         snapshots: LinkedBlockingQueue<AgentSession.Snapshot>,
         matches: (AgentSession.Snapshot) -> Boolean,

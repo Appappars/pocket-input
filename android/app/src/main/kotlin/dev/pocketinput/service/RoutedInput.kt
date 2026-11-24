@@ -35,6 +35,7 @@ internal class RoutedInput(context: Context, private val update: (LinkSnapshot) 
         private set
 
     val hasAgentKey get() = agent.hasKey
+    val agentPairingInProgress get() = agent.pairingInProgress
     val unicode get() = route == ControlRoute.AGENT &&
         ((agent.snapshot?.capabilities ?: 0) and AgentWire.CAP_UNICODE != 0)
     val pointerAvailable get() = geometry != null
@@ -60,6 +61,7 @@ internal class RoutedInput(context: Context, private val update: (LinkSnapshot) 
             hid.stop()
         } else {
             agent.stop()
+            agent.cancelPairing()
         }
         if (running) runRoute()
     }
@@ -73,9 +75,9 @@ internal class RoutedInput(context: Context, private val update: (LinkSnapshot) 
         if (running) runRoute()
     }
 
-    fun createAgentKey(): String? = agent.createKey()?.also {
-        if (route == ControlRoute.AGENT && running && visible && !drainingHid) agent.start()
-    }
+    fun pairAgent(key: ByteArray): Boolean = route == ControlRoute.AGENT && agent.beginPairing(key)
+
+    fun cancelAgentPairing() = agent.cancelPairing()
 
     fun start() {
         running = true
@@ -95,7 +97,11 @@ internal class RoutedInput(context: Context, private val update: (LinkSnapshot) 
     fun stop() {
         running = false
         finishHidDrain()
-        if (route == ControlRoute.HID) hid.stop() else agent.stop()
+        if (route == ControlRoute.HID) hid.stop()
+        else {
+            agent.stop()
+            agent.cancelPairing()
+        }
     }
 
     fun close() {
@@ -103,6 +109,7 @@ internal class RoutedInput(context: Context, private val update: (LinkSnapshot) 
         finishHidDrain()
         hid.close()
         agent.stop()
+        agent.cancelPairing()
     }
 
     fun setInputEnabled(enabled: Boolean) {

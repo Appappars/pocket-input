@@ -21,7 +21,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.CircularProgressIndicator
@@ -48,14 +47,11 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.google.zxing.BarcodeFormat
-import com.google.zxing.qrcode.QRCodeWriter
 import dev.pocketinput.R
 import dev.pocketinput.hid.LinkCause
 import dev.pocketinput.hid.LinkSnapshot
@@ -76,37 +72,15 @@ internal fun ConnectScreen(
     route: ControlRoute?,
     onSelectRoute: (ControlRoute) -> Unit,
     hasAgentKey: Boolean,
-    onCreateAgentKey: () -> String?,
+    pairingInProgress: Boolean,
+    onPairAgent: (ByteArray) -> Boolean,
+    onCancelPairing: () -> Unit,
     onEnableBle: (() -> Unit)?,
     autoOpenControls: Boolean,
 ) {
-    LaunchedEffect(link.sessionId) {
-        if (autoOpenControls && link.isConnected) onConnected()
-    }
-    var pairCode by remember(route) { mutableStateOf<String?>(null) }
-    var pairFailed by remember(route) { mutableStateOf(false) }
-    var confirmReplacement by remember(route) { mutableStateOf(false) }
-
-    fun createKey() {
-        pairCode = onCreateAgentKey()
-        pairFailed = pairCode == null
-    }
-
-    if (confirmReplacement) {
-        AlertDialog(
-            onDismissRequest = { confirmReplacement = false },
-            title = { Text(stringResource(R.string.agent_replace_key)) },
-            text = { Text(stringResource(R.string.agent_replace_key_help)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmReplacement = false
-                    createKey()
-                }) { Text(stringResource(R.string.agent_replace_key)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmReplacement = false }) { Text(stringResource(android.R.string.cancel)) }
-            },
-        )
+    var pairingEntryOpen by remember(route) { mutableStateOf(false) }
+    LaunchedEffect(link.sessionId, pairingEntryOpen, pairingInProgress) {
+        if (autoOpenControls && link.isConnected && !pairingEntryOpen && !pairingInProgress) onConnected()
     }
 
     val colors = MaterialTheme.colorScheme
@@ -180,6 +154,14 @@ internal fun ConnectScreen(
                         label = { Text(stringResource(R.string.agent_route_agent)) },
                     )
                 }
+            }
+            if (route == ControlRoute.AGENT) {
+                AgentPairingActions(
+                    inProgress = pairingInProgress,
+                    onBegin = onPairAgent,
+                    onCancel = onCancelPairing,
+                    onEntryOpen = { pairingEntryOpen = it },
+                )
             }
             Spacer(Modifier.height(headerGap))
             Surface(
@@ -284,28 +266,8 @@ internal fun ConnectScreen(
                     }
                 }
             }
-            if (route == ControlRoute.AGENT) {
-                val code = pairCode
-                if (code != null) {
-                    Text(stringResource(R.string.agent_pair_code_help), style = typography.bodyMedium)
-                    Text(
-                        code,
-                        style = typography.titleMedium.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
-                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                    )
-                    PairingQr(code)
-                }
-                if (pairFailed) {
-                    Text(stringResource(R.string.agent_pair_code_error), color = colors.error)
-                }
-                ConnectAction(
-                    if (hasAgentKey) R.string.agent_replace_key else R.string.agent_create_key,
-                    onClick = { if (hasAgentKey) confirmReplacement = true else createKey() },
-                    primary = !hasAgentKey,
-                )
-                if (onEnableBle != null) {
-                    ConnectAction(R.string.agent_enable_ble, onEnableBle, primary = false)
-                }
+            if (route == ControlRoute.AGENT && onEnableBle != null) {
+                ConnectAction(R.string.agent_enable_ble, onEnableBle, primary = false)
             }
             if (onBack != null) {
                 OutlinedButton(
@@ -322,33 +284,6 @@ internal fun ConnectScreen(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun PairingQr(code: String) {
-    val label = stringResource(R.string.agent_pair_qr)
-    val modules = remember(code) {
-        QRCodeWriter().encode(code.filterNot(Char::isWhitespace), BarcodeFormat.QR_CODE, 0, 0)
-    }
-    Canvas(
-        Modifier.size(136.dp).semantics { contentDescription = label },
-    ) {
-        drawRect(Color.White)
-        val width = (size.minDimension.toInt() / modules.width).coerceAtLeast(1)
-        val left = ((size.width.toInt() - width * modules.width) / 2).toFloat()
-        val top = ((size.height.toInt() - width * modules.height) / 2).toFloat()
-        val path = Path()
-        for (y in 0 until modules.height) {
-            for (x in 0 until modules.width) {
-                if (modules[x, y]) {
-                    val startX = left + x * width
-                    val startY = top + y * width
-                    path.addRect(androidx.compose.ui.geometry.Rect(startX, startY, startX + width, startY + width))
-                }
-            }
-        }
-        drawPath(path, Color.Black)
     }
 }
 

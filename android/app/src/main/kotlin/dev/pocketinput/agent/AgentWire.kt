@@ -119,7 +119,14 @@ internal object AgentWire {
         val transcript = bytes(medium) + windows + android
         val tag = hmac(key, "pocketinput/v1/android", transcript)
         write(bytes(0xA5, 1, 24, 1) + android + tag)
-        val (echo, proof) = readAuth(input, 2)
+        val (echo, proof) = try {
+            readAuth(input, 2)
+        } catch (error: AuthenticationException) {
+            throw error
+        } catch (_: IOException) {
+            // Older agents close the stream without a refusal when our stage-1 tag does not match.
+            throw AuthenticationInterrupted()
+        }
         val validNonce = MessageDigest.isEqual(windows, echo)
         val validProof = MessageDigest.isEqual(hmac(key, "pocketinput/v1/windows", transcript), proof)
         if (!validNonce || !validProof) throw AuthenticationException(proofRejected())
@@ -186,3 +193,4 @@ internal object AgentWire {
 
 internal class ProtocolException : IOException()
 internal class AuthenticationException(val response: ByteArray? = null) : IOException()
+internal class AuthenticationInterrupted : IOException()

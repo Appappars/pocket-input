@@ -17,6 +17,8 @@ import androidx.core.content.ContextCompat
 import dev.pocketinput.hid.LinkCause
 import dev.pocketinput.hid.LinkSnapshot
 import dev.pocketinput.hid.LinkState
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
 
 @SuppressLint("MissingPermission")
 internal class AgentTransport(
@@ -28,6 +30,9 @@ internal class AgentTransport(
     private val manager = context.getSystemService(BluetoothManager::class.java)
     private val main = Handler(Looper.getMainLooper())
     private val credentials = AgentCredentials(context)
+    private val recovery = PairingRecovery()
+    private val pairing = AgentPairing(SystemClock::elapsedRealtime)
+    private val pairingTimeout = Runnable { expirePairing() }
     private val failedPeers = mutableMapOf<String, Attempts>()
     private var rfcomm: AgentRfcomm? = null
     private var rfcommRetries = 0
@@ -37,6 +42,7 @@ internal class AgentTransport(
     private var session: AgentSession? = null
     private var address: String? = null
     private var listening = false
+    private var requested = false
     private var generation = 0L
     private var history = LinkSnapshot()
     private var keyboardRevision = 0L
@@ -44,18 +50,56 @@ internal class AgentTransport(
     var snapshot by mutableStateOf<AgentSession.Snapshot?>(null)
         private set
 
-    var hasKey by mutableStateOf(credentials.read()?.let { it.fill(0); true } ?: false)
+    private var hasPrimary by mutableStateOf(credentials.read()?.let { it.fill(0); true } ?: false)
         private set
 
-    fun createKey(): String? {
-        val key = credentials.create() ?: return null
-        hasKey = true
+    val hasKey get() = hasPrimary || credentials.stagedPeer() != null
+
+    var pairingInProgress by mutableStateOf(false)
+        private set
+
+    fun beginPairing(key: ByteArray): Boolean {
+        if (key.size != 16) return false
+        pairing.begin(key)
+        pairingInProgress = true
         failedPeers.clear()
-        stop()
-        return key
+        main.removeCallbacks(pairingTimeout)
+        main.postDelayed(pairingTimeout, AgentPairing.TIMEOUT_MS)
+        restart()
+        return true
+    }
+
+    fun cancelPairing() {
+        if (pairing.pending == null) return
+        pairing.clear()
+        endPairing()
+        restart()
+    }
+
+    private fun expirePairing(): Boolean {
+        if (!pairing.expire()) return false
+        endPairing()
+        restart(LinkCause.AGENT_PAIRING_EXPIRED)
+        return true
+    }
+
+    private fun endPairing() {
+        pairingInProgress = false
+        recovery.reset()
+        main.removeCallbacks(pairingTimeout)
+    }
+
+    private fun restart(cause: LinkCause? = null) {
+        closeLinks()
+        if (requested) startListeners(cause) else if (cause != null) publish(LinkState.STOPPED, cause)
     }
 
     fun start() {
+        requested = true
+        if (!expirePairing()) startListeners()
+    }
+
+    private fun startListeners(cause: LinkCause? = null) {
         if (listening) {
             startBle()
             return
@@ -63,11 +107,11 @@ internal class AgentTransport(
         val adapter = manager?.adapter
         val ready = when {
             adapter == null -> LinkState.NO_ADAPTER
-            !hasKey -> LinkState.STOPPED
+            !hasKey && pairing.pending == null -> LinkState.STOPPED
             !runCatching { adapter.isEnabled }.getOrDefault(false) -> LinkState.BLUETOOTH_OFF
             else -> LinkState.REGISTERED
         }
-        publish(ready)
+        publish(ready, cause)
         if (ready != LinkState.REGISTERED || adapter == null) return
         listening = true
         val epoch = ++generation
@@ -109,7 +153,7 @@ internal class AgentTransport(
     }
 
     fun reevaluate() {
-        if (listening && !runCatching { manager?.adapter?.isEnabled == true }.getOrDefault(false)) stop()
+        if (listening && !runCatching { manager?.adapter?.isEnabled == true }.getOrDefault(false)) closeLinks()
         start()
     }
 
@@ -121,6 +165,11 @@ internal class AgentTransport(
     }
 
     fun stop() {
+        requested = false
+        closeLinks()
+    }
+
+    private fun closeLinks() {
         ++generation
         listening = false
         resetSession()
@@ -168,6 +217,10 @@ internal class AgentTransport(
             runCatching { channel.close() }
             return
         }
+        if (expirePairing()) {
+            runCatching { channel.close() }
+            return
+        }
         val now = SystemClock.elapsedRealtime()
         failedPeers.entries.removeAll { now - it.value.lastFailure >= 60_000 }
         val addr = channel.address
@@ -175,18 +228,30 @@ internal class AgentTransport(
             runCatching { channel.close() }
             return
         }
-        val key = credentials.read()
-        if (key == null) {
-            hasKey = false
+        val candidate = pairing.pending
+        if (candidate != null && channel.medium != AgentWire.RFCOMM) {
             runCatching { channel.close() }
-            stop()
+            return
+        }
+        val staged = if (candidate == null) credentials.readStaged(addr) else null
+        val primary = if (candidate == null && (staged == null || recovery.primaryFirst)) credentials.read() else null
+        val useStaged = staged != null && primary == null
+        val canReconcile = staged != null && hasPrimary
+        val key = candidate?.copyKey() ?: primary ?: staged
+        if (staged != null && !useStaged) staged.fill(0)
+        if (key == null) {
+            hasPrimary = false
+            runCatching { channel.close() }
             return
         }
         lateinit var connection: AgentSession
         connection = AgentSession(channel, key, { status ->
             main.post {
                 if (this.session === connection && epoch == generation) {
-                    if (status.id != 0L) failedPeers.remove(addr)
+                    if (status.capabilities != 0) {
+                        failedPeers.remove(addr)
+                        if (canReconcile) recovery.authenticated()
+                    }
                     snapshot = status
                     val state = when {
                         status.id != 0L -> LinkState.CONNECTED
@@ -199,27 +264,65 @@ internal class AgentTransport(
         }, { reason ->
             main.post {
                 if (this.session === connection && epoch == generation) {
-                    if (reason == AgentSession.Failure.AUTHENTICATION) {
+                    val authInterrupted = reason == AgentSession.Failure.AUTHENTICATION_INTERRUPTED
+                    val authRejected = reason == AgentSession.Failure.AUTHENTICATION
+                    val fallback = canReconcile && (authInterrupted || authRejected) && !recovery.missed(useStaged)
+                    if (authRejected && !fallback) {
                         val old = failedPeers[addr]
                         failedPeers[addr] = Attempts((old?.failures ?: 0) + 1, SystemClock.elapsedRealtime())
                     }
                     resetSession()
-                    publish(LinkState.REGISTERED, when (reason) {
+                    publish(LinkState.REGISTERED, if (fallback) null else when (reason) {
                         AgentSession.Failure.AUTHENTICATION -> LinkCause.AGENT_AUTH
                         AgentSession.Failure.PROTOCOL -> LinkCause.AGENT_PROTOCOL
                         AgentSession.Failure.INJECTION -> LinkCause.AGENT_INJECT
-                        AgentSession.Failure.TRANSPORT -> LinkCause.AGENT_TRANSPORT
+                        AgentSession.Failure.PAIRING_STORAGE -> LinkCause.AGENT_PAIRING_STORAGE
+                        AgentSession.Failure.TRANSPORT, AgentSession.Failure.AUTHENTICATION_INTERRUPTED ->
+                            LinkCause.AGENT_TRANSPORT
                         AgentSession.Failure.STOPPED -> null
                     })
                 }
             }
-        })
+        }, pairing = if (candidate == null && !useStaged) null else AgentSession.PairingGate(
+            sendReady = candidate != null,
+            stage = {
+                onMain {
+                    connection.isOpen() && this.session === connection && epoch == generation &&
+                        (if (candidate == null) credentials.stagedPeer() == addr else {
+                            pairing.stage(candidate, addr) { credentials.stage(it, addr) }
+                        })
+                }
+            },
+            promote = {
+                onMain {
+                    if (!connection.isOpen() || this.session !== connection || epoch != generation) false
+                    else {
+                        val promoted = if (candidate == null) credentials.promote(addr)
+                        else pairing.confirm(candidate, addr) { credentials.promote(addr) }
+                        if (promoted) {
+                            hasPrimary = true
+                            endPairing()
+                        }
+                        promoted
+                    }
+                }
+            },
+        ))
         address = addr
         this.session = connection
         snapshot = connection.snapshot
         ++keyboardRevision
         publish(LinkState.CONNECTING)
         connection.start()
+    }
+
+    private fun onMain(action: () -> Boolean): Boolean {
+        val task = FutureTask(action)
+        if (!main.post(task)) return false
+        return runCatching { task.get(5, TimeUnit.SECONDS) }.getOrElse {
+            task.cancel(false)
+            false
+        }
     }
 
     fun active(expected: Long): AgentSession? = session?.takeIf {

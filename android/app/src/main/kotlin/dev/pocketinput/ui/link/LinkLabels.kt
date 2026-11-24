@@ -34,4 +34,6 @@ internal fun LinkCause.label(): Int = when (this) {
     LinkCause.AGENT_AUTH -> R.string.agent_auth_error
     LinkCause.AGENT_PROTOCOL -> R.string.agent_protocol_error
     LinkCause.AGENT_INJECT -> R.string.agent_injection_error
+    LinkCause.AGENT_PAIRING_STORAGE -> R.string.agent_pairing_storage_error
+    LinkCause.AGENT_PAIRING_EXPIRED -> R.string.agent_pairing_expired
 }

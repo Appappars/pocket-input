@@ -3,11 +3,23 @@
     <string name="agent_route_hid">Bluetooth HID</string>
     <string name="agent_route_agent">Агент Windows</string>
     <string name="agent_connect_on_windows">Откройте Pocket Input на сопряжённом ПК и подключитесь к этому телефону.</string>
-    <string name="agent_create_key">Создать ключ сопряжения</string>
-    <string name="agent_replace_key">Заменить ключ сопряжения</string>
-    <string name="agent_replace_key_help">Для следующего подключения введите новый ключ на ПК.</string>
-    <string name="agent_pair_code_help">Введите этот ключ в приложении Pocket Input в трее на ПК.</string>
-    <string name="agent_pair_code_error">Не удалось сохранить ключ сопряжения.</string>
+    <string name="agent_pairing_help">В Pocket Input на Windows выберите «Подключить телефон…», укажите телефон, сопряжённый по Bluetooth, и нажмите «Показать QR-код».</string>
+    <string name="agent_pairing_scan">Сканировать QR-код Windows</string>
+    <string name="agent_pairing_aim">Наведите камеру на код сопряжения на экране ПК.</string>
+    <string name="agent_pairing_manual">Ввести ключ вручную</string>
+    <string name="agent_pairing_manual_help">Введите или вставьте 32 символа ключа, показанного рядом с QR-кодом.</string>
+    <string name="agent_pairing_key">Ключ сопряжения</string>
+    <string name="agent_pairing_connect">Сопрячь телефон</string>
+    <string name="agent_pairing_waiting">Ожидание проверки ключа на Windows.</string>
+    <string name="agent_pairing_cancel">Отменить сопряжение</string>
+    <string name="agent_pairing_expired">Время сопряжения истекло. Откройте новый код на ПК и повторите попытку.</string>
+    <string name="agent_pairing_storage_error">Не удалось сохранить ключ сопряжения на телефоне.</string>
+    <string name="agent_pairing_start_error">Не удалось начать сопряжение. Проверьте подключение Bluetooth и повторите попытку.</string>
+    <string name="agent_pairing_invalid_qr">Этот QR-код не подходит для сопряжения с Pocket Input.</string>
+    <string name="agent_pairing_invalid_key">Введите 32 шестнадцатеричных символа подряд или восемью группами по четыре.</string>
+    <string name="agent_camera_permission">Камера недоступна. Введите ключ вручную или разрешите доступ к камере в настройках приложения.</string>
+    <string name="agent_camera_settings">Настройки доступа к камере</string>
+    <string name="agent_camera_unavailable">Не удалось открыть камеру. Введите ключ вручную.</string>
     <string name="agent_enable_ble">Включить резервный канал Bluetooth LE</string>
     <string name="agent_input_blocked">Ввод заблокирован на ПК</string>
     <string name="agent_unlock_on_pc">Разблокируйте Windows и возобновите ввод через меню Pocket Input в трее.</string>
@@ -18,5 +30,4 @@
     <string name="agent_medium_rfcomm">Bluetooth Classic</string>
     <string name="agent_medium_ble">Bluetooth LE</string>
     <string name="agent_rtt">Задержка подтверждения ввода: %1$d мс</string>
-    <string name="agent_pair_qr">QR-код ключа подключения</string>
 </resources>

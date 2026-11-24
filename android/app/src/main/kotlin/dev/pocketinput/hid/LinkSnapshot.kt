@@ -27,6 +27,8 @@ enum class LinkCause {
     AGENT_AUTH,
     AGENT_PROTOCOL,
     AGENT_INJECT,
+    AGENT_PAIRING_STORAGE,
+    AGENT_PAIRING_EXPIRED,
 }
 
 data class LinkEvent(val atMs: Long, val state: LinkState, val cause: LinkCause?)

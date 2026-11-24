@@ -27,7 +27,13 @@ internal class AgentSession(
     private val key: ByteArray,
     private val update: (Snapshot) -> Unit,
     private val disconnected: (Failure) -> Unit,
+    private val pairing: PairingGate? = null,
 ) : Closeable {
+    data class PairingGate(
+        val stage: () -> Boolean,
+        val promote: () -> Boolean,
+        val sendReady: Boolean = true,
+    )
     data class Snapshot(
         val id: Long = 0L,
         val capabilities: Int = 0,
@@ -40,7 +46,7 @@ internal class AgentSession(
         val medium: Int,
     )
 
-    enum class Failure { TRANSPORT, AUTHENTICATION, PROTOCOL, INJECTION, STOPPED }
+    enum class Failure { TRANSPORT, AUTHENTICATION, AUTHENTICATION_INTERRUPTED, PROTOCOL, INJECTION, PAIRING_STORAGE, STOPPED }
 
     private data class Item(
         val command: AgentWire.Command,
@@ -61,6 +67,7 @@ internal class AgentSession(
     private var pending: Pending? = null
     private var seq = 0
     private var handshake = true
+    private var pairingPending = pairing != null
     private var lastPacket = 0L
     private var activeDisables = false
     private var buttons = 0
@@ -70,6 +77,8 @@ internal class AgentSession(
     @Volatile
     var snapshot = Snapshot(peer = channel.peer, medium = channel.medium)
         private set
+
+    fun isOpen(): Boolean = !closed.get()
 
     fun start() {
         synchronized(state) { lastPacket = clock() }
@@ -167,9 +176,14 @@ internal class AgentSession(
             if (hello.type != AgentWire.HELLO || hello.payload.size != 3 ||
                 u8(hello.payload, 0) != 1 || u8(hello.payload, 1) != 1 || !received.accept(hello)
             ) throw ProtocolException()
+            val caps = localCaps and u8(hello.payload, 2)
+            if (caps and AgentWire.CAP_CONTROL == 0) throw ProtocolException()
+            if (pairing != null) {
+                if (caps and AgentWire.CAP_LOCK == 0) throw ProtocolException()
+                if (!pairing.stage()) throw PairingStorageException()
+                if (pairing.sendReady) send(AgentWire.Command(AgentWire.NOOP, bytes(0x50, 0x49), false))
+            }
             synchronized(state) {
-                val caps = localCaps and u8(hello.payload, 2)
-                if (caps and AgentWire.CAP_CONTROL == 0) throw ProtocolException()
                 val awaitsStatus = caps and AgentWire.CAP_LOCK != 0
                 activeDisables = awaitsStatus
                 publish(snapshot.copy(capabilities = caps, blocked = if (awaitsStatus) 0 else null))
@@ -183,8 +197,12 @@ internal class AgentSession(
         } catch (error: AuthenticationException) {
             error.response?.let { runCatching { channel.write(it) } }
             finish(Failure.AUTHENTICATION)
+        } catch (_: AuthenticationInterrupted) {
+            finish(Failure.AUTHENTICATION_INTERRUPTED)
         } catch (_: InjectionException) {
             finish(Failure.INJECTION)
+        } catch (_: PairingStorageException) {
+            finish(Failure.PAIRING_STORAGE)
         } catch (_: ProtocolException) {
             finish(Failure.PROTOCOL)
         } catch (_: Exception) {
@@ -217,9 +235,13 @@ internal class AgentSession(
             }
             AgentWire.STATUS -> {
                 if (body.size != 2 || u8(body, 0) !in 0..1 || u8(body, 1) !in 0..4 ||
-                    u8(body, 0) == 0 && u8(body, 1) != 0 ||
+                    (u8(body, 0) == 0) != (u8(body, 1) == 0) ||
                     snapshot.capabilities and AgentWire.CAP_LOCK == 0
                 ) throw ProtocolException()
+                if (pairingPending) {
+                    if (pairing?.promote?.invoke() != true) throw PairingStorageException()
+                    pairingPending = false
+                }
                 status(u8(body, 0), u8(body, 1))
             }
             AgentWire.GEOMETRY -> geometry(body)
@@ -387,6 +409,7 @@ internal class AgentSession(
     override fun close() = finish(Failure.STOPPED)
 
     private class InjectionException : java.io.IOException()
+    private class PairingStorageException : java.io.IOException()
 
     private companion object {
         val generations = AtomicLong()

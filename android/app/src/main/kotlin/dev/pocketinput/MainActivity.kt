@@ -119,6 +119,7 @@ class MainActivity : ComponentActivity() {
                 else -> LinkSnapshot(state = LinkState.INIT)
             }
             val connected = link.isConnected && link.sessionId != 0L
+            val agentPairing = transport?.agentPairingInProgress == true
             val controls = screen == Screen.TRACKPAD || screen == Screen.KEYBOARD || screen == Screen.POINTER
             val showConnection = screen == Screen.CONNECT || transport == null || (controls && !connected)
 
@@ -143,9 +144,13 @@ class MainActivity : ComponentActivity() {
             }
 
             BackHandler(
-                enabled = (showConnection && (connectionFromDiagnostics || (connectionFromWorkspace && connected))) ||
+                enabled = (showConnection && (agentPairing || connectionFromDiagnostics || (connectionFromWorkspace && connected))) ||
                     (!showConnection && screen != Screen.TRACKPAD),
             ) {
+                if (showConnection && agentPairing) {
+                    transport?.cancelAgentPairing()
+                    return@BackHandler
+                }
                 goTo(
                     when {
                         showConnection && connectionFromDiagnostics -> Screen.DIAGNOSTICS
@@ -194,11 +199,14 @@ class MainActivity : ComponentActivity() {
                                 }
                             },
                             hasAgentKey = transport?.hasAgentKey == true,
-                            onCreateAgentKey = {
-                                transport?.createAgentKey()?.also {
+                            pairingInProgress = agentPairing,
+                            onPairAgent = { key ->
+                                if (transport?.pairAgent(key) == true) {
                                     if (servicePaused) retryConnection()
-                                }
+                                    true
+                                } else false
                             },
+                            onCancelPairing = { transport?.cancelAgentPairing() },
                             onEnableBle = if (advertisePermission) null else ::enableBleFallback,
                             autoOpenControls = !connectionFromDiagnostics && !connectionFromWorkspace,
                         )
