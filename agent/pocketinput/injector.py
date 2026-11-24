@@ -12,6 +12,10 @@ LOG = logging.getLogger(__name__)
 FIRST_MOTION_WAIT_S = 5
 SPATIAL_MARKER_STEP = 7
 OPTICAL_MARKER_STEP = 8
+OPTICAL_CONTROL_STEP = 9
+OPTICAL_STEPS = {OPTICAL_MARKER_STEP, OPTICAL_CONTROL_STEP}
+CALIBRATION_TIMEOUT_S = 95
+OPTICAL_CLICK_FRESHNESS_S = 0.5
 
 # USB keyboard page 0x07 to Win32 set-1 scan codes, including E0-prefixed keys.
 SCANS = {
@@ -145,14 +149,20 @@ class Injector:
         if (target | changed) & ~0x1F:
             raise ProtocolError(Error.LENGTH, Kind.BUTTON)
         if releases_only:
-            target &= sum(1 << bit for bit in range(5) if ("button", bit) in self.held)
+            target &= self.button_mask()
         else:
             self.set_mods(mods)
-        self.send([
+        self.send(self.button_events(target))
+
+    def button_mask(self) -> int:
+        return sum(1 << bit for bit in range(5) if ("button", bit) in self.held)
+
+    def button_events(self, target: int) -> list[Event]:
+        return [
             Event("button", bit, int(bool(target & (1 << bit))))
             for bit in range(5)
             if (("button", bit) in self.held) != bool(target & (1 << bit))
-        ])
+        ]
 
     def key(self, data: bytes) -> None:
         mods, usage, action = data
@@ -199,6 +209,15 @@ class Injector:
             self.send(self.mod_events(prior))
 
 
+@dataclass(frozen=True)
+class GyroProgress:
+    display: int
+    state: PointerState
+    last_motion: float | None
+    first_motion_deadline: float | None
+    reported_other_display: bool
+
+
 class InputSession:
     def __init__(self, injector: Injector, monitors: list[Monitor], marker):
         self.injector = injector
@@ -213,6 +232,19 @@ class InputSession:
         self.last_pointer_motion = None
         self.first_motion_deadline = None
         self.reported_other_display = False
+        self.gyro_progress: GyroProgress | None = None
+        self.optical_pin: tuple[tuple[int, int], float] | None = None
+        self.optical_buttons = 0
+        self.awaiting_gyro_receipt = False
+        self.optical_requires_cancel = False
+
+    @property
+    def reported_pointer_state(self):
+        if self.optical_requires_cancel:
+            return PointerState.OPTICAL_EXPIRED
+        if self.pointer_state == PointerState.MOVEMENT_APPLIED and self.awaiting_gyro_receipt:
+            return PointerState.READY
+        return self.pointer_state
 
     def target(self, step: int) -> tuple[Kind, bytes]:
         monitor = self.monitors[self.display]
@@ -238,14 +270,31 @@ class InputSession:
         self.step = step
 
     def finish_calibration(self, *, accepted: bool, reason: str = "rejected") -> None:
+        if self.step in OPTICAL_STEPS:
+            retained = self.injector.button_mask() & ~self.optical_buttons
+            self.injector.send(self.injector.button_events(retained), release=True)
         if self.marker.hide() is False:
             raise InjectionFailure
-        if accepted:
+        if self.gyro_progress is not None:
+            previous = self.gyro_progress
+            self.display = previous.display
+            self.pointer_state = previous.state
+            self.last_pointer_motion = previous.last_motion
+            self.first_motion_deadline = previous.first_motion_deadline
+            self.reported_other_display = previous.reported_other_display
+            self.awaiting_gyro_receipt = previous.state == PointerState.MOVEMENT_APPLIED
+            self.optical_requires_cancel = reason == "timeout" and self.step == OPTICAL_CONTROL_STEP
+            self.gyro_progress = None
+            self.optical_pin = None
+            self.optical_buttons = 0
+            LOG.info("pointer_optical_stopped reason=%s", reason)
+        elif accepted:
             self.calibrated_display = self.display
             self.pointer_state = PointerState.READY
             self.last_pointer_motion = None
             self.first_motion_deadline = time.monotonic() + FIRST_MOTION_WAIT_S
             self.reported_other_display = False
+            self.awaiting_gyro_receipt = False
             LOG.info("pointer_calibration_accepted")
         else:
             self.pointer_state = PointerState.READY if self.calibrated_display is not None else PointerState.NEEDS_CALIBRATION
@@ -253,7 +302,8 @@ class InputSession:
         self.step = None
 
     def report_pointer_stall(self, now: float) -> None:
-        if self.step is None and self.first_motion_deadline is not None and now >= self.first_motion_deadline:
+        if (self.step in (None, OPTICAL_CONTROL_STEP) and self.first_motion_deadline is not None
+                and now >= self.first_motion_deadline):
             self.first_motion_deadline = None
             LOG.info("pointer_no_applied_movement_after_calibration")
 
@@ -264,30 +314,86 @@ class InputSession:
         self.step = None
         self.text = TextChunks()
 
+    def absolute(self, data):
+        x, y, monitor, flags = struct.unpack("<HHBB", data)
+        optical = self.step == OPTICAL_CONTROL_STEP
+        if optical:
+            self.optical_pin = None
+            if monitor != self.display:
+                return
+        elif self.step is not None:
+            return
+        position = absolute_position(self.monitors, monitor, x, y)
+        self.injector.send([Event("absolute", *position)])
+        if optical or monitor == self.calibrated_display:
+            first = self.last_pointer_motion is None
+            now = time.monotonic()
+            self.last_pointer_motion = now
+            self.first_motion_deadline = None
+            self.pointer_state = PointerState.MOVEMENT_APPLIED
+            self.awaiting_gyro_receipt = False
+            if optical:
+                self.calibration_deadline = now + CALIBRATION_TIMEOUT_S
+                if flags & 1:
+                    self.optical_pin = (position, now + OPTICAL_CLICK_FRESHNESS_S)
+            if first:
+                LOG.info("pointer_first_movement_applied")
+        elif not self.reported_other_display:
+            self.reported_other_display = True
+            LOG.info("pointer_movement_applied_without_matching_calibration")
+
+    def optical_click(self, data):
+        target, changed, _, _ = data
+        if (target | changed) & ~0x1F:
+            raise ProtocolError(Error.LENGTH, Kind.BUTTON)
+        pin, self.optical_pin = self.optical_pin, None
+        held = self.injector.button_mask()
+        pressed = (target & changed & ~held) if pin is not None and time.monotonic() <= pin[1] else 0
+        released = changed & ~target
+        desired = (held & ~released) | pressed
+        events = self.injector.button_events(desired)
+        if pressed:
+            events.insert(0, Event("absolute", *pin[0]))
+        try:
+            self.injector.send(events)
+        finally:
+            self.optical_buttons = (self.optical_buttons | pressed) & self.injector.button_mask()
+
+    def arm_optical(self, display):
+        if self.step != OPTICAL_MARKER_STEP or display != self.display:
+            raise ProtocolError(Error.BUSY, Kind.CAL_BEGIN)
+        self.step = OPTICAL_CONTROL_STEP
+        self.pointer_state = PointerState.READY
+        self.last_pointer_motion = None
+        self.first_motion_deadline = time.monotonic() + FIRST_MOTION_WAIT_S
+        self.calibration_deadline = time.monotonic() + CALIBRATION_TIMEOUT_S
+        self.awaiting_gyro_receipt = False
+        LOG.info("pointer_optical_control_ready")
+
     def handle(self, frame, settings):
         kind, data = frame.kind, frame.data
         if self.text.pending and kind != Kind.TEXT:
             raise ProtocolError(Error.BUSY, Kind.TEXT)
-        if self.step == OPTICAL_MARKER_STEP and kind in {Kind.MOVE, Kind.MOVE16, Kind.ABS, Kind.WHEEL}:
+        if self.optical_requires_cancel:
+            if kind == Kind.CAL_END and data == b"\x01\x00\x00":
+                self.optical_requires_cancel = False
+                return None
+            if kind == Kind.BUTTON:
+                self.optical_click(data)
+                return None
+            if kind in {Kind.MOVE, Kind.MOVE16, Kind.ABS, Kind.WHEEL}:
+                return None
+        if self.step in OPTICAL_STEPS and kind in {Kind.MOVE, Kind.MOVE16, Kind.WHEEL}:
             return None
         if kind in {Kind.MOVE, Kind.MOVE16}:
             self.injector.move(*struct.unpack("<bb" if kind == Kind.MOVE else "<hh", data), settings)
         elif kind == Kind.ABS:
-            x, y, monitor, _ = struct.unpack("<HHBB", data)
-            if self.step is None:
-                self.injector.send([Event("absolute", *absolute_position(self.monitors, monitor, x, y))])
-                if monitor == self.calibrated_display:
-                    first = self.last_pointer_motion is None
-                    self.last_pointer_motion = time.monotonic()
-                    self.first_motion_deadline = None
-                    self.pointer_state = PointerState.MOVEMENT_APPLIED
-                    if first:
-                        LOG.info("pointer_first_movement_applied")
-                elif not self.reported_other_display:
-                    self.reported_other_display = True
-                    LOG.info("pointer_movement_applied_without_matching_calibration")
+            self.absolute(data)
         elif kind == Kind.BUTTON:
-            self.injector.click(data, releases_only=self.step == OPTICAL_MARKER_STEP)
+            if self.step == OPTICAL_CONTROL_STEP:
+                self.optical_click(data)
+            else:
+                self.injector.click(data, releases_only=self.step == OPTICAL_MARKER_STEP)
         elif kind == Kind.WHEEL:
             self.injector.wheel(data)
         elif kind == Kind.KEY:
@@ -300,18 +406,26 @@ class InputSession:
                 self.injector.text(text, settings.inject_method)
         elif kind == Kind.CAL_BEGIN:
             mode, display = data
-            if mode not in {0, 1, 2, 3} or display >= len(self.monitors):
+            if mode not in {0, 1, 2, 3, 4} or display >= len(self.monitors):
                 raise ProtocolError(Error.LENGTH, kind)
+            if mode == 4:
+                return self.arm_optical(display)
             if mode == 1 and display != self.calibrated_display:
                 raise ProtocolError(Error.BUSY, kind)
-            if self.step is not None and (mode == 3 or self.step == OPTICAL_MARKER_STEP):
+            if self.step is not None and (mode == 3 or self.step in OPTICAL_STEPS):
                 raise ProtocolError(Error.BUSY, kind)
+            self.optical_requires_cancel = False
+            if mode == 3:
+                self.gyro_progress = GyroProgress(
+                    self.display, self.pointer_state, self.last_pointer_motion,
+                    self.first_motion_deadline, self.reported_other_display,
+                )
             self.display = display
             if self.step is None:
                 LOG.info("pointer_calibration_started mode=%s", ("full", "recenter", "spatial", "optical")[mode])
             self.pointer_state = PointerState.CALIBRATING
             # Android times out the full calibration at 90 s and then sends cancel.
-            self.calibration_deadline = time.monotonic() + 95
+            self.calibration_deadline = time.monotonic() + CALIBRATION_TIMEOUT_S
             if mode == 2:
                 return self.reference_marker(SPATIAL_MARKER_STEP)
             if mode == 3:
@@ -326,7 +440,7 @@ class InputSession:
                 raise ProtocolError(Error.BUSY, kind)
             self.step = 6
         elif kind == Kind.CAL_END:
-            if self.step == OPTICAL_MARKER_STEP and data[0] != 0 and data != b"\x01\x00\x00":
+            if self.step in OPTICAL_STEPS and data[0] != 0 and data != b"\x01\x00\x00":
                 raise ProtocolError(Error.LENGTH, kind)
             if data[0] == 0:
                 if self.step not in {4, 6, SPATIAL_MARKER_STEP}:

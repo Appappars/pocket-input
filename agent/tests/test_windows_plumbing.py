@@ -277,6 +277,13 @@ class TrayTests(unittest.TestCase):
         self.assertIn("Указка: Последнее движение принято 9 с назад", tray.summary(
             {**recent, "pointer_motion_age_s": 9.25}, lambda value: RUSSIAN.get(value, value),
         ))
+        self.assertIn("Pointer: Camera QR code is visible", tray.summary(
+            {**active, "pointer": "calibrating", "pointer_optical": True},
+        ))
+        self.assertIn("Pointer: Camera control active. Waiting for movement", tray.summary(
+            {**active, "pointer": "ready", "pointer_optical": True},
+        ))
+        self.assertIn("Pointer: Camera control expired", tray.summary({**active, "pointer": "optical_expired"}))
 
     @unittest.skipUnless(os.name == "nt", "Requires pystray Windows backend")
     def test_win32_menu_wires_reconnect_updates_and_exit_without_opening_windows(self):

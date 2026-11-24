@@ -52,7 +52,8 @@ def test_partial_stream_keeps_bytes_after_timeout():
     assert reader.frame() == frame
 
 
-def test_auth_verifies_both_proofs_before_hello():
+@pytest.mark.parametrize(("peer_minor", "common_minor"), [(1, 1), (2, 2), (3, 2)])
+def test_auth_verifies_both_proofs_before_negotiated_hello(peer_minor, common_minor):
     key = bytes(range(16))
     android = bytes(range(16, 32))
     windows = None
@@ -65,13 +66,13 @@ def test_auth_verifies_both_proofs_before_hello():
         if data[:4] == bytes((0xA5, 1, 24, 2)):
             assert data[4:20] == windows
             assert data[20:] == auth_tag(key, b"windows", "rfcomm", windows, android)
-            return (Frame(Kind.HELLO, 0, bytes((1, 1, CAP_INPUT | CAP_TEXT))).encode(),)
+            return (Frame(Kind.HELLO, 0, bytes((1, peer_minor, CAP_INPUT | CAP_TEXT))).encode(),)
         return ()
 
     stream = ScriptedStream(transform=peer)
-    assert authenticate(stream, Reader(stream), Writer(stream), key, CAP_INPUT, Sequencer()) == CAP_INPUT
+    assert authenticate(stream, Reader(stream), Writer(stream), key, CAP_INPUT, Sequencer()) == (CAP_INPUT, common_minor)
     assert len(stream.written) == 3
-    assert stream.written[-1] == Frame(Kind.HELLO, 0, b"\x01\x01\x01").encode()
+    assert stream.written[-1] == Frame(Kind.HELLO, 0, bytes((1, common_minor, CAP_INPUT))).encode()
 
 
 def test_no_hello_when_peer_proof_is_wrong():

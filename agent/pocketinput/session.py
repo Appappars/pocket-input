@@ -8,7 +8,7 @@ from collections import deque
 from dataclasses import dataclass
 from queue import Empty, SimpleQueue
 
-from .injector import InjectionFailure, InputSession
+from .injector import OPTICAL_STEPS, InjectionFailure, InputSession
 from .pairing import PAIR_READY
 from .protocol import (
     CAP_INPUT,
@@ -48,6 +48,7 @@ class Work:
 class PointerUpdate:
     state: PointerState
     last_motion: float | None
+    optical: bool
 
 
 def droppable(frame):
@@ -110,7 +111,9 @@ class InputLane:
     def pointer_update(self):
         current = self.session
         if current is not None and current.monitors and self.enabled():
-            return PointerUpdate(current.pointer_state, current.last_pointer_motion)
+            state = current.reported_pointer_state
+            motion = current.last_pointer_motion if state == PointerState.MOVEMENT_APPLIED else None
+            return PointerUpdate(state, motion, current.step in OPTICAL_STEPS)
         return None
 
     @property
@@ -160,14 +163,15 @@ class InputLane:
         now = time.monotonic()
         if self.session.step is not None and now >= self.session.calibration_deadline:
             self.session.finish_calibration(accepted=False, reason="timeout")
-            self.results.put(PointerUpdate(self.session.pointer_state, self.session.last_pointer_motion))
+            self._publish_pointer_state()
         self.session.report_pointer_stall(now)
         if self.session.text.pending and now >= self.session.text.deadline:
             raise ProtocolError(Error.LENGTH, Kind.TEXT)
         self.injector.expire_mods(now, self.settings.sticky_timeout_s)
         if self.pending:
             work = self.pending.popleft()
-            previous = self.session.pointer_state
+            previous = self.session.reported_pointer_state
+            previous_step = self.session.step
             try:
                 response = self.session.handle(work.frame, work.settings)
             except (ProtocolError, InjectionFailure) as error:
@@ -177,8 +181,13 @@ class InputLane:
                 raise
             if response or work.frame.kind in RELIABLE or work.frame.kind == Kind.WHEEL:
                 self.results.put((work.frame, response))
-            if self.session.pointer_state != previous:
-                self.results.put(PointerUpdate(self.session.pointer_state, self.session.last_pointer_motion))
+            if (self.session.reported_pointer_state != previous
+                    or (previous_step in OPTICAL_STEPS and self.session.step is None)):
+                self._publish_pointer_state()
+
+    def _publish_pointer_state(self):
+        if (update := self.pointer_update) is not None:
+            self.results.put(update)
 
     def _run(self):
         while True:
@@ -229,7 +238,7 @@ def session(stream, device, controller, *, confirm_pairing=None, pairing_cancell
     available = CAP_INPUT | CAP_TEXT | CAP_STATUS
     if monitors:
         available |= CAP_POINTER | CAP_POINTER_FEEDBACK | CAP_POINTER_LIVE | CAP_POINTER_SPATIAL | CAP_POINTER_OPTICAL
-    caps = authenticate(stream, reader, writer, device.key, available, incoming)
+    caps, minor = authenticate(stream, reader, writer, device.key, available, incoming)
     if not caps & CAP_INPUT:
         raise ProtocolError(Error.VERSION)
     input_monitors = monitors if caps & CAP_POINTER else []
@@ -358,7 +367,8 @@ def session(stream, device, controller, *, confirm_pairing=None, pairing_cancell
                 raise ProtocolError(Error.TYPE, frame.kind)
             if frame.kind == Kind.CAL_BEGIN:
                 mode = frame.data[0]
-                if (mode == 2 and not pointer_spatial) or (mode == 3 and not pointer_optical):
+                if ((mode == 2 and not pointer_spatial) or (mode in (3, 4) and not pointer_optical)
+                        or (mode == 4 and minor < 2)):
                     raise ProtocolError(Error.TYPE, frame.kind)
             if frame.kind == Kind.TEXT and not caps & CAP_TEXT:
                 raise ProtocolError(Error.TYPE, Kind.TEXT)

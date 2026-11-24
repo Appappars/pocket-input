@@ -9,7 +9,7 @@ from collections import OrderedDict
 from dataclasses import dataclass
 from enum import IntEnum
 
-MAJOR, MINOR = 1, 1
+MAJOR, MINOR = 1, 2
 AUTH_MAGIC = 0xA5
 CAP_INPUT, CAP_TEXT, CAP_POINTER, CAP_STATUS = 1, 2, 4, 8
 CAP_POINTER_FEEDBACK = 0x10
@@ -47,6 +47,7 @@ class PointerState(IntEnum):
     CALIBRATING = 1
     READY = 2
     MOVEMENT_APPLIED = 3
+    OPTICAL_EXPIRED = 4
 
 
 class Error(IntEnum):
@@ -190,7 +191,7 @@ def auth_record(stage: int, nonce: bytes, tag: bytes = bytes(8)) -> bytes:
 
 
 def authenticate(stream, reader: Reader, writer: Writer, key: bytes, caps: int,
-                 incoming: Sequencer) -> int:
+                 incoming: Sequencer) -> tuple[int, int]:
     deadline = time.monotonic() + 5
     nonce = secrets.token_bytes(16)
     stream.write(auth_record(0, nonce))
@@ -209,11 +210,14 @@ def authenticate(stream, reader: Reader, writer: Writer, key: bytes, caps: int,
         raise ProtocolError(Error.AUTH)
     if hello.kind != Kind.HELLO or hello.data[0] != MAJOR or hello.seq != 0:
         raise ProtocolError(Error.VERSION)
+    minor = min(MINOR, hello.data[1])
+    if minor == 0:
+        raise ProtocolError(Error.VERSION)
     incoming.accept(hello)
-    writer.send(Kind.HELLO, bytes((MAJOR, MINOR, caps)))
+    writer.send(Kind.HELLO, bytes((MAJOR, minor, caps)))
     if time.monotonic() >= deadline:
         raise TimeoutError
-    return caps & hello.data[2]
+    return caps & hello.data[2], minor
 
 
 class TextChunks:

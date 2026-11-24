@@ -27,6 +27,7 @@ POINTER_LABELS = {
     "calibrating": "Calibrating",
     "ready": "Calibration accepted. Waiting for the first movement",
     "movement_applied": "Windows accepted movement",
+    "optical_expired": "Camera control expired. Show the QR code again",
 }
 
 
@@ -50,6 +51,10 @@ def _pointer_label(snapshot, translate):
         label = "Input is locked"
     elif state not in ("active", "ready", "connected"):
         label = "No active connection"
+    elif snapshot.get("pointer_optical") and pointer == "calibrating":
+        label = "Camera QR code is visible"
+    elif snapshot.get("pointer_optical") and pointer == "ready":
+        label = "Camera control active. Waiting for movement"
     elif pointer in ("ready", "movement_applied") and age is not None:
         if age >= 2:
             return translate("Last movement accepted {seconds} s ago").format(seconds=int(age))

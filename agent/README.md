@@ -12,6 +12,8 @@ The pointer needs RFCOMM and one selected monitor. Aim at the four Windows marke
 
 **Camera pointer** uses ARCore on a compatible Android phone. Open it from **Pointer**, choose the monitor and show the temporary mark on Windows. Point the rear camera at the mark and move the phone slightly sideways until Windows confirms calibration. The mark clears after calibration. Point with the crosshair and move or rotate the phone to move the cursor. Tracking pauses when the camera loses the reference pose.
 
+**Monitor through camera** works with the rear camera and Windows agent 0.1.9 or later. Show the QR reference, aim at the monitor and select **Control cursor**. Keep the QR in view and slide, raise or lower the phone to move the cursor. Select **Click** to click at the crosshair or **Stop** to hide the reference.
+
 ## Build and check
 
 From the repository root, use Windows Python 3.11 or later:

@@ -248,8 +248,8 @@ def test_pointer_calibration_confirms_applied_movement_only_to_capable_peer(feed
 
 @pytest.mark.parametrize(("medium", "offered", "feedback"),
                          [("rfcomm", True, True), ("rfcomm", False, True), ("rfcomm", True, False), ("ble", True, True)])
-@pytest.mark.parametrize("mode", [2, 3])
-def test_reference_marker_acknowledges_without_anchor_and_hides_on_lock(medium, offered, feedback, mode):
+@pytest.mark.parametrize(("mode", "minor"), [(2, 1), (3, 1), (4, 1), (4, 2)])
+def test_reference_marker_acknowledges_without_anchor_and_hides_on_lock(medium, offered, feedback, mode, minor):
     negotiated = medium == "rfcomm" and offered and feedback
     controller = Controller()
     controller.backend.monitors = lambda: [Monitor(-2560, -1440, 2560, 1440, True)]
@@ -302,9 +302,10 @@ def test_reference_marker_acknowledges_without_anchor_and_hides_on_lock(medium, 
             caps |= CAP_POINTER_FEEDBACK
         if offered:
             caps |= option
-        writer.send(Kind.HELLO, bytes((1, 1, caps)))
+        writer.send(Kind.HELLO, bytes((1, minor, caps)))
         hello = next_frame()
         assert hello.kind == Kind.HELLO
+        assert hello.data[1] == minor
         assert bool(hello.data[2] & option) == (medium == "rfcomm")
         expect(Kind.STATUS, b"\x00\x00")
         if medium == "rfcomm":
@@ -312,7 +313,7 @@ def test_reference_marker_acknowledges_without_anchor_and_hides_on_lock(medium, 
             if feedback:
                 expect(Kind.POINTER_STATUS, bytes((PointerState.NEEDS_CALIBRATION, 0)))
 
-        begin = bytes((mode, 0))
+        begin = bytes((min(mode, 3), 0))
         writer.send(Kind.CAL_BEGIN, begin)
         if not negotiated:
             expect(Kind.ERROR, bytes((Error.TYPE, Kind.CAL_BEGIN)))
@@ -325,6 +326,44 @@ def test_reference_marker_acknowledges_without_anchor_and_hides_on_lock(medium, 
         expect(Kind.POINTER_STATUS, bytes((PointerState.CALIBRATING, 0)))
         assert shown == [(-1520, -960, 480)]
         assert not hidden.is_set()
+        if mode == 4:
+            writer.send(Kind.CAL_BEGIN, b"\x04\x00")
+            if minor == 1:
+                expect(Kind.ERROR, bytes((Error.TYPE, Kind.CAL_BEGIN)))
+                worker.join(1)
+                assert errors == [Error.TYPE]
+                assert hidden.wait(1)
+                return
+            expect(Kind.ACK, b"\x02\x00\x00")
+            expect(Kind.POINTER_STATUS, bytes((PointerState.READY, 0)))
+            assert shown == [(-1520, -960, 480)]
+            assert not hidden.is_set()
+            writer.send(Kind.ABS, struct.pack("<HHBB", 2559, 1439, 0, 1))
+            expect(Kind.POINTER_STATUS, bytes((PointerState.MOVEMENT_APPLIED, 0)))
+            writer.send(Kind.BUTTON, b"\x01\x01\x00\x00")
+            expect(Kind.ACK, b"\x04\x00\x00")
+            point = Event("absolute", 65535, 65535)
+            assert controller.backend.events == [point, point, Event("button", 0, 1)]
+            writer.send(Kind.CAL_END, b"\x01\x00\x00")
+            expect(Kind.ACK, b"\x05\x00\x00")
+            expect(Kind.POINTER_STATUS, bytes((PointerState.NEEDS_CALIBRATION, 0)))
+            assert hidden.is_set()
+            assert controller.backend.events[-1] == Event("button", 0)
+            writer.send(Kind.CAL_BEGIN, b"\x03\x00")
+            expect(Kind.ACK, b"\x06\x00\x00")
+            expect(Kind.POINTER_STATUS, bytes((PointerState.CALIBRATING, 0)))
+            writer.send(Kind.CAL_BEGIN, b"\x04\x00")
+            expect(Kind.ACK, b"\x07\x00\x00")
+            expect(Kind.POINTER_STATUS, bytes((PointerState.READY, 0)))
+            with controller.lane.condition:
+                controller.lane.session.calibration_deadline = 0
+                controller.lane.condition.notify()
+            expect(Kind.POINTER_STATUS, bytes((PointerState.OPTICAL_EXPIRED, 0)))
+            assert hidden.is_set()
+            writer.send(Kind.CAL_END, b"\x01\x00\x00")
+            expect(Kind.ACK, b"\x08\x00\x00")
+            expect(Kind.POINTER_STATUS, bytes((PointerState.NEEDS_CALIBRATION, 0)))
+            return
         writer.send(Kind.CAL_END, bytes(3) if mode == 2 else b"\x01\x00\x00")
         expect(Kind.ACK, b"\x02\x00\x00")
         complete = PointerState.READY if mode == 2 else PointerState.NEEDS_CALIBRATION

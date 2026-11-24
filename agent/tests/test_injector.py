@@ -193,6 +193,100 @@ def test_optical_reference_never_commits_a_calibration_and_preserves_other_displ
     assert pointer.pointer_state == PointerState.MOVEMENT_APPLIED
 
 
+@pytest.mark.parametrize("exit_reason", ["cancelled", "timeout"])
+def test_optical_control_requires_fresh_pinned_move_and_restores_gyro_state(exit_reason):
+    backend = Backend()
+    batches = []
+    send = backend.send
+    def capture(events):
+        batches.append(events)
+        return send(events)
+    backend.send = capture
+    injector = Injector(backend)
+    markers = []
+    marker = SimpleNamespace(show_spatial=lambda *_: None, show_optical=lambda *bounds: markers.append(bounds),
+                             hide=lambda: True)
+    monitors = [Monitor(0, 0, 1920, 1080, True), Monitor(1920, 0, 1920, 1080)]
+    pointer = InputSession(injector, monitors, marker)
+
+    def handle(kind, data):
+        return pointer.handle(Frame(kind, 0, data), None)
+
+    def absolute(display, flags=0):
+        return struct.pack("<HHBB", 615, 406, display, flags)
+
+    down = b"\x01\x01\x00\x00"
+    with pytest.raises(ProtocolError) as error:
+        handle(Kind.CAL_BEGIN, b"\x04\x01")
+    assert error.value.code == Error.BUSY
+    handle(Kind.CAL_BEGIN, b"\x02\x00")
+    handle(Kind.CAL_END, bytes(3))
+    handle(Kind.ABS, absolute(0))
+    previous_motion = pointer.last_pointer_motion
+    injector.click(b"\x02\x02\x00\x00")
+    handle(Kind.CAL_BEGIN, b"\x03\x01")
+    handle(Kind.ABS, absolute(1, 1))
+    handle(Kind.BUTTON, b"\x03\x01\x00\x00")
+    assert injector.button_mask() == 2
+    with pytest.raises(ProtocolError) as error:
+        handle(Kind.CAL_BEGIN, b"\x04\x00")
+    assert error.value.code == Error.BUSY
+    handle(Kind.CAL_BEGIN, b"\x04\x01")
+    assert len(markers) == 1
+    assert pointer.pointer_state == PointerState.READY
+    assert pointer.calibrated_display == 0
+
+    handle(Kind.BUTTON, down)
+    handle(Kind.MOVE, b"\x02\x02")
+    handle(Kind.WHEEL, b"\x00\x10")
+    assert injector.button_mask() == 2
+    assert len(backend.events) == 2
+    deadline = pointer.calibration_deadline
+    pointer.calibration_deadline = deadline - 1
+    handle(Kind.ABS, absolute(1))
+    assert pointer.calibration_deadline >= deadline
+    assert pointer.pointer_state == PointerState.MOVEMENT_APPLIED
+    handle(Kind.BUTTON, down)
+    handle(Kind.ABS, absolute(1, 1))
+    handle(Kind.ABS, absolute(0, 1))
+    handle(Kind.BUTTON, down)
+    assert injector.button_mask() == 2
+
+    handle(Kind.ABS, absolute(1, 1))
+    pinned = backend.events[-1]
+    handle(Kind.BUTTON, down)
+    assert batches[-1] == [pinned, Event("button", 0, 1)]
+    assert injector.button_mask() == 3
+    if exit_reason == "timeout":
+        pointer.finish_calibration(accepted=False, reason=exit_reason)
+    else:
+        handle(Kind.CAL_END, b"\x01\x00\x00")
+    assert pointer.step is None
+    assert pointer.display == pointer.calibrated_display == 0
+    assert pointer.pointer_state == PointerState.MOVEMENT_APPLIED
+    assert pointer.last_pointer_motion == previous_motion
+    assert injector.button_mask() == 2
+    assert backend.events[-1] == Event("button", 0)
+
+    if exit_reason == "timeout":
+        count = len(backend.events)
+        assert pointer.reported_pointer_state == PointerState.OPTICAL_EXPIRED
+        handle(Kind.ABS, absolute(1, 1))
+        handle(Kind.BUTTON, b"\x03\x01\x00\x00")
+        assert len(backend.events) == count
+        handle(Kind.BUTTON, b"\x00\x02\x00\x00")
+        assert injector.button_mask() == 0
+        handle(Kind.CAL_END, b"\x01\x00\x00")
+        assert pointer.reported_pointer_state == PointerState.READY
+        handle(Kind.ABS, absolute(0))
+        assert len(backend.events) == count + 2
+    else:
+        handle(Kind.CAL_BEGIN, b"\x03\x01")
+        handle(Kind.CAL_BEGIN, b"\x04\x01")
+        handle(Kind.BUTTON, b"\x00\x02\x00\x00")
+        assert injector.button_mask() == 0
+
+
 def test_unicode_prints_lowercase_and_surrogates_after_suspending_modifiers():
     backend = Backend()
     injector = Injector(backend)

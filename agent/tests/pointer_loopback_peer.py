@@ -44,7 +44,12 @@ class RecordingBackend:
 class Controller:
     def __init__(self):
         self.backend = RecordingBackend()
-        self.marker = SimpleNamespace(show=lambda _x, _y: None, show_spatial=lambda _x, _y, _size: None, hide=lambda: None)
+        self.marker = SimpleNamespace(
+            show=lambda _x, _y: None,
+            show_spatial=lambda _x, _y, _size: None,
+            show_optical=lambda _x, _y, _size: None,
+            hide=lambda: None,
+        )
         self.lane = InputLane(Injector(self.backend), self.marker)
         self.settings = SimpleNamespace(sticky_timeout_s=8, idle_lock_s=600)
 
