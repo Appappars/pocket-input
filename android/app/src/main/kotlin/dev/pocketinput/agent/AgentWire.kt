@@ -20,6 +20,7 @@ internal object AgentWire {
     const val CAP_UNICODE = 2
     const val CAP_POINTER = 4
     const val CAP_LOCK = 8
+    const val CAP_POINTER_FEEDBACK = 0x10
 
     const val NOOP = 0x00
     const val MOTION = 0x01
@@ -41,6 +42,7 @@ internal object AgentWire {
     const val ACK = 0x23
     const val GEOMETRY = 0x24
     const val STATUS = 0x25
+    const val POINTER_STATUS = 0x26
 
     data class Frame(val type: Int, val seq: Int, val payload: ByteArray) {
         fun encode(): ByteArray = bytes(1, type, payload.size, seq) + payload

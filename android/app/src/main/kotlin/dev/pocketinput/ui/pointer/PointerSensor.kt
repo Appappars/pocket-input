@@ -7,7 +7,7 @@ import android.hardware.SensorManager
 import android.os.SystemClock
 import kotlin.math.abs
 
-internal data class PointerSample(val atNanos: Long, val ray: PointerRay)
+internal data class PointerSample(val atNanos: Long, val ray: PointerRay, val levelDegrees: Double? = null)
 
 internal class PointerSamples {
     private val samples = ArrayDeque<PointerSample>()
@@ -34,7 +34,10 @@ internal class PointerSensor(private val onSample: (PointerSample) -> Unit) : Se
         SensorManager.getRotationMatrixFromVector(rotation, event.values)
         // The center column rotates the phone's +Y axis, which points out of the top edge.
         val ray = PointerRay(rotation[1].toDouble(), rotation[4].toDouble(), rotation[7].toDouble()).unit()
-        if (ray != null) onSample(PointerSample(event.timestamp, ray))
+        if (ray != null) {
+            val level = pointerRollDegrees(rotation[6].toDouble(), rotation[8].toDouble())
+            onSample(PointerSample(event.timestamp, ray, level))
+        }
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit

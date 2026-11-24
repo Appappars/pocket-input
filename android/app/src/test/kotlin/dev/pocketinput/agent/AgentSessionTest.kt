@@ -1,6 +1,7 @@
 package dev.pocketinput.agent
 
 import dev.pocketinput.agent.AgentWire.bytes
+import dev.pocketinput.ui.pointer.PointerFeedback
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -17,6 +18,54 @@ import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
 class AgentSessionTest {
+    @Test
+    fun pointerFeedbackBelongsToTheUnlockedGeometryAndDoesNotSurviveLock() {
+        val channel = FakeChannel()
+        val snapshots = LinkedBlockingQueue<AgentSession.Snapshot>()
+        val key = ByteArray(16) { it.toByte() }
+        AgentSession(channel, key.copyOf(), { snapshots.add(it) }, {}).use { agent ->
+            agent.start()
+            channel.authenticate(key)
+            channel.send(AgentWire.HELLO, bytes(1, 1, 15 or AgentWire.CAP_POINTER_FEEDBACK))
+            channel.send(AgentWire.STATUS, bytes(0, 0))
+            channel.send(AgentWire.GEOMETRY, bytes(0x80, 7, 0x38, 4, 0, 3))
+            channel.send(AgentWire.POINTER_STATUS, bytes(0, 0))
+            val active = await(snapshots) { it.geometry?.feedback == PointerFeedback.NEEDS_CALIBRATION }
+            channel.ack(channel.expect(AgentWire.MODIFIERS))
+            channel.ack(channel.expect(AgentWire.BUTTON))
+
+            channel.send(AgentWire.POINTER_STATUS, bytes(1, 0))
+            await(snapshots) { it.geometry?.feedback == PointerFeedback.CALIBRATING }
+            channel.send(AgentWire.POINTER_STATUS, bytes(2, 0))
+            await(snapshots) { it.geometry?.feedback == PointerFeedback.READY }
+            channel.send(AgentWire.POINTER_STATUS, bytes(3, 0))
+            val moved = await(snapshots) { it.geometry?.feedback == PointerFeedback.MOVEMENT_APPLIED }
+            assertEquals(active.id, moved.id)
+            assertEquals(0L, moved.geometry?.calibrationAccepted)
+
+            channel.send(AgentWire.STATUS, bytes(1, 3))
+            val locked = await(snapshots) { it.blocked == 3 }
+            assertNull(locked.geometry)
+        }
+    }
+
+    @Test
+    fun olderPeerKeepsGeometryWithoutPointerFeedback() {
+        val channel = FakeChannel()
+        val snapshots = LinkedBlockingQueue<AgentSession.Snapshot>()
+        val key = ByteArray(16) { it.toByte() }
+        AgentSession(channel, key.copyOf(), { snapshots.add(it) }, {}).use { agent ->
+            agent.start()
+            channel.authenticate(key)
+            channel.send(AgentWire.HELLO, bytes(1, 1, 15))
+            channel.send(AgentWire.STATUS, bytes(0, 0))
+            channel.send(AgentWire.GEOMETRY, bytes(0x80, 7, 0x38, 4, 0, 3))
+            assertNull(await(snapshots) { it.geometry != null }.geometry?.feedback)
+            channel.ack(channel.expect(AgentWire.MODIFIERS))
+            channel.ack(channel.expect(AgentWire.BUTTON))
+        }
+    }
+
     @Test
     fun orderedUnicodeFragmentsRetryAndAreNotCarriedAcrossAnInputGeneration() {
         val channel = FakeChannel()

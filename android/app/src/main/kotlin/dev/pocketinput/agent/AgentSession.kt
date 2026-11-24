@@ -5,6 +5,7 @@ import dev.pocketinput.agent.AgentWire.u16
 import dev.pocketinput.agent.AgentWire.u8
 import dev.pocketinput.ui.pointer.PointerAnchor
 import dev.pocketinput.ui.pointer.PointerDisplay
+import dev.pocketinput.ui.pointer.PointerFeedback
 import dev.pocketinput.ui.pointer.PointerGeometry
 import java.io.Closeable
 import java.io.InputStream
@@ -166,8 +167,9 @@ internal class AgentSession(
     private fun read() {
         try {
             AgentWire.authenticate(channel.input, channel::write, key, channel.medium)
+            val pointerCaps = AgentWire.CAP_POINTER or AgentWire.CAP_POINTER_FEEDBACK
             val localCaps = AgentWire.CAP_CONTROL or AgentWire.CAP_UNICODE or AgentWire.CAP_LOCK or
-                (if (channel.medium == AgentWire.RFCOMM) AgentWire.CAP_POINTER else 0)
+                (if (channel.medium == AgentWire.RFCOMM) pointerCaps else 0)
             send(AgentWire.Command(AgentWire.HELLO, bytes(1, 1, localCaps), false))
             val hello = AgentWire.readFrame(channel.input)
             if (hello.type == AgentWire.ERROR && hello.payload.size == 2 && u8(hello.payload, 0) == 4) {
@@ -246,6 +248,7 @@ internal class AgentSession(
             }
             AgentWire.GEOMETRY -> geometry(body)
             AgentWire.ANCHOR -> anchor(body)
+            AgentWire.POINTER_STATUS -> pointerStatus(body)
             else -> throw ProtocolException()
         }
     }
@@ -311,6 +314,15 @@ internal class AgentSession(
         val monitor = snapshot.geometry?.displays?.firstOrNull { it.id == display } ?: throw ProtocolException()
         if (x >= monitor.width || y >= monitor.height || flags !in 0..5) throw ProtocolException()
         publish(snapshot.copy(anchor = PointerAnchor(x, y, display, flags, ++anchorRevision)))
+    }
+
+    private fun pointerStatus(body: ByteArray) = synchronized(state) {
+        val geometry = snapshot.geometry ?: throw ProtocolException()
+        if (snapshot.capabilities and AgentWire.CAP_POINTER_FEEDBACK == 0 ||
+            body.size != 2 || u8(body, 1) != 0
+        ) throw ProtocolException()
+        val feedback = PointerFeedback.entries.getOrNull(u8(body, 0)) ?: throw ProtocolException()
+        publish(snapshot.copy(geometry = geometry.copy(feedback = feedback)))
     }
 
     private fun enable() {

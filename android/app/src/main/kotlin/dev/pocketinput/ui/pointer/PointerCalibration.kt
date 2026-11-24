@@ -12,7 +12,10 @@ internal data class PointerGeometry(
     val sessionId: Long,
     val displays: List<PointerDisplay>,
     val calibrationAccepted: Long = 0,
+    val feedback: PointerFeedback? = null,
 )
+
+internal enum class PointerFeedback { NEEDS_CALIBRATION, CALIBRATING, READY, MOVEMENT_APPLIED }
 
 internal data class PointerDisplay(val width: Int, val height: Int, val id: Int, val primary: Boolean)
 

@@ -44,6 +44,7 @@ import dev.pocketinput.ui.connect.ConnectScreen
 import dev.pocketinput.ui.keyboard.KeyboardScreen
 import dev.pocketinput.ui.link.DiagnosticsScreen
 import dev.pocketinput.ui.pointer.PointerScreen
+import dev.pocketinput.ui.pointer.rememberPointerCalibration
 import dev.pocketinput.ui.settings.SettingsScreen
 import dev.pocketinput.ui.theme.PocketInputTheme
 import dev.pocketinput.ui.trackpad.TrackpadScreen
@@ -111,6 +112,8 @@ class MainActivity : ComponentActivity() {
             val controlScreen = Screen.valueOf(controlScreenName)
             val ime = LocalSoftwareKeyboardController.current
             val transport = service?.transport
+            val pointerGeometry = transport?.geometry
+            val pointerCalibration = rememberPointerCalibration(pointerGeometry)
             val link = when {
                 !permissionGranted -> LinkSnapshot(state = LinkState.NEEDS_PERMISSION)
                 serviceStartFailed -> LinkSnapshot(state = LinkState.FAILED, cause = LinkCause.SERVICE_FAILED)
@@ -233,12 +236,13 @@ class MainActivity : ComponentActivity() {
                             }
 
                             Screen.POINTER -> {
-                                val pointerSession = transport.geometry?.sessionId
+                                val pointerSession = pointerGeometry?.sessionId
                                 fun current() = pointerSession != null && transport.route == ControlRoute.AGENT &&
                                     transport.link.sessionId == pointerSession
                                 PointerScreen(
-                                    geometry = transport.geometry,
+                                    geometry = pointerGeometry,
                                     anchor = transport.anchor,
+                                    calibrationState = pointerCalibration,
                                     onBegin = { mode, display -> current() && transport.beginCalibration(mode, display) },
                                     onCorner = { corner, yaw, pitch ->
                                         current() && transport.calibrationCorner(corner, yaw, pitch)

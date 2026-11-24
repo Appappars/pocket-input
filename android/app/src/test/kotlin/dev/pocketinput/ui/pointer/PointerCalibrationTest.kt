@@ -4,8 +4,10 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PointerCalibrationTest {
@@ -82,6 +84,43 @@ class PointerCalibrationTest {
     }
 
     @Test
+    fun levelMeasuresSignedRollIndependentlyOfPitch() {
+        val roll = PI / 6
+        for (verticalProjection in listOf(1.0, 0.7, 0.3)) {
+            val rightUp = sin(roll) * verticalProjection
+            val screenUp = cos(roll) * verticalProjection
+            assertEquals(0.0, pointerRollDegrees(0.0, screenUp)!!, 0.00001)
+            assertEquals(30.0, pointerRollDegrees(rightUp, screenUp)!!, 0.00001)
+            assertEquals(-30.0, pointerRollDegrees(-rightUp, screenUp)!!, 0.00001)
+            assertEquals(30.0, pointerRollDegrees(rightUp, -screenUp)!!, 0.00001)
+        }
+        assertNull(pointerRollDegrees(0.0, 0.0))
+        assertNull(pointerRollDegrees(0.01, 0.1))
+        assertNull(pointerRollDegrees(Double.NaN, 0.7))
+    }
+
+    @Test
+    fun aLateConfirmationStillCommitsTheSubmittedMonitor() {
+        val state = PointerCalibrationState()
+        val firstModel = fit()
+        state.submit(0, firstModel, afterAcceptance = 0)
+        state.accept(0)
+        assertNull(state.calibration)
+        state.accept(1)
+        assertEquals(CalibratedPointer(0, firstModel), state.calibration)
+
+        val replacement = fit(rotation = PI / 2)
+        val proposal = state.submit(1, replacement, afterAcceptance = 1)
+        assertTrue(state.awaiting)
+        assertNull(state.calibration)
+        state.timeout(proposal)
+        assertFalse(state.awaiting)
+        assertNull(state.calibration)
+        state.accept(2)
+        assertEquals(CalibratedPointer(1, replacement), state.calibration)
+    }
+
+    @Test
     fun clickUsesLatestValidPositionEvenWhenMotionPacketIsThrottled() {
         val motion = PointerMotion()
         val display = PointerDisplay(1920, 1080, 1, true)
@@ -94,6 +133,24 @@ class PointerCalibrationTest {
         assertNull(motion.clickPosition(120_000_000))
         motion.offer(PointerPoint(-1.0, 0.0), 20_000_000, display, move)
         assertNull(motion.clickPosition(22_000_000))
+    }
+
+    @Test
+    fun distinguishesOutsideAimFromAnUnsentMotionAndRecovers() {
+        val motion = PointerMotion()
+        val display = PointerDisplay(1920, 1080, 1, true)
+        assertEquals(PointerAim.WAITING, motion.aim)
+        motion.offer(null, 20_000_000, display) { _, _, _ -> error("No visible target") }
+        assertEquals(PointerAim.OUTSIDE, motion.aim)
+        motion.offer(center, 30_000_000, display) { _, _, _ -> false }
+        assertEquals(PointerAim.REJECTED, motion.aim)
+        motion.offer(center, 40_000_000, display) { _, _, _ -> true }
+        assertEquals(PointerAim.QUEUED, motion.aim)
+        motion.offer(center, 50_000_000, display) { _, _, _ -> error("Unchanged target") }
+        assertEquals(PointerAim.QUEUED, motion.aim)
+        motion.offer(PointerPoint(1920.0, 540.0), 60_000_000, display) { _, _, _ -> error("Outside monitor") }
+        assertEquals(PointerAim.OUTSIDE, motion.aim)
+        assertNull(motion.clickPosition(61_000_000))
     }
 
     private fun fit(rotation: Double = 0.0): PointerCalibration =

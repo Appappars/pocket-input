@@ -8,18 +8,11 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -39,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -57,6 +51,7 @@ import kotlinx.coroutines.delay
 internal fun PointerScreen(
     geometry: PointerGeometry?,
     anchor: PointerAnchor?,
+    calibrationState: PointerCalibrationState,
     onBegin: (mode: Int, display: Int) -> Boolean,
     onCorner: (corner: Int, yaw: Int, pitch: Int) -> Boolean,
     onEnd: (status: Int, residual: Int) -> Boolean,
@@ -76,14 +71,16 @@ internal fun PointerScreen(
         onDispose { lifecycle.removeObserver(observer) }
     }
     val displays = geometry?.displays.orEmpty().filter { it.width > 1 && it.height > 1 }
-    var selection by remember(geometry?.sessionId) { mutableStateOf(displays.firstOrNull { it.primary }?.id) }
+    var selection by remember(geometry?.sessionId) {
+        mutableStateOf(
+            calibrationState.proposal?.calibration?.display ?: calibrationState.calibration?.display
+                ?: displays.firstOrNull { it.primary }?.id,
+        )
+    }
     val display = displays.firstOrNull { it.id == selection } ?: displays.firstOrNull { it.primary } ?: displays.firstOrNull()
 
     Surface {
-        Column(
-            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
+        PointerLayout {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Text(
                     stringResource(R.string.pointer_title),
@@ -97,7 +94,7 @@ internal fun PointerScreen(
                 geometry == null || display == null -> Text(stringResource(R.string.pointer_agent_unavailable))
                 else -> key(geometry.sessionId, display) {
                     PointerControls(
-                        geometry, display, anchor, manager, rotation, resumed,
+                        geometry, display, anchor, manager, rotation, resumed, calibrationState,
                         onBegin, onCorner, onEnd, onRecenter, onMove, onClick,
                         chooseDisplay = { selection = it },
                     )
@@ -116,6 +113,7 @@ private fun PointerControls(
     manager: SensorManager,
     rotation: Sensor,
     resumed: Boolean,
+    calibrationState: PointerCalibrationState,
     onBegin: (Int, Int) -> Boolean,
     onCorner: (Int, Int, Int) -> Boolean,
     onEnd: (Int, Int) -> Boolean,
@@ -124,22 +122,24 @@ private fun PointerControls(
     onClick: (Int, Int, Int) -> Boolean,
     chooseDisplay: (Int) -> Unit,
 ) {
-    var calibration by remember { mutableStateOf<PointerCalibration?>(null) }
+    val calibration = calibrationState.calibration?.takeIf { it.display == display.id }?.model
     var run by remember { mutableStateOf<CalibrationRun?>(null) }
     var pending by remember { mutableStateOf<PendingCalibration?>(null) }
-    var pendingDelayed by remember(pending) { mutableStateOf(false) }
+    val finishing = calibrationState.awaiting || pending != null
     var notice by remember { mutableStateOf<PointerNotice?>(null) }
     var smooth by remember { mutableStateOf(true) }
     var sensorReady by remember { mutableStateOf(false) }
     val samples = remember { PointerSamples() }
     val filter = remember(calibration, smooth, run, pending, resumed) { PointerFilter() }
     val motion = remember(calibration, smooth, run, pending, resumed) { PointerMotion() }
+    var aim by remember(motion) { mutableStateOf(PointerAim.WAITING) }
+    var level by remember(run?.started) { mutableStateOf<PointerLevelReading?>(null) }
     val expected = run
     val target = anchor?.takeIf {
         expected != null && it.revision > expected.afterRevision && it.flags == expected.marker &&
             it.display == display.id && it.x in 0 until display.width && it.y in 0 until display.height
     }
-    val activeCalibration = calibration.takeIf { run == null && pending == null }
+    val activeCalibration = calibration.takeIf { run == null && !finishing }
     val terminate by rememberUpdatedState {
         if (run != null) {
             run = null
@@ -170,6 +170,17 @@ private fun PointerControls(
             terminate()
         }
     }
+    LaunchedEffect(resumed, motion) {
+        while (resumed) {
+            delay(if (run != null) 40 else 200)
+            val sample = samples.latest()
+            if (sensorReady && sample == null) sensorReady = false
+            if (run != null) {
+                level = sample?.let { reading -> PointerLevelReading(reading.levelDegrees?.let { (it * 10).roundToInt() }) }
+            }
+            aim = motion.aim
+        }
+    }
     LaunchedEffect(expected?.started) {
         if (expected != null) {
             delay(90_000)
@@ -184,18 +195,14 @@ private fun PointerControls(
             notice = PointerNotice(R.string.pointer_marker_timeout)
         }
     }
-    LaunchedEffect(geometry.calibrationAccepted, pending) {
+    LaunchedEffect(geometry.calibrationAccepted, calibrationState.awaiting, pending) {
         val waiting = pending ?: return@LaunchedEffect
-        if (geometry.calibrationAccepted > waiting.afterAcceptance) {
-            calibration = waiting.value
+        if (geometry.calibrationAccepted > waiting.proposal.afterAcceptance) {
             notice = waiting.notice
             pending = null
-        }
-    }
-    LaunchedEffect(pending) {
-        if (pending != null) {
-            delay(5_000)
-            pendingDelayed = true
+        } else if (!calibrationState.awaiting) {
+            pending = null
+            notice = null
         }
     }
 
@@ -212,7 +219,10 @@ private fun PointerControls(
         val queued = onEnd(status, residual)
         run = null
         notice = if (queued) feedback else PointerNotice(R.string.pointer_agent_unavailable)
-        if (queued && next != null) pending = PendingCalibration(next, geometry.calibrationAccepted, feedback)
+        if (queued && next != null) {
+            val proposal = calibrationState.submit(display.id, next, geometry.calibrationAccepted)
+            pending = PendingCalibration(proposal, feedback)
+        }
     }
 
     fun capture(touchTime: Long?) {
@@ -256,16 +266,16 @@ private fun PointerControls(
         }
     }
 
-    if (geometry.displays.size > 1) {
-        DisplayChooser(geometry.displays, display, run == null && pending == null, chooseDisplay)
+    if (geometry.displays.size > 1 && run == null && !finishing) {
+        PointerDisplayChooser(geometry.displays, display, chooseDisplay)
     }
     val instructions = when {
-        pendingDelayed -> stringResource(R.string.pointer_finish_timeout)
-        pending != null -> stringResource(R.string.pointer_finishing)
+        finishing -> stringResource(R.string.pointer_finishing)
         expected != null && target == null -> stringResource(R.string.pointer_waiting_marker)
         expected?.marker == 5 -> stringResource(R.string.pointer_aim_recenter)
         expected?.marker == 4 -> stringResource(R.string.pointer_aim_center)
         expected != null -> stringResource(R.string.pointer_aim_corner, expected.marker + 1)
+        calibrationState.proposal != null -> stringResource(R.string.pointer_finish_timeout)
         calibration == null -> stringResource(R.string.pointer_setup)
         else -> stringResource(R.string.pointer_ready)
     }
@@ -274,7 +284,26 @@ private fun PointerControls(
         style = MaterialTheme.typography.bodyLarge,
         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
     )
-    val feedback = notice.takeIf { pending == null }
+    val trackingStatus = when {
+        !resumed || finishing || expected != null -> null
+        !sensorReady && notice?.text != R.string.pointer_sensor_unavailable -> R.string.pointer_sensor_waiting
+        activeCalibration == null -> null
+        aim == PointerAim.OUTSIDE -> R.string.pointer_outside_monitor
+        aim == PointerAim.REJECTED -> R.string.pointer_motion_rejected
+        geometry.feedback == PointerFeedback.NEEDS_CALIBRATION -> R.string.pointer_windows_needs_calibration
+        geometry.feedback == PointerFeedback.CALIBRATING -> R.string.pointer_finishing
+        geometry.feedback == PointerFeedback.MOVEMENT_APPLIED -> R.string.pointer_movement_applied
+        geometry.feedback == PointerFeedback.READY || aim == PointerAim.WAITING -> R.string.pointer_first_movement
+        else -> R.string.pointer_motion_queued
+    }
+    if (trackingStatus != null) {
+        Text(
+            stringResource(trackingStatus),
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
+    }
+    val feedback = notice.takeUnless { finishing }
     if (feedback != null) {
         Text(
             if (feedback.value != null) stringResource(feedback.text, feedback.value) else stringResource(feedback.text),
@@ -282,10 +311,13 @@ private fun PointerControls(
         )
     }
     when {
-        pending != null -> Unit
+        finishing -> Unit
         expected != null -> {
-            CaptureButton(sensorReady && resumed && target != null, ::capture)
-            TextButton(onClick = terminate) { Text(stringResource(R.string.pointer_cancel)) }
+            PointerLevel(level, Modifier.layoutId(PointerLevelSlot))
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                CaptureButton(sensorReady && resumed && target != null, ::capture)
+                TextButton(onClick = terminate) { Text(stringResource(R.string.pointer_cancel)) }
+            }
         }
         else -> {
             val ready = sensorReady && resumed
@@ -333,29 +365,6 @@ private fun PointerControls(
 }
 
 @Composable
-private fun DisplayChooser(displays: List<PointerDisplay>, selected: PointerDisplay, enabled: Boolean, choose: (Int) -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
-    Box {
-        OutlinedButton(onClick = { expanded = true }, enabled = enabled) {
-            Text(displayName(selected, displays.indexOf(selected)))
-        }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            displays.forEachIndexed { index, display ->
-                DropdownMenuItem(text = { Text(displayName(display, index)) }, onClick = {
-                    expanded = false
-                    choose(display.id)
-                })
-            }
-        }
-    }
-}
-
-@Composable
-private fun displayName(display: PointerDisplay, index: Int): String =
-    if (display.primary) stringResource(R.string.pointer_primary_display, display.width, display.height)
-    else stringResource(R.string.pointer_display_number, index + 1, display.width, display.height)
-
-@Composable
 private fun CaptureButton(enabled: Boolean, capture: (Long?) -> Unit) {
     val touch = remember { TouchTime() }
     Button(
@@ -389,29 +398,4 @@ private data class CalibrationRun(
 }
 
 private data class PointerNotice(val text: Int, val value: Int? = null)
-private data class PendingCalibration(val value: PointerCalibration, val afterAcceptance: Long, val notice: PointerNotice)
-
-internal class PointerMotion {
-    private var target: Pair<Int, Int>? = null
-    private var sent: Pair<Int, Int>? = null
-    private var lastSample = 0L
-    private var lastSent = 0L
-
-    fun offer(point: PointerPoint?, now: Long, display: PointerDisplay, move: (Int, Int, Int) -> Boolean) {
-        if (point == null || point.x !in 0.0..(display.width - 1.0) || point.y !in 0.0..(display.height - 1.0)) {
-            target = null
-            sent = null
-            return
-        }
-        val position = point.x.roundToInt() to point.y.roundToInt()
-        target = position
-        lastSample = now
-        if (position != sent && now - lastSent >= 8_333_333 && move(position.first, position.second, display.id)) {
-            sent = position
-            lastSent = now
-        }
-    }
-
-    fun clickPosition(now: Long = SystemClock.elapsedRealtimeNanos()): Pair<Int, Int>? =
-        target.takeIf { now - lastSample in 0..100_000_000 }
-}
+private data class PendingCalibration(val proposal: PointerCalibrationState.Proposal, val notice: PointerNotice)
