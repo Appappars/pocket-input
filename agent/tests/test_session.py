@@ -2,15 +2,20 @@ import socket
 import struct
 import threading
 from collections import Counter
+from contextlib import suppress
 from types import SimpleNamespace
 
+import pytest
 from pocketinput.injector import Event, Injector, Monitor
+from pocketinput.pairing import PAIR_READY
 from pocketinput.protocol import (
     CAP_INPUT,
     CAP_STATUS,
     CAP_TEXT,
+    Error,
     Frame,
     Kind,
+    ProtocolError,
     Reader,
     Writer,
     auth_record,
@@ -167,3 +172,51 @@ def test_pause_revokes_input_while_a_clipboard_provider_is_blocked():
         lane.close()
     assert attempted.is_set()
     assert controller.backend.events == []
+
+
+@pytest.mark.parametrize("send_ready", [True, False])
+def test_new_pair_waits_for_phone_storage_confirmation(send_ready):
+    controller = Controller()
+    key = bytes(range(16))
+    device = SimpleNamespace(key=key, name="test phone")
+    confirmed = threading.Event()
+    errors = []
+
+    def serve(stream):
+        try:
+            session(stream, device, controller, confirm_pairing=confirmed.set)
+        except ProtocolError as error:
+            errors.append(error.code)
+        except EOFError:
+            pass
+
+    endpoints = socket.socketpair()
+    pc, phone = map(SocketStream, endpoints)
+    worker = threading.Thread(target=serve, args=(pc,), daemon=True)
+    worker.start()
+    try:
+        reader, writer = Reader(phone), Writer(phone)
+        challenge = reader.exact(28)
+        windows_nonce, android_nonce = challenge[4:20], bytes(range(16, 32))
+        phone.write(auth_record(1, android_nonce, auth_tag(key, b"android", "rfcomm", windows_nonce, android_nonce)))
+        reader.exact(28)
+        writer.send(Kind.HELLO, bytes((1, 1, CAP_INPUT | CAP_STATUS)))
+        assert reader.frame().kind == Kind.HELLO
+        assert not confirmed.is_set()
+        if send_ready:
+            writer.send(Kind.NOOP, PAIR_READY)
+            assert reader.frame().kind == Kind.STATUS
+            assert confirmed.is_set()
+        else:
+            writer.send(Kind.KEY, b"\x00\x04\x00")
+            worker.join(1)
+            assert not confirmed.is_set()
+            assert errors == [Error.AUTH]
+            assert controller.backend.events == []
+    finally:
+        with suppress(OSError):
+            endpoints[1].shutdown(socket.SHUT_WR)
+        worker.join(1)
+        endpoints[1].close()
+        endpoints[0].close()
+        controller.lane.close()

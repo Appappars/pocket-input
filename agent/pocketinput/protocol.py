@@ -82,15 +82,20 @@ class Frame:
 class Reader:
     """Keep partial records across transport timeouts, with no stream resync."""
 
-    def __init__(self, stream):
+    def __init__(self, stream, cancelled=None):
         self.stream = stream
+        self.cancelled = cancelled
         self.buffer = bytearray()
         self.deadline = None
 
     def _receive(self, size):
+        if self.cancelled is not None and self.cancelled():
+            raise EOFError
         if self.deadline is not None and time.monotonic() >= self.deadline:
             raise TimeoutError
         data = self.stream.read(size)
+        if self.cancelled is not None and self.cancelled():
+            raise EOFError
         if self.deadline is not None and time.monotonic() >= self.deadline:
             raise TimeoutError
         if not data:

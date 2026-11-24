@@ -248,7 +248,8 @@ class ConfigStore:
         self._snapshot = settings
         return settings
 
-    def pair(self, name: str, address: str, key: bytes, ble_address: str | None = None) -> Settings:
+    def pair(self, name: str, address: str, key: bytes, ble_address: str | None = None, *,
+             expected_trust: tuple[Device | None, Device | None] | None = None) -> Settings:
         address = normalize_address(address)
         ble_address = normalize_address(ble_address) if ble_address is not None else None
         if not isinstance(key, bytes) or len(key) != 16:
@@ -261,7 +262,10 @@ class ConfigStore:
             record["ble_address"] = ble_address
         with self._lock:
             data = self._parse_yaml(self._read_bytes())
-            self._parse(data)
+            current = self._parse(data)
+            existing = next((device for device in current.devices if device.address == address), None)
+            if expected_trust is not None and (current.selected, existing) != expected_trust:
+                raise ConfigError("Bluetooth trust changed during pairing")
             devices = [entry for entry in data.get("devices", []) if normalize_address(entry["address"]) != address]
             data.update(devices=[*devices, record], selected=address)
             return self._write(data)

@@ -13,8 +13,8 @@ from pathlib import Path
 from threading import Thread
 
 from . import __version__
-from .bluetooth import paired_devices
-from .config import ConfigError, parse_key
+from .config import ConfigError
+from .pairing_dialog import show_pairing
 from .tray_strings import RUSSIAN
 
 APP_NAME = "Pocket Input"
@@ -243,47 +243,17 @@ def run(controller, store):
             icon.refresh()
         return invoke
 
-    def pair_phone():
-        phones = paired_devices()
-        if not phones:
-            raise ConfigError("Pair the phone in Windows Bluetooth settings first.")
-        dialog = _dialog(translate("Trust a phone…"))
-        panel = ttk.Frame(dialog, padding=16)
-        panel.grid(sticky="nsew")
-        dialog.grid_columnconfigure(0, weight=1)
-        panel.grid_columnconfigure(0, weight=1)
+    def pair_phone(parent=None):
+        if parent is None:
+            dialog = _dialog(translate("Connect a phone…"))
+        else:
+            from tkinter import Toplevel
 
-        ttk.Label(panel, text=translate("Bluetooth phone")).grid(sticky="w")
-        phone = ttk.Combobox(panel, state="readonly", width=42,
-                             values=[f"{peer.name} ({peer.address})" for peer in phones])
-        phone.current(0)
-        phone.grid(sticky="ew", pady=(3, 10))
-        ttk.Label(panel, text=translate("Key shown on the phone (32 hex characters)")).grid(sticky="w")
-        key = ttk.Entry(panel, show="•")
-        key.grid(sticky="ew", pady=(3, 10))
-        ttk.Label(panel, text=translate("BLE address (optional)")).grid(sticky="w")
-        ble = ttk.Entry(panel)
-        ble.grid(sticky="ew", pady=(3, 12))
-
-        def save(_event=None):
-            try:
-                peer = phones[phone.current()]
-                store.pair(peer.name, peer.address, parse_key(key.get()), ble.get().strip() or None)
-            except ConfigError as error:
-                messagebox.showerror(APP_NAME, translate(_text(error)), parent=dialog)
-                return
-            key.delete(0, "end")
-            dialog.destroy()
-            controller.reconnect()
-
-        buttons = ttk.Frame(panel)
-        buttons.grid(sticky="e")
-        ttk.Button(buttons, text=translate("Trust phone"), command=save).pack(side="left", padx=(0, 6))
-        ttk.Button(buttons, text=translate("Cancel"), command=dialog.destroy).pack(side="left")
-        dialog.bind("<Return>", save)
-        dialog.bind("<Escape>", lambda _: dialog.destroy())
-        key.focus_set()
-        dialog.wait_window()
+            dialog = Toplevel(parent)
+            dialog.title(translate("Connect a phone…"))
+            dialog.transient(parent)
+            dialog.grab_set()
+        show_pairing(dialog, controller, translate)
 
     def revoke(device):
         dialog = _dialog(APP_NAME)
@@ -310,7 +280,15 @@ def run(controller, store):
         dialog = _dialog(translate("Diagnostics…"))
         panel = ttk.Frame(dialog, padding=12)
         panel.pack(fill="both", expand=True)
-        ttk.Label(panel, text=diagnostic_text(), justify="left").pack(anchor="w")
+        details = ttk.Label(panel, justify="left")
+        details.pack(anchor="w")
+
+        def update_details():
+            details.configure(text=diagnostic_text())
+            dialog.after(1000, update_details)
+
+        ttk.Button(panel, text=translate("Connect a phone…"),
+                   command=lambda: pair_phone(dialog)).pack(anchor="w", pady=(8, 0))
         ttk.Label(panel, text=translate("Recent events")).pack(anchor="w", pady=(12, 4))
         history = ttk.Frame(panel)
         history.pack(fill="both", expand=True)
@@ -329,6 +307,7 @@ def run(controller, store):
             except OSError:
                 pass
         view.configure(state="disabled")
+        update_details()
         dialog.bind("<Escape>", lambda _: dialog.destroy())
         dialog.wait_window()
 
@@ -395,7 +374,8 @@ def run(controller, store):
         saved = settings()
         yield item(status(snapshot), None, enabled=False)
         yield menu.SEPARATOR
-        yield item(translate("Trust a phone…"), action(pair_phone))
+        has_phone = bool(saved and saved.selected)
+        yield item(translate("Connect a phone…"), action(pair_phone), default=not has_phone)
         if saved and saved.devices:
             def device_label(device):
                 return f"{device.name} ({device.address})".replace("&", "&&")
@@ -423,7 +403,7 @@ def run(controller, store):
         if log_directory is not None and log_directory.is_dir():
             yield item(translate("Open log folder"), action(lambda: os.startfile(log_directory)))
         yield menu.SEPARATOR
-        yield item(translate("Diagnostics…"), action(diagnostics), default=True)
+        yield item(translate("Diagnostics…"), action(diagnostics), default=has_phone)
         yield item(translate("Copy summary"), action(copy))
         if callable(check_updates := getattr(controller, "check_updates", None)):
             label = "Checking for updates…" if update_busy == "check" else "Check for updates"

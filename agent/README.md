@@ -1,6 +1,6 @@
 # Windows agent
 
-The portable EXE runs in the interactive Windows 10 or 11 user session. Start it after pairing the phone through Windows Bluetooth settings. Use **Trust a phone** in the system tray to enter the key shown on the Android connection screen. The agent keeps this profile in `%APPDATA%\PocketInput\agent.yaml`, with the key protected by Windows DPAPI. Diagnostic logs rotate under `%LOCALAPPDATA%\PocketInput\logs`.
+The portable EXE runs in the interactive Windows 10 or 11 user session. Use **Connect a phone** in the system tray or diagnostics, choose the phone from the Windows Bluetooth bond list, and show the QR code. Scan it in **Windows agent** mode in the Android app. For manual setup, reveal the code in the same Windows dialog and type it on the phone. The code expires after three minutes. The agent keeps confirmed profiles in `%APPDATA%\PocketInput\agent.yaml`, with keys protected by Windows DPAPI. Diagnostic logs rotate under `%LOCALAPPDATA%\PocketInput\logs`.
 
 The app uses secure RFCOMM by default. BLE GATT is available for keyboard and trackpad when the phone supports advertising and both sides can use the system Bluetooth bond. Set the optional BLE address in the trust dialog if the paired device uses a different BLE address.
 

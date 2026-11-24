@@ -41,10 +41,10 @@ The gesture recogniser is a **pure Kotlin state machine** (JVM-tested, no Androi
 
 ## Connecting to the Windows agent
 
-1. Pair the phone and PC in the Bluetooth settings of both devices.
-2. Run `PocketInput-Agent.exe` on Windows. On the phone, open Pocket Input and choose the Windows agent connection.
-3. Create a connection key on the phone. Open the Windows tray menu, select **Trust a phone**, choose the paired phone, and enter its key.
-4. Wait for the phone to show an active connection, then open the trackpad, keyboard or pointer.
+1. Pair the phone and PC in Bluetooth settings if you have not already done so.
+2. Run `PocketInput-Agent.exe`. In the tray menu or Windows diagnostics, choose **Connect a phone**, select the paired phone, and click **Show QR code**.
+3. In Pocket Input on the phone, select **Windows agent** and **Scan QR code**. For camera-free setup, show the manual code on Windows and enter it in the Android app.
+4. Wait for an active connection, then open the trackpad, keyboard or pointer. The code expires after three minutes. New pairing requires the QR-capable app and agent. Existing saved pairs can reconnect directly.
 
 Keep Pocket Input visible on the phone while controlling the PC. The agent runs as the signed-in user. **Ctrl+Alt+Pause** pauses input from Windows. The tray menu also lets you reconnect, unlock input, remove trust and open diagnostics.
 

@@ -40,10 +40,15 @@ def main():
         from pystray._win32 import Icon
 
         from . import bluetooth
+        from .pairing import QR_PREFIX
+        from .pairing_dialog import qr_image
+
+        qr_width = qr_image(QR_PREFIX + "0123456789abcdef" * 2).width
         result = (f"Pocket Input {__version__}; SendInput ABI {ct.sizeof(Input)} bytes; "
                   f"DPI aware {dpi}; monitors {len(backend.monitors())}; "
                   f"RFCOMM address ABI {len(bluetooth._rfcomm_address('12:34:56:78:90:AB'))} bytes; "
-                  f"BLE {BleakClientWinRT.__name__}; signing {Ed25519PublicKey.__name__}; tray {Icon.__module__}")
+                  f"BLE {BleakClientWinRT.__name__}; signing {Ed25519PublicKey.__name__}; "
+                  f"tray {Icon.__module__}; pairing QR {qr_width}px")
         if options.diagnose_output:
             options.diagnose_output.write_text(result + "\n", encoding="utf-8")
         else:

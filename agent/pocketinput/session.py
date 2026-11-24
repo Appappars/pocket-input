@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from queue import Empty, SimpleQueue
 
 from .injector import InjectionFailure, InputSession
+from .pairing import PAIR_READY
 from .protocol import (
     CAP_INPUT,
     CAP_POINTER,
@@ -183,14 +184,32 @@ def send_geometry(writer, monitors):
         writer.send(Kind.GEOMETRY, struct.pack("<HHBB", monitor.width, monitor.height, index, flags))
 
 
-def session(stream, device, controller):
-    reader, writer = Reader(stream), Writer(stream)
+def session(stream, device, controller, *, confirm_pairing=None, pairing_cancelled=None):
+    def cancelled():
+        return controller.cancelled() or (pairing_cancelled is not None and pairing_cancelled())
+
+    reader, writer = Reader(stream, cancelled), Writer(stream)
     incoming = Sequencer()
     monitors = controller.backend.monitors() if stream.mode == "rfcomm" else []
     available = CAP_INPUT | CAP_TEXT | CAP_STATUS | (CAP_POINTER if monitors else 0)
     caps = authenticate(stream, reader, writer, device.key, available, incoming)
     if not caps & CAP_INPUT:
         raise ProtocolError(Error.VERSION)
+    if confirm_pairing is not None:
+        if not caps & CAP_STATUS:
+            raise ProtocolError(Error.VERSION)
+        ready = reader.until(reader.frame, time.monotonic() + 5)
+        if ready.kind != Kind.NOOP or ready.data != PAIR_READY or not incoming.accept(ready)[0]:
+            raise ProtocolError(Error.AUTH)
+        try:
+            confirm_pairing()
+        except ProtocolError as error:
+            try:
+                writer.send(Kind.ERROR, bytes((error.code, error.arg)))
+            except OSError:
+                pass
+            raise
+        pairing_cancelled = None
     controller.authenticated(device.name, stream.mode)
     lane = controller.lane
     state = None

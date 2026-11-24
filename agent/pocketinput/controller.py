@@ -4,9 +4,11 @@ import logging
 import threading
 import time
 from collections import Counter
+from functools import partial
 
-from .config import Settings
+from .config import ConfigError, Settings, normalize_address
 from .injector import Injector
+from .pairing import PairingAttempt
 from .protocol import Error, ProtocolError
 from .session import InputLane, session
 
@@ -33,6 +35,7 @@ class Controller:
         self._last = {"state": "waiting", "mode": "", "peer": "", "error": ""}
         self._counters = Counter()
         self._peer_errors = {}
+        self._pairing = None
         self._thread = threading.Thread(target=self._run, name="bluetooth", daemon=True)
         self._thread.start()
 
@@ -106,6 +109,61 @@ class Controller:
         self._restart.set()
         self.lane.disable()
 
+    def begin_pairing(self, phone, ble_address=None):
+        address = normalize_address(phone.address)
+        settings = self.store.load()
+        saved = next((device for device in settings.devices if device.address == address), None)
+        alias = normalize_address(ble_address) if ble_address else (saved.ble_address if saved else None)
+        attempt = PairingAttempt.start(phone.name, address, alias, (settings.selected, saved))
+        with self._lock:
+            if self._pairing is not None:
+                raise ConfigError("Finish the current pairing first.")
+            self._pairing = attempt
+            self.reconnect()
+        return attempt
+
+    def _finish_pairing(self, attempt, state):
+        with self._lock:
+            if self._pairing is attempt:
+                self._pairing = None
+                attempt.state = state
+                self.reconnect()
+
+    def cancel_pairing(self, attempt):
+        self._finish_pairing(attempt, "cancelled")
+
+    def pairing_status(self, attempt):
+        with self._lock:
+            if time.monotonic() >= attempt.deadline:
+                self._finish_pairing(attempt, "expired")
+            remaining = max(0.0, attempt.deadline - time.monotonic())
+            return attempt.state, remaining
+
+    def _pairing_target(self, saved):
+        with self._lock:
+            attempt = self._pairing
+            if attempt is not None and self.pairing_status(attempt)[0] == "pending":
+                return attempt.device, attempt
+            return saved, None
+
+    def _confirm_pairing(self, attempt):
+        with self._lock:
+            if self.cancelled() or self._pairing is not attempt or self.pairing_status(attempt)[0] != "pending":
+                raise ProtocolError(Error.AUTH)
+            device = attempt.device
+            try:
+                self.settings = self.store.pair(device.name, device.address, device.key, device.ble_address,
+                                                expected_trust=attempt.previous_trust)
+            except (ConfigError, OSError):
+                self._finish_pairing(attempt, "failed")
+                raise ProtocolError(Error.AUTH) from None
+            attempt.state = "paired"
+            self._pairing = None
+            self._peer_errors.pop(device.address, None)
+
+    def _pairing_cancelled(self, attempt):
+        return self.pairing_status(attempt)[0] != "pending"
+
     def close(self):
         if self._stop.is_set():
             return
@@ -150,7 +208,9 @@ class Controller:
             manual = self._restart.is_set()
             self._restart.clear()
             settings = self.reload()
-            device = settings.selected
+            device, pairing = self._pairing_target(settings.selected)
+            if self.cancelled():
+                continue
             if manual or preferred != device:
                 preferred = device
                 incompatible = None
@@ -162,15 +222,15 @@ class Controller:
             if device == incompatible:
                 self._wait(1)
                 continue
-            rejected, deadline = self._peer_errors.get(device.address, (0, 0))
+            rejected, deadline = self._peer_errors.get(device.address, (0, 0)) if pairing is None else (0, 0)
             if deadline > now:
                 self._wait(min(1, deadline - now))
                 continue
             if rejected >= 3:
                 del self._peer_errors[device.address]
-            if failures >= 4:
+            if pairing is None and failures >= 4:
                 failures = 0
-            mode = "ble" if failures == 3 else "rfcomm"
+            mode = "ble" if pairing is None and failures == 3 else "rfcomm"
             self._active = False
             self._state("connecting", mode=mode, peer=device.name)
             stream = None
@@ -178,13 +238,15 @@ class Controller:
             try:
                 stream = self.connect(device, mode)
                 if not self.cancelled():
-                    session(stream, device, self)
+                    confirm = None if pairing is None else partial(self._confirm_pairing, pairing)
+                    cancelled = None if pairing is None else partial(self._pairing_cancelled, pairing)
+                    session(stream, device, self, confirm_pairing=confirm, pairing_cancelled=cancelled)
             except ProtocolError as error:
                 protocol_failed = error.code in AUTH_ERRORS
                 if error.code == Error.VERSION:
                     incompatible = device
                     self._state("error", mode=mode, peer=device.name, error=Error.VERSION.name)
-                elif protocol_failed:
+                elif protocol_failed and pairing is None:
                     self._auth_failed(device, error.code, mode)
                 else:
                     self._state("error", mode=mode, peer=device.name, error=error.code.name)
