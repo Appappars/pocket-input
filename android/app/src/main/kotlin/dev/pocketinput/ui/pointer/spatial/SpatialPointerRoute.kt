@@ -24,6 +24,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.google.ar.core.ArCoreApk
 import dev.pocketinput.R
 import dev.pocketinput.service.RoutedInput
 import dev.pocketinput.ui.pointer.PointerAim
@@ -35,6 +36,7 @@ import dev.pocketinput.ui.pointer.PointerStatus
 import dev.pocketinput.ui.pointer.SpatialPointerScreen
 import dev.pocketinput.ui.pointer.SpatialPointerStatus
 import dev.pocketinput.ui.pointer.trackingStatus
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
 private enum class SpatialPhase { IDLE, FINDING_MARKER, WAITING_ACK, ACTIVE }
@@ -92,6 +94,7 @@ private fun ConnectedSpatialPointer(
     var installRequest by remember { mutableStateOf(0) }
     var acquisition by remember { mutableStateOf(0L) }
     var cameraStatus by remember { mutableStateOf(SpatialCameraStatus.CHECKING) }
+    var availability by remember { mutableStateOf<ArCoreApk.Availability?>(null) }
     var phase by remember { mutableStateOf(SpatialPhase.IDLE) }
     var timedOut by remember { mutableStateOf(false) }
     var previousAccepted by remember { mutableStateOf(0L) }
@@ -101,6 +104,19 @@ private fun ConnectedSpatialPointer(
     val latestGeometry by rememberUpdatedState(geometry)
     val finished by rememberUpdatedState(onCalibrated)
     fun connected() = transport.link.sessionId == geometry.sessionId
+
+    LaunchedEffect(permission, installRequest) {
+        if (!permission) {
+            availability = null
+            availability = try {
+                checkSpatialCameraAvailability(context)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                ArCoreApk.Availability.UNKNOWN_ERROR
+            }
+        }
+    }
 
     fun stopCalibration() {
         if ((phase == SpatialPhase.FINDING_MARKER || phase == SpatialPhase.WAITING_ACK) && connected()) {
@@ -149,6 +165,9 @@ private fun ConnectedSpatialPointer(
     }
 
     val status = when {
+        !permission && availability == ArCoreApk.Availability.UNSUPPORTED_DEVICE_NOT_CAPABLE -> SpatialPointerStatus.UNSUPPORTED
+        !permission && availability == null -> SpatialPointerStatus.CHECKING
+        !permission && availability?.isSupported == false -> SpatialPointerStatus.CAMERA_ERROR
         !permission -> SpatialPointerStatus.PERMISSION_REQUIRED
         cameraStatus == SpatialCameraStatus.INSTALL_REQUIRED -> SpatialPointerStatus.INSTALL_REQUIRED
         cameraStatus == SpatialCameraStatus.UNSUPPORTED -> SpatialPointerStatus.UNSUPPORTED

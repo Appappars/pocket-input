@@ -97,12 +97,7 @@ internal fun SpatialCamera(
                 reportStatus(SpatialCameraStatus.CHECKING)
                 val service = ArCoreApk.getInstance()
                 try {
-                    var availability = service.checkAvailability(activity)
-                    var checks = 0
-                    while (availability.isTransient && checks++ < 24) {
-                        delay(250)
-                        availability = service.checkAvailability(activity)
-                    }
+                    val availability = checkSpatialCameraAvailability(activity)
                     when {
                         availability == ArCoreApk.Availability.SUPPORTED_INSTALLED ||
                             (availability.isSupported && refreshInstall > 0) -> {
@@ -149,6 +144,17 @@ internal fun SpatialCamera(
         }
     }
     AndroidView(factory = { view }, modifier = modifier)
+}
+
+internal suspend fun checkSpatialCameraAvailability(context: Context): ArCoreApk.Availability {
+    val service = ArCoreApk.getInstance()
+    var availability = service.checkAvailability(context)
+    var checks = 0
+    while (availability.isTransient && checks++ < 24) {
+        delay(250)
+        availability = service.checkAvailability(context)
+    }
+    return availability
 }
 
 internal fun Context.findActivity(): Activity? = when (this) {

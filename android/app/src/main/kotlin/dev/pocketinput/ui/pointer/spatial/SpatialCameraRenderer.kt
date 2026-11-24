@@ -107,7 +107,7 @@ internal class SpatialCameraRenderer(
             val camera = frame.camera
             if (camera.trackingState != TrackingState.TRACKING) {
                 candidate = null
-                val status = if (hasTracked) SpatialCameraStatus.TRACKING_LOST else SpatialCameraStatus.STARTING
+                val status = if (hasTracked) SpatialCameraStatus.TRACKING_LOST else SpatialCameraStatus.SEARCHING
                 delivery.publish(request, status)
                 return
             }

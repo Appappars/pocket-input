@@ -152,6 +152,25 @@ class BluetoothTests(unittest.TestCase):
 
 @unittest.skipUnless(os.name == "nt", "Requires the Win32 marker bindings")
 class CalibrationMarkerTests(unittest.TestCase):
+    def test_timed_out_hide_retries_without_hiding_a_new_generation(self):
+        from pocketinput import wininput
+
+        marker = wininput.CalibrationMarker()
+        marker.handle = 1
+        marker.marker_generation = 3
+        with (
+            patch.object(marker, "_call", return_value=False),
+            patch.object(wininput, "POST_WINDOW") as post,
+            patch.object(wininput, "SHOW") as show,
+        ):
+            self.assertFalse(marker.hide())
+            post.assert_called_once_with(1, wininput.MARK_HIDE, 3, 0)
+            marker.marker_generation = 4
+            marker._dispatch(1, wininput.MARK_HIDE, 3, 0)
+            show.assert_not_called()
+            marker._dispatch(1, wininput.MARK_HIDE, 4, 0)
+            show.assert_called_once_with(1, 0)
+
     def test_spatial_bitmap_is_painted_before_success_and_hidden_on_failure(self):
         from pocketinput import wininput
 

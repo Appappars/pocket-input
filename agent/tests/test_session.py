@@ -289,10 +289,10 @@ def test_spatial_calibration_acknowledges_marker_without_anchor_and_hides_it_on_
             frame = next_frame()
             assert (frame.kind, frame.data) == (kind, payload)
 
-        challenge = reader.exact(28)
+        challenge = reader.until(lambda: reader.exact(28), monotonic() + 2)
         windows_nonce, android_nonce = challenge[4:20], bytes(range(16, 32))
         phone.write(auth_record(1, android_nonce, auth_tag(device.key, b"android", medium, windows_nonce, android_nonce)))
-        reader.exact(28)
+        reader.until(lambda: reader.exact(28), monotonic() + 2)
         caps = CAP_INPUT | CAP_STATUS | CAP_POINTER
         if feedback:
             caps |= CAP_POINTER_FEEDBACK

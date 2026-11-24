@@ -323,6 +323,7 @@ POSITION = api(user32, "SetWindowPos", wt.BOOL, wt.HWND, wt.HWND,
 GET_MESSAGE = api(user32, "GetMessageW", ct.c_int, ct.POINTER(wt.MSG), wt.HWND, wt.UINT, wt.UINT)
 DISPATCH = api(user32, "DispatchMessageW", LRESULT, ct.POINTER(wt.MSG))
 POST = api(user32, "PostThreadMessageW", wt.BOOL, wt.DWORD, wt.UINT, wt.WPARAM, wt.LPARAM)
+POST_WINDOW = api(user32, "PostMessageW", wt.BOOL, wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM)
 LAYER = api(user32, "SetLayeredWindowAttributes", wt.BOOL, wt.HWND, wt.DWORD, wt.BYTE, wt.DWORD)
 THREAD_ID = api(kernel32, "GetCurrentThreadId", wt.DWORD)
 WINDOW_PROC = ct.WINFUNCTYPE(LRESULT, wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM)
@@ -380,6 +381,7 @@ class CalibrationMarker:
         self.pending_bitmap = None
         self.bitmap = None
         self.bitmap_painted = False
+        self.marker_generation = 0
         self.dispatch = WINDOW_PROC(self._dispatch)
 
     def _dispatch(self, window, message, first, second):
@@ -391,8 +393,9 @@ class CalibrationMarker:
         if message == MARK_SPATIAL:
             return self._show_bitmap(window, ct.c_int(first).value, ct.c_int(second).value)
         if message == MARK_HIDE:
-            SHOW(window, 0)
-            self.bitmap = None
+            if first == self.marker_generation:
+                SHOW(window, 0)
+                self.bitmap = None
             return 1
         if message == WM_PAINT and self.bitmap is not None:
             self._paint_bitmap(window)
@@ -454,11 +457,13 @@ class CalibrationMarker:
 
     def show(self, x, y):
         self._ensure_window()
+        self.marker_generation += 1
         if not self._call(MARK_SHOW, x, y):
             raise InjectionFailure
 
     def show_spatial(self, x, y, side):
         self._ensure_window()
+        self.marker_generation += 1
         self.pending_bitmap = load_spatial_bitmap(side)
         try:
             if not self._call(MARK_SPATIAL, x, y):
@@ -467,7 +472,12 @@ class CalibrationMarker:
             self.pending_bitmap = None
 
     def hide(self):
-        return not self.handle or self._call(MARK_HIDE)
+        generation = self.marker_generation
+        if not self.handle or self._call(MARK_HIDE, generation):
+            return True
+        # A timed-out synchronous hide can be canceled before dispatch.
+        POST_WINDOW(self.handle, MARK_HIDE, generation, 0)
+        return False
 
     def _call(self, message, first=0, second=0):
         result = DWORD_PTR()

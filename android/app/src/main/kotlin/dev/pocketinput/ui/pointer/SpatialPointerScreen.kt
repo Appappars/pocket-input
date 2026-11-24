@@ -160,27 +160,28 @@ private fun SpatialStatusCard(status: SpatialPointerStatus) {
 @Composable
 private fun SpatialPreview(preview: @Composable (Modifier) -> Unit, modifier: Modifier) {
     val description = stringResource(R.string.spatial_pointer_preview)
-    Box(
-        modifier.fillMaxWidth().background(MaterialTheme.colorScheme.scrim).semantics {
+    BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        val side = minOf(maxWidth, maxHeight)
+        Box(Modifier.size(side).background(MaterialTheme.colorScheme.scrim).semantics {
             contentDescription = description
-        },
-    ) {
-        preview(Modifier.matchParentSize())
-        Canvas(Modifier.align(Alignment.Center).size(42.dp)) {
-            val gap = 3.dp.toPx()
-            val reach = 15.dp.toPx()
-            val left = center - Offset(reach, 0f)
-            val right = center + Offset(reach, 0f)
-            val top = center - Offset(0f, reach)
-            val bottom = center + Offset(0f, reach)
-            fun crosshair(color: Color, width: Float) {
-                drawLine(color, left, center - Offset(gap, 0f), width, StrokeCap.Round)
-                drawLine(color, center + Offset(gap, 0f), right, width, StrokeCap.Round)
-                drawLine(color, top, center - Offset(0f, gap), width, StrokeCap.Round)
-                drawLine(color, center + Offset(0f, gap), bottom, width, StrokeCap.Round)
+        }) {
+            preview(Modifier.matchParentSize())
+            Canvas(Modifier.align(Alignment.Center).size(42.dp)) {
+                val gap = 3.dp.toPx()
+                val reach = 15.dp.toPx()
+                val left = center - Offset(reach, 0f)
+                val right = center + Offset(reach, 0f)
+                val top = center - Offset(0f, reach)
+                val bottom = center + Offset(0f, reach)
+                fun crosshair(color: Color, width: Float) {
+                    drawLine(color, left, center - Offset(gap, 0f), width, StrokeCap.Round)
+                    drawLine(color, center + Offset(gap, 0f), right, width, StrokeCap.Round)
+                    drawLine(color, top, center - Offset(0f, gap), width, StrokeCap.Round)
+                    drawLine(color, center + Offset(0f, gap), bottom, width, StrokeCap.Round)
+                }
+                crosshair(Color.Black, 4.dp.toPx())
+                crosshair(Color.White, 2.dp.toPx())
             }
-            crosshair(Color.Black, 4.dp.toPx())
-            crosshair(Color.White, 2.dp.toPx())
         }
     }
 }
