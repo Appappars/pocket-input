@@ -248,7 +248,7 @@ def test_pointer_calibration_confirms_applied_movement_only_to_capable_peer(feed
 
 @pytest.mark.parametrize(("medium", "offered", "feedback"),
                          [("rfcomm", True, True), ("rfcomm", False, True), ("rfcomm", True, False), ("ble", True, True)])
-@pytest.mark.parametrize(("mode", "minor"), [(2, 1), (3, 1), (4, 1), (4, 2)])
+@pytest.mark.parametrize(("mode", "minor"), [(2, 1), (3, 1), (4, 1), (4, 2), (4, 4)])
 def test_reference_marker_acknowledges_without_anchor_and_hides_on_lock(medium, offered, feedback, mode, minor):
     negotiated = medium == "rfcomm" and offered and feedback
     controller = Controller()
@@ -309,6 +309,9 @@ def test_reference_marker_acknowledges_without_anchor_and_hides_on_lock(medium, 
         assert bool(hello.data[2] & option) == (medium == "rfcomm")
         expect(Kind.STATUS, b"\x00\x00")
         if medium == "rfcomm":
+            if minor >= 4:
+                expect(Kind.DISPLAY_ORIGIN, struct.pack("<BiB", 0, -2560, 0))
+                expect(Kind.DISPLAY_ORIGIN, struct.pack("<BiB", 0, -1440, 1))
             assert next_frame().kind == Kind.GEOMETRY
             if feedback:
                 expect(Kind.POINTER_STATUS, bytes((PointerState.NEEDS_CALIBRATION, 0)))

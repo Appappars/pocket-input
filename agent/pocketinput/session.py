@@ -222,8 +222,11 @@ class InputLane:
             LOG.warning("clipboard_restore_blocked_at_shutdown")
 
 
-def send_geometry(writer, monitors):
+def send_geometry(writer, monitors, minor):
     for index, monitor in enumerate(monitors):
+        if minor >= 4:
+            writer.send(Kind.DISPLAY_ORIGIN, struct.pack("<BiB", index, monitor.left, 0))
+            writer.send(Kind.DISPLAY_ORIGIN, struct.pack("<BiB", index, monitor.top, 1))
         flags = int(monitor.primary) | (2 if index == len(monitors) - 1 else 0)
         writer.send(Kind.GEOMETRY, struct.pack("<HHBB", monitor.width, monitor.height, index, flags))
 
@@ -346,7 +349,7 @@ def session(stream, device, controller, *, confirm_pairing=None, pairing_cancell
                     if caps & CAP_STATUS:
                         writer.send(Kind.STATUS, bytes((int(reason != 0), reason)))
                     if not reason and caps & CAP_POINTER:
-                        send_geometry(writer, monitors)
+                        send_geometry(writer, monitors, minor)
                         send_pointer_state(PointerState.NEEDS_CALIBRATION)
             if cleanup_deadline is not None and now >= cleanup_deadline:
                 cleanup_deadline = None
