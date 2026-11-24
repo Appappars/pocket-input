@@ -14,6 +14,7 @@ from pocketinput.protocol import (
     CAP_POINTER,
     CAP_POINTER_FEEDBACK,
     CAP_POINTER_LIVE,
+    CAP_POINTER_SPATIAL,
     CAP_STATUS,
     CAP_TEXT,
     Error,
@@ -241,6 +242,106 @@ def test_pointer_calibration_confirms_applied_movement_only_to_capable_peer(feed
         worker.join(1)
         endpoints[1].close()
         endpoints[0].close()
+        controller.lane.close()
+
+
+@pytest.mark.parametrize(("medium", "spatial", "feedback"),
+                         [("rfcomm", True, True), ("rfcomm", False, True), ("rfcomm", True, False), ("ble", True, True)])
+def test_spatial_calibration_acknowledges_marker_without_anchor_and_hides_it_on_lock(medium, spatial, feedback):
+    negotiated = medium == "rfcomm" and spatial and feedback
+    controller = Controller()
+    controller.backend.monitors = lambda: [Monitor(-2560, -1440, 2560, 1440, True)]
+    shown = []
+    hidden = threading.Event()
+
+    def show_spatial(x, y, side):
+        shown.append((x, y, side))
+        hidden.clear()
+
+    controller.marker.show_spatial = show_spatial
+    controller.marker.hide = hidden.set
+    device = SimpleNamespace(key=bytes(range(16)), name="test phone")
+    endpoints = socket.socketpair()
+    pc, phone = map(SocketStream, endpoints)
+    pc.mode = phone.mode = medium
+    errors = []
+
+    def serve():
+        try:
+            session(pc, device, controller)
+        except ProtocolError as error:
+            errors.append(error.code)
+        except (EOFError, OSError):
+            pass
+
+    worker = threading.Thread(target=serve, daemon=True)
+    worker.start()
+    try:
+        reader, writer = Reader(phone), Writer(phone)
+
+        def next_frame():
+            deadline = monotonic() + 1
+            while (frame := reader.until(reader.frame, deadline)).kind == Kind.HEARTBEAT:
+                pass
+            return frame
+
+        def expect(kind, payload):
+            frame = next_frame()
+            assert (frame.kind, frame.data) == (kind, payload)
+
+        challenge = reader.exact(28)
+        windows_nonce, android_nonce = challenge[4:20], bytes(range(16, 32))
+        phone.write(auth_record(1, android_nonce, auth_tag(device.key, b"android", medium, windows_nonce, android_nonce)))
+        reader.exact(28)
+        caps = CAP_INPUT | CAP_STATUS | CAP_POINTER
+        if feedback:
+            caps |= CAP_POINTER_FEEDBACK
+        if spatial:
+            caps |= CAP_POINTER_SPATIAL
+        writer.send(Kind.HELLO, bytes((1, 1, caps)))
+        hello = next_frame()
+        assert hello.kind == Kind.HELLO
+        assert bool(hello.data[2] & CAP_POINTER_SPATIAL) == (medium == "rfcomm")
+        expect(Kind.STATUS, b"\x00\x00")
+        if medium == "rfcomm":
+            assert next_frame().kind == Kind.GEOMETRY
+            if feedback:
+                expect(Kind.POINTER_STATUS, bytes((PointerState.NEEDS_CALIBRATION, 0)))
+
+        writer.send(Kind.CAL_BEGIN, b"\x02\x00")
+        if not negotiated:
+            expect(Kind.ERROR, bytes((Error.TYPE, Kind.CAL_BEGIN)))
+            worker.join(1)
+            assert errors == [Error.TYPE]
+            assert not shown
+            return
+
+        expect(Kind.ACK, b"\x01\x00\x00")
+        expect(Kind.POINTER_STATUS, bytes((PointerState.CALIBRATING, 0)))
+        assert shown == [(-1520, -960, 480)]
+        assert not hidden.is_set()
+        writer.send(Kind.CAL_END, bytes(3))
+        expect(Kind.ACK, b"\x02\x00\x00")
+        expect(Kind.POINTER_STATUS, bytes((PointerState.READY, 0)))
+        assert hidden.is_set()
+
+        writer.send(Kind.ABS, struct.pack("<HHBB", 2559, 1439, 0, 0))
+        expect(Kind.POINTER_STATUS, bytes((PointerState.MOVEMENT_APPLIED, 0)))
+        assert controller.backend.events == [Event("absolute", 65535, 65535)]
+        writer.send(Kind.CAL_BEGIN, b"\x02\x00")
+        expect(Kind.ACK, b"\x04\x00\x00")
+        expect(Kind.POINTER_STATUS, bytes((PointerState.CALIBRATING, 0)))
+        assert not hidden.is_set()
+        controller.reason = 3
+        expect(Kind.STATUS, b"\x01\x03")
+        assert hidden.wait(1)
+        assert not errors
+    finally:
+        with suppress(OSError):
+            endpoints[1].shutdown(socket.SHUT_WR)
+        worker.join(1)
+        for endpoint in endpoints:
+            endpoint.close()
         controller.lane.close()
 
 

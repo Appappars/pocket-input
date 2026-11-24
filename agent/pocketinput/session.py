@@ -15,6 +15,7 @@ from .protocol import (
     CAP_POINTER,
     CAP_POINTER_FEEDBACK,
     CAP_POINTER_LIVE,
+    CAP_POINTER_SPATIAL,
     CAP_STATUS,
     CAP_TEXT,
     MOTION,
@@ -226,7 +227,7 @@ def session(stream, device, controller, *, confirm_pairing=None, pairing_cancell
     monitors = controller.backend.monitors() if stream.mode == "rfcomm" else []
     available = CAP_INPUT | CAP_TEXT | CAP_STATUS
     if monitors:
-        available |= CAP_POINTER | CAP_POINTER_FEEDBACK | CAP_POINTER_LIVE
+        available |= CAP_POINTER | CAP_POINTER_FEEDBACK | CAP_POINTER_LIVE | CAP_POINTER_SPATIAL
     caps = authenticate(stream, reader, writer, device.key, available, incoming)
     if not caps & CAP_INPUT:
         raise ProtocolError(Error.VERSION)
@@ -256,6 +257,7 @@ def session(stream, device, controller, *, confirm_pairing=None, pairing_cancell
     results = None
     pointer_feedback = caps & CAP_POINTER and caps & CAP_POINTER_FEEDBACK
     pointer_live = pointer_feedback and caps & CAP_POINTER_LIVE
+    pointer_spatial = pointer_feedback and caps & CAP_POINTER_SPATIAL
     reported_motion = None
     receipt_sent_at = None
 
@@ -351,6 +353,8 @@ def session(stream, device, controller, *, confirm_pairing=None, pairing_cancell
             if frame.kind not in ALLOWED:
                 raise ProtocolError(Error.TYPE, frame.kind)
             if frame.kind in POINTER and not caps & CAP_POINTER:
+                raise ProtocolError(Error.TYPE, frame.kind)
+            if frame.kind == Kind.CAL_BEGIN and frame.data[0] == 2 and not pointer_spatial:
                 raise ProtocolError(Error.TYPE, frame.kind)
             if frame.kind == Kind.TEXT and not caps & CAP_TEXT:
                 raise ProtocolError(Error.TYPE, Kind.TEXT)

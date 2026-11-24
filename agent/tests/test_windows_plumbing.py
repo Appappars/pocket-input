@@ -150,6 +150,52 @@ class BluetoothTests(unittest.TestCase):
             stream.write(b"x")
 
 
+@unittest.skipUnless(os.name == "nt", "Requires the Win32 marker bindings")
+class CalibrationMarkerTests(unittest.TestCase):
+    def test_spatial_bitmap_is_painted_before_success_and_hidden_on_failure(self):
+        from pocketinput import wininput
+
+        marker = wininput.CalibrationMarker()
+        marker.handle = 1
+        position = Mock(return_value=True)
+        opacity = Mock(return_value=True)
+        dib = Mock(return_value=432)
+        hide = Mock()
+
+        def dispatch(message, x=0, y=0):
+            return marker._dispatch(marker.handle, message, x, y)
+
+        with (
+            patch.object(marker, "_ensure_window"),
+            patch.object(marker, "_call", side_effect=dispatch),
+            patch.object(wininput, "POSITION", position),
+            patch.object(wininput, "LAYER", opacity),
+            patch.object(wininput, "INVALIDATE", return_value=True),
+            patch.object(wininput, "UPDATE_WINDOW", side_effect=lambda _window: dispatch(wininput.WM_PAINT) == 0),
+            patch.object(wininput, "BEGIN_PAINT", return_value=1),
+            patch.object(wininput, "END_PAINT"),
+            patch.object(wininput, "SET_DIB", dib),
+            patch.object(wininput, "SHOW", hide),
+        ):
+            marker.show_spatial(-300, -400, 432)
+            self.assertEqual(position.call_args.args[2:], (-300, -400, 432, 432, 0x0050))
+            opacity.assert_called_with(marker.handle, 0, 255, 2)
+            header, pixels = marker.bitmap
+            self.assertEqual((header.size, header.width, header.height, header.bits), (40, 432, -432, 32))
+            self.assertEqual(len(pixels.raw), 432 * 432 * 4 + 1)
+            dib.assert_called_once()
+            self.assertTrue(marker.hide())
+            self.assertIsNone(marker.bitmap)
+            marker.show(10, 20)
+            self.assertEqual(position.call_args.args[2:], (-3, 7, 27, 27, 0x0050))
+            opacity.assert_called_with(marker.handle, 0, 240, 2)
+            dib.return_value = 0
+            with self.assertRaises(wininput.InjectionFailure):
+                marker.show_spatial(0, 0, 432)
+            hide.assert_called_with(marker.handle, 0)
+            self.assertIsNone(marker.bitmap)
+
+
 class TrayTests(unittest.TestCase):
     @unittest.skipUnless(os.name == "nt", "Requires Windows registry")
     def test_startup_only_checked_for_current_executable(self):

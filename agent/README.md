@@ -10,6 +10,8 @@ Unicode and Auto send UTF-16 through Windows SendInput. If a specific applicatio
 
 The pointer needs RFCOMM and one selected monitor. Aim at the four Windows markers, then capture the center for the independent check. Use the center marker again to recenter after changing position. Display or session changes require recalibration.
 
+**Camera pointer** uses ARCore on a compatible Android phone. Open it from **Pointer**, choose the monitor and show the temporary mark on Windows. Point the rear camera at the mark and move the phone slightly sideways until Windows confirms calibration. The mark clears after calibration. Point with the crosshair and move or rotate the phone to move the cursor. Tracking pauses when the camera loses the reference pose.
+
 ## Build and check
 
 From the repository root, use Windows Python 3.11 or later:
@@ -18,7 +20,7 @@ From the repository root, use Windows Python 3.11 or later:
 python -m pip install -e './agent[dev]'
 python -m pytest agent/tests
 python -m pocketinput --diagnose
-python -m PyInstaller --onefile --windowed --name PocketInput-Agent --collect-submodules winrt --hidden-import pystray._win32 --recursive-copy-metadata pocketinput-agent agent/launch.py
+python -m PyInstaller --onefile --windowed --name PocketInput-Agent --collect-submodules winrt --hidden-import pystray._win32 --collect-data pocketinput --recursive-copy-metadata pocketinput-agent agent/launch.py
 ```
 
 A packaged smoke test can run without a tray, input or Bluetooth pairing:

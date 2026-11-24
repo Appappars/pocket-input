@@ -4,6 +4,7 @@ import ctypes as ct
 import threading
 import time
 from ctypes import wintypes as wt
+from pathlib import Path
 
 from .injector import InjectionFailure, Monitor
 
@@ -330,7 +331,43 @@ SUBCLASS = api(user32, "SetWindowLongPtrW" if ct.sizeof(ct.c_void_p) == 8 else "
 CALL_PROC = api(user32, "CallWindowProcW", LRESULT, ct.c_void_p, wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM)
 CALL_WINDOW = api(user32, "SendMessageTimeoutW", LRESULT, wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM,
                   wt.UINT, wt.UINT, ct.POINTER(DWORD_PTR))
-MARK_SHOW, MARK_HIDE = 0x8001, 0x8002
+MARK_SHOW, MARK_HIDE, MARK_SPATIAL = 0x8001, 0x8002, 0x8003
+WM_PAINT = 0x000F
+INVALIDATE = api(user32, "InvalidateRect", wt.BOOL, wt.HWND, ct.POINTER(wt.RECT), wt.BOOL)
+UPDATE_WINDOW = api(user32, "UpdateWindow", wt.BOOL, wt.HWND)
+
+
+class PaintInfo(ct.Structure):
+    _fields_ = [("dc", wt.HDC), ("erase", wt.BOOL), ("area", wt.RECT), ("restore", wt.BOOL),
+                ("incremental", wt.BOOL), ("reserved", ct.c_byte * 32)]
+
+
+class BitmapHeader(ct.Structure):
+    _fields_ = [("size", wt.DWORD), ("width", wt.LONG), ("height", wt.LONG), ("planes", wt.WORD),
+                ("bits", wt.WORD), ("compression", wt.DWORD), ("image_size", wt.DWORD),
+                ("x_resolution", wt.LONG), ("y_resolution", wt.LONG),
+                ("colors", wt.DWORD), ("important_colors", wt.DWORD)]
+
+
+BEGIN_PAINT = api(user32, "BeginPaint", wt.HDC, wt.HWND, ct.POINTER(PaintInfo))
+END_PAINT = api(user32, "EndPaint", wt.BOOL, wt.HWND, ct.POINTER(PaintInfo))
+SET_DIB = api(ct.WinDLL("gdi32", use_last_error=True), "SetDIBitsToDevice", ct.c_int,
+              wt.HDC, ct.c_int, ct.c_int, wt.DWORD, wt.DWORD, ct.c_int, ct.c_int, wt.UINT, wt.UINT,
+              ct.c_void_p, ct.POINTER(BitmapHeader), wt.UINT)
+
+
+def load_spatial_bitmap(side):
+    from PIL import Image
+
+    try:
+        with Image.open(Path(__file__).with_name("spatial_marker.png")) as source:
+            if source.format != "PNG" or source.width != source.height:
+                raise InjectionFailure
+            pixels = source.convert("RGBA").resize((side, side), Image.Resampling.NEAREST).tobytes("raw", "BGRA")
+    except OSError:
+        raise InjectionFailure from None
+    header = BitmapHeader(size=ct.sizeof(BitmapHeader), width=side, height=-side, planes=1, bits=32)
+    return header, ct.create_string_buffer(pixels)
 
 
 class CalibrationMarker:
@@ -340,16 +377,52 @@ class CalibrationMarker:
         self.handle = None
         self.thread_id = 0
         self.previous = None
+        self.pending_bitmap = None
+        self.bitmap = None
+        self.bitmap_painted = False
         self.dispatch = WINDOW_PROC(self._dispatch)
 
     def _dispatch(self, window, message, first, second):
         if message == MARK_SHOW:
+            self.bitmap = None
+            LAYER(window, 0, 240, 2)
             return POSITION(window, ct.c_void_p(-1), ct.c_int(first).value - 13,
                             ct.c_int(second).value - 13, 27, 27, 0x0050)
+        if message == MARK_SPATIAL:
+            return self._show_bitmap(window, ct.c_int(first).value, ct.c_int(second).value)
         if message == MARK_HIDE:
             SHOW(window, 0)
+            self.bitmap = None
             return 1
+        if message == WM_PAINT and self.bitmap is not None:
+            self._paint_bitmap(window)
+            return 0
         return CALL_PROC(self.previous, window, message, first, second)
+
+    def _show_bitmap(self, window, x, y):
+        bitmap = self.pending_bitmap
+        if bitmap is None:
+            return 0
+        self.bitmap = bitmap
+        self.bitmap_painted = False
+        side = bitmap[0].width
+        if (LAYER(window, 0, 255, 2) and POSITION(window, ct.c_void_p(-1), x, y, side, side, 0x0050)
+                and INVALIDATE(window, None, False) and UPDATE_WINDOW(window) and self.bitmap_painted):
+            return 1
+        SHOW(window, 0)
+        self.bitmap = None
+        return 0
+
+    def _paint_bitmap(self, window):
+        header, pixels = self.bitmap
+        side = header.width
+        paint = PaintInfo()
+        dc = BEGIN_PAINT(window, ct.byref(paint))
+        if dc:
+            try:
+                self.bitmap_painted = SET_DIB(dc, 0, 0, side, side, 0, 0, 0, side, pixels, ct.byref(header), 0) == side
+            finally:
+                END_PAINT(window, ct.byref(paint))
 
     def _render(self):
         self.thread_id = THREAD_ID()
@@ -372,14 +445,26 @@ class CalibrationMarker:
         finally:
             DESTROY(self.handle)
 
-    def show(self, x, y):
+    def _ensure_window(self):
         if self.thread is None:
             self.thread = threading.Thread(target=self._render, name="calibration", daemon=True)
             self.thread.start()
         if not self.ready.wait(1) or not self.handle or not self.previous:
             raise InjectionFailure
+
+    def show(self, x, y):
+        self._ensure_window()
         if not self._call(MARK_SHOW, x, y):
             raise InjectionFailure
+
+    def show_spatial(self, x, y, side):
+        self._ensure_window()
+        self.pending_bitmap = load_spatial_bitmap(side)
+        try:
+            if not self._call(MARK_SPATIAL, x, y):
+                raise InjectionFailure
+        finally:
+            self.pending_bitmap = None
 
     def hide(self):
         return not self.handle or self._call(MARK_HIDE)

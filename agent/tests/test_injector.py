@@ -118,6 +118,34 @@ def test_pointer_feedback_requires_calibration_and_a_successful_move_on_that_dis
     assert pointer.last_pointer_motion is None
 
 
+def test_spatial_calibration_validates_completion_and_cancellation():
+    backend = Backend()
+    marker = SimpleNamespace(show_spatial=lambda *_: None, hide=lambda: True)
+    pointer = InputSession(Injector(backend), [Monitor(0, 0, 1920, 1080, True)], marker)
+
+    def handle(kind, data):
+        return pointer.handle(Frame(kind, 0, data), None)
+
+    with pytest.raises(ProtocolError) as error:
+        handle(Kind.CAL_END, bytes(3))
+    assert error.value.code == Error.BUSY
+    assert handle(Kind.CAL_BEGIN, b"\x02\x00") is None
+    with pytest.raises(ProtocolError) as error:
+        handle(Kind.CAL_CORNER, bytes(5))
+    assert error.value.code == Error.BUSY
+    with pytest.raises(ProtocolError) as error:
+        handle(Kind.CAL_END, b"\x00\x01\x00")
+    assert error.value.code == Error.LENGTH
+    handle(Kind.CAL_END, b"\x01\x00\x00")
+    assert pointer.step is None
+    assert pointer.pointer_state == PointerState.NEEDS_CALIBRATION
+
+    pointer.monitors = [Monitor(0, 0, 200, 199, True)]
+    with pytest.raises(ProtocolError) as error:
+        handle(Kind.CAL_BEGIN, b"\x02\x00")
+    assert error.value.code == Error.LENGTH
+
+
 def test_unicode_prints_lowercase_and_surrogates_after_suspending_modifiers():
     backend = Backend()
     injector = Injector(backend)
