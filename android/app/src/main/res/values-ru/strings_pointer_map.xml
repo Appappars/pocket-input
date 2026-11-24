@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="pointer_map_title">Углы наведения · %1$d × %2$d</string>
-    <string name="pointer_map_angle_only">Замеряем углы. Положение телефона не измеряется.</string>
+    <string name="pointer_map_angle_only">Здесь измеряются углы наведения. Поворачивайте телефон к каждому углу.</string>
+    <string name="pointer_map_optical_hint">Здесь измеряются углы наведения. Для управления сдвигами телефона откройте «Контур с камеры».</string>
     <string name="pointer_map_plot">График углов наведения. Записано углов: %1$d из 4.</string>
     <string name="pointer_map_legend">Число — замер · Перекрестие — наведение</string>
     <string name="pointer_map_legend_rejected">× Отклонено · Перекрестие — наведение</string>

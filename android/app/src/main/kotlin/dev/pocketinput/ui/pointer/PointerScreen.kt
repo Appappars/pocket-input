@@ -335,7 +335,8 @@ private fun PointerControls(
         finishing -> Unit
         expected != null -> {
             PointerCalibrationInstrument(
-                display, expected.rays, liveSample, rejectedRay, expected.marker, Modifier.layoutId(PointerLevelSlot),
+                display, expected.rays, liveSample, rejectedRay, expected.marker,
+                geometry.opticalControl, Modifier.layoutId(PointerLevelSlot),
             )
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 key(target?.revision) {

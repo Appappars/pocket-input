@@ -81,6 +81,7 @@ internal fun PointerCalibrationMap(
     live: PointerSample?,
     rejected: PointerRay?,
     marker: Int,
+    opticalControl: Boolean,
     modifier: Modifier = Modifier,
 ) {
     var initialDirection by remember(display.id) { mutableStateOf(live?.ray) }
@@ -109,7 +110,8 @@ internal fun PointerCalibrationMap(
                     modifier = Modifier.semantics { heading() },
                     style = type.titleMedium,
                 )
-                Text(stringResource(R.string.pointer_map_angle_only), style = type.bodySmall, color = colors.onSurfaceVariant)
+                val hint = if (opticalControl) R.string.pointer_map_optical_hint else R.string.pointer_map_angle_only
+                Text(stringResource(hint), style = type.bodySmall, color = colors.onSurfaceVariant)
                 AngularPlot(
                     measured, current, rejectedPoint, marker,
                     if (boundedHeight) Modifier.weight(1f) else Modifier.height(130.dp),

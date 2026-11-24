@@ -3,7 +3,7 @@
     <string name="pointer_instrument_aim">Aim</string>
     <string name="optical_pointer_title">Monitor through camera</string>
     <string name="optical_pointer_no_link">Connect to an updated Windows agent over Bluetooth Classic to show the reference mark.</string>
-    <string name="optical_pointer_permission">Allow the rear camera to see the monitor reference. This view only measures the screen.</string>
+    <string name="optical_pointer_permission">Allow the rear camera to see the reference mark on the monitor.</string>
     <string name="optical_pointer_camera_error">Could not open the rear camera.</string>
     <string name="optical_pointer_starting">Starting the rear camera…</string>
     <string name="optical_pointer_expired">The reference mark was closed. Show it again to continue.</string>
@@ -13,6 +13,7 @@
     <string name="optical_pointer_outline">The line shows the boundaries of the monitor image.</string>
     <string name="optical_pointer_outline_clipped">The monitor extends beyond the camera view. Move back while keeping the mark visible.</string>
     <string name="optical_pointer_hide">Hide the mark</string>
+    <string name="optical_pointer_control_failed">Windows could not start cursor control. Show the mark again and retry.</string>
     <string name="optical_pointer_position_missing">The outline is available. For a position estimate, keep the entire mark visible and turn the camera slightly to one side and down.</string>
     <string name="optical_pointer_position_title">Estimated phone position</string>
     <string name="optical_pointer_position_values">Right %1$+d%% · Down %2$+d%% · Distance %3$d%%</string>

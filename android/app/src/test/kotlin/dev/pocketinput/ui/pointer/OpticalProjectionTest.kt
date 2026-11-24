@@ -10,6 +10,8 @@ import dev.pocketinput.ui.pointer.optical.readOpticalScreen
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.cos
 import kotlin.math.sin
@@ -39,6 +41,37 @@ class OpticalProjectionTest {
         val result = checkNotNull(readOpticalScreen(observe(PointerRay(0.0, 0.0, -1.5)).copy(intrinsics = null), display))
         assertNotNull(result.outline)
         assertNull(result.phone)
+    }
+
+    @Test
+    fun projectsSidewaysAndVerticalTranslationToTheCursorWithoutIntrinsics() {
+        for (camera in listOf(PointerRay(-0.12, 0.08, -1.5), PointerRay(0.12, -0.08, -1.5))) {
+            val sample = observe(camera).copy(intrinsics = null)
+            val target = checkNotNull(readOpticalScreen(sample, display)?.aim)
+            assertEquals(960.0 + camera.x * 1920.0, target.x, 0.00001)
+            assertEquals(540.0 + camera.y * 1920.0, target.y, 0.00001)
+        }
+    }
+
+    @Test
+    fun usesTheRenderedReticleCenterAndDoesNotClampAnOffscreenTarget() {
+        val sample = observe(PointerRay(0.0, 0.0, -1.5))
+        val rotated = OpticalPreviewTransform(0.0, -1.0 / 960, 1.0, 1.0 / 1280, 0.0, -0.05)
+        val target = checkNotNull(readOpticalScreen(sample.copy(previewTransform = rotated), display)?.aim)
+        assertEquals(960.0 + 0.05 * 1280 * 1.5 / 900 * 1920, target.x, 0.00001)
+        assertEquals(540.0, target.y, 0.00001)
+        val outside = checkNotNull(readOpticalScreen(observe(PointerRay(0.54, 0.0, -1.5)), display))
+        assertNotNull(outside.outline)
+        assertNull(outside.aim)
+    }
+
+    @Test
+    fun allowsTrackingButWithholdsClickWhenTheAlignmentPointMakesAimUncertain() {
+        val center = checkNotNull(readOpticalScreen(observe(PointerRay(0.0, 0.0, -1.2)), display))
+        assertTrue(center.preciseAim)
+        val edge = checkNotNull(readOpticalScreen(observe(PointerRay(0.4, 0.2, -1.2)), display))
+        assertNotNull(edge.aim)
+        assertFalse(edge.preciseAim)
     }
 
     @Test

@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="pointer_map_title">Aim angles · %1$d × %2$d</string>
-    <string name="pointer_map_angle_only">Measures angles. Phone position is unmeasured.</string>
+    <string name="pointer_map_angle_only">This mode measures aim angles. Rotate the phone to point at each corner.</string>
+    <string name="pointer_map_optical_hint">This mode measures aim angles. To move the cursor by sliding the phone, open Monitor through camera.</string>
     <string name="pointer_map_plot">Aim angle chart. Recorded corners: %1$d of 4.</string>
     <string name="pointer_map_legend">Number: recorded corner · Crosshair: current aim</string>
     <string name="pointer_map_legend_rejected">× Rejected · Crosshair: current aim</string>

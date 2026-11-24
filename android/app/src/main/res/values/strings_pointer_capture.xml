@@ -5,8 +5,8 @@
     <string name="pointer_capture_corner_bottom_right">Bottom-right corner</string>
     <string name="pointer_capture_corner_bottom_left">Bottom-left corner</string>
     <string name="pointer_capture_step">%1$d of 4 · %2$s</string>
-    <string name="pointer_capture_upper">Rest your elbow and hold the phone screen up. Aim the top edge at the mark, tilting it up as needed.</string>
-    <string name="pointer_capture_lower">Keep your elbow in place and the screen up. Aim the top edge lower, towards the bottom mark.</string>
+    <string name="pointer_capture_upper">Keep your elbow on its support and the screen up. Turn the phone left or right like a compass needle, then aim the top edge at the mark.</string>
+    <string name="pointer_capture_lower">Keep your elbow in place and the screen up. Turn the phone toward the mark and tilt the top edge down.</string>
     <string name="pointer_capture_repeated">This aim is too close to the reading for “%1$s”. Aim the top edge at the current mark and record it again.</string>
     <string name="pointer_capture_no_height">The aim is still too high. Lower the top edge towards the bottom-right mark and record it again.</string>
     <string name="pointer_capture_shape_invalid">The four readings do not form a monitor outline. Aim at the current mark and record it again.</string>

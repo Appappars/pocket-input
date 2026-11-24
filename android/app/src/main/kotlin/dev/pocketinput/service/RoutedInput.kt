@@ -238,14 +238,22 @@ internal class RoutedInput(context: Context, private val update: (LinkSnapshot) 
         if (route == ControlRoute.HID) hid.selfTest(onResult) else onResult(false)
     }
 
-    fun beginCalibration(mode: Int, display: Int) =
-        pointerCommand(AgentWire.CALIB_BEGIN, bytes(mode, display))
+    fun beginCalibration(mode: Int, display: Int, sessionId: Long? = null) =
+        pointerCommand(AgentWire.CALIB_BEGIN, bytes(mode, display), sessionId)
+
+    fun beginOpticalControl(display: Int, sessionId: Long, onResult: (Boolean) -> Unit): Boolean {
+        if (geometry?.opticalControl != true) return false
+        val connection = activeAgent(sessionId) ?: return false
+        return connection.enqueue(listOf(AgentWire.Command(AgentWire.CALIB_BEGIN, bytes(4, display))), sessionId) { accepted ->
+            main.post { onResult(accepted && link.sessionId == sessionId) }
+        }
+    }
 
     fun calibrationCorner(corner: Int, yaw: Int, pitch: Int) =
         pointerCommand(AgentWire.CALIB_CORNER, bytes(corner, yaw, yaw shr 8, pitch, pitch shr 8))
 
-    fun endCalibration(status: Int, residual: Int) =
-        pointerCommand(AgentWire.CALIB_END, bytes(status, residual, residual shr 8))
+    fun endCalibration(status: Int, residual: Int, sessionId: Long? = null) =
+        pointerCommand(AgentWire.CALIB_END, bytes(status, residual, residual shr 8), sessionId)
 
     fun recenter(dx: Int, dy: Int, src: Int) =
         pointerCommand(AgentWire.RECENTER, bytes(dx, dx shr 8, dy, dy shr 8, src))
@@ -260,14 +268,33 @@ internal class RoutedInput(context: Context, private val update: (LinkSnapshot) 
         return activeAgent()?.tap(1, move) == true
     }
 
+    fun opticalMotion(x: Int, y: Int, display: Int, sessionId: Long): Boolean {
+        val move = absoluteCommand(x, y, display, droppable = true) ?: return false
+        val until = System.nanoTime() / 1_000_000L + 120
+        return activeAgent(sessionId)?.enqueue(listOf(move), sessionId, opticalUntil = until) == true
+    }
+
+    fun opticalClick(x: Int, y: Int, display: Int, sessionId: Long): Boolean {
+        val move = absoluteCommand(x, y, display, droppable = false) ?: return false
+        val until = System.nanoTime() / 1_000_000L + 120
+        return activeAgent(sessionId)?.tap(1, move, expected = sessionId, opticalUntil = until) == true
+    }
+
+    fun cancelOpticalInput(sessionId: Long) {
+        activeAgent(sessionId)?.cancelOpticalInput(sessionId)
+    }
+
     private fun absoluteCommand(x: Int, y: Int, display: Int, droppable: Boolean): AgentWire.Command? {
         val monitor = geometry?.displays?.firstOrNull { it.id == display } ?: return null
         if (x !in 0 until monitor.width || y !in 0 until monitor.height) return null
         return AgentWire.absolute(x, y, display, droppable)
     }
 
-    private fun pointerCommand(type: Int, payload: ByteArray): Boolean =
-        pointerAvailable && activeAgent()?.enqueue(listOf(AgentWire.Command(type, payload))) == true
+    private fun pointerCommand(type: Int, payload: ByteArray, sessionId: Long? = null): Boolean {
+        if (!pointerAvailable) return false
+        val connection = activeAgent(sessionId) ?: return false
+        return connection.enqueue(listOf(AgentWire.Command(type, payload)), sessionId ?: connection.snapshot.id)
+    }
 
     companion object {
         fun key(usage: Int, modifiers: Int = 0) = AgentWire.Command(AgentWire.KEY, bytes(modifiers, usage, 0))

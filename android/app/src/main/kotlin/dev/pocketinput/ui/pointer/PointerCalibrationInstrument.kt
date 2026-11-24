@@ -21,6 +21,7 @@ internal fun PointerCalibrationInstrument(
     live: PointerSample?,
     rejected: PointerRay?,
     marker: Int,
+    opticalControl: Boolean,
     modifier: Modifier,
 ) {
     var showLevel by remember { mutableStateOf(false) }
@@ -33,7 +34,7 @@ internal fun PointerCalibrationInstrument(
         if (showLevel) {
             PointerLevel(live?.levelReading(), content)
         } else {
-            PointerCalibrationMap(display, accepted, live, rejected, marker, content)
+            PointerCalibrationMap(display, accepted, live, rejected, marker, opticalControl, content)
         }
     }
 }

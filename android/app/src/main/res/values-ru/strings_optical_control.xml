@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="optical_control_observing">Режим наблюдения</string>
+    <string name="optical_control_show_qr">Уместите QR-код целиком в кадре и наведите перекрестие на монитор, чтобы включить управление курсором.</string>
+    <string name="optical_control_observing_ready">QR-код в кадре. Включите управление курсором, когда будете готовы.</string>
+    <string name="optical_control_starting">Включаем управление курсором</string>
+    <string name="optical_control_keep_qr">Держите QR-код в кадре и направляйте перекрестие на монитор.</string>
+    <string name="optical_control_tracking">Управление курсором включено</string>
+    <string name="optical_control_aim">Держите QR-код в кадре. Цельтесь перекрестием, сдвигая, поднимая или опуская телефон.</string>
+    <string name="optical_control_outside">Перекрестие вне монитора</string>
+    <string name="optical_control_aim_on_screen">Направьте перекрестие обратно на монитор. Держите QR-код в кадре.</string>
+    <string name="optical_control_lost">Камера потеряла QR-код</string>
+    <string name="optical_control_find_qr">Верните QR-код целиком в кадр, чтобы продолжить.</string>
+    <string name="optical_control_sending">Отправляем движение в Windows</string>
+    <string name="optical_control_confirmed">Windows подтвердила движение курсора</string>
+    <string name="optical_control_no_confirmation">Windows не подтвердила движение</string>
+    <string name="optical_control_diagnostics">Проверьте строку «Указка» в диагностике Pocket Input на ПК.</string>
+    <string name="optical_control_start">Управлять курсором</string>
+    <string name="optical_control_stop">Остановить</string>
+    <string name="optical_control_fix_aim">Для щелчка задержите перекрестие на цели. Если кнопка недоступна, подойдите ближе к QR-коду.</string>
+</resources>

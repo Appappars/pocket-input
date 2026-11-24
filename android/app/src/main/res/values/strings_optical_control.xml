@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="optical_control_observing">Camera preview</string>
+    <string name="optical_control_show_qr">Frame the entire QR code and aim the crosshair at the monitor to start controlling the cursor.</string>
+    <string name="optical_control_observing_ready">The QR code is in view. Start controlling the cursor when ready.</string>
+    <string name="optical_control_starting">Starting cursor control</string>
+    <string name="optical_control_keep_qr">Keep the QR code in view and the crosshair on the monitor.</string>
+    <string name="optical_control_tracking">Cursor control is on</string>
+    <string name="optical_control_aim">Keep the QR code in view. Slide, raise, or lower the phone to aim the crosshair.</string>
+    <string name="optical_control_outside">Crosshair is outside the monitor</string>
+    <string name="optical_control_aim_on_screen">Aim the crosshair back at the monitor. Keep the QR code in view.</string>
+    <string name="optical_control_lost">Camera lost the QR code</string>
+    <string name="optical_control_find_qr">Bring the entire QR code back into view to resume.</string>
+    <string name="optical_control_sending">Sending movement to Windows</string>
+    <string name="optical_control_confirmed">Windows confirmed cursor movement</string>
+    <string name="optical_control_no_confirmation">Windows has not confirmed movement</string>
+    <string name="optical_control_diagnostics">Check the Pointer status in Pocket Input diagnostics on Windows.</string>
+    <string name="optical_control_start">Control the cursor</string>
+    <string name="optical_control_stop">Stop control</string>
+    <string name="optical_control_fix_aim">Hold the crosshair on the target to click. If the button stays disabled, move closer to the QR code.</string>
+</resources>

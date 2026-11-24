@@ -9,6 +9,11 @@ import dev.pocketinput.ui.pointer.PointerMotion
 import dev.pocketinput.ui.pointer.PointerPoint
 import dev.pocketinput.ui.pointer.PointerRay
 import dev.pocketinput.ui.pointer.checkPointerCorner
+import dev.pocketinput.ui.pointer.optical.OpticalObservation
+import dev.pocketinput.ui.pointer.optical.OpticalPoint
+import dev.pocketinput.ui.pointer.optical.OpticalPreviewTransform
+import dev.pocketinput.ui.pointer.optical.opticalFinderPositions
+import dev.pocketinput.ui.pointer.optical.readOpticalScreen
 import dev.pocketinput.ui.pointer.spatial.SpatialFrame
 import dev.pocketinput.ui.pointer.spatial.SpatialPose
 import dev.pocketinput.ui.pointer.spatial.projectSpatialPointer
@@ -37,6 +42,12 @@ class PointerLoopbackTest {
     fun cameraPointerMovesVerticallyWithoutChangingOrientationThroughThePythonInputWorker() = loopback(
         listOf("ABS 13111 28040", "ABS 13111 22355", "ABS 13111 33560"),
         Drive::calibrateSpatialAndMove,
+    )
+
+    @Test
+    fun opticalPointerMovesAcrossTheSecondaryMonitorWithoutTurningThePhone() = loopback(
+        listOf("ABS 9178 28695", "ABS 13111 28695", "ABS 17044 28695", "ABS 17044 22410"),
+        Drive::trackOpticalMarker,
     )
 
     private fun loopback(expected: List<String>, drive: (Drive) -> Unit) {
@@ -77,6 +88,44 @@ class PointerLoopbackTest {
         private val snapshots = LinkedBlockingQueue<AgentSession.Snapshot>()
         private val failure = LinkedBlockingQueue<AgentSession.Failure>()
         private val state = PointerCalibrationState()
+
+        fun trackOpticalMarker() {
+            AgentSession(channel, ByteArray(16) { it.toByte() }, { snapshots.add(it) }, { failure.add(it) }).use { agent ->
+                agent.start()
+                val ready = checkNotNull(await { it.geometry?.feedback == PointerFeedback.NEEDS_CALIBRATION }.geometry)
+                assertTrue(ready.opticalControl)
+                val display = ready.displays.single { !it.primary }
+                send(agent, AgentWire.CALIB_BEGIN, 3, display.id)
+                await { it.geometry?.feedback == PointerFeedback.CALIBRATING }
+                val armed = LinkedBlockingQueue<Boolean>()
+                assertTrue(agent.enqueue(
+                    listOf(AgentWire.Command(AgentWire.CALIB_BEGIN, bytes(4, display.id))),
+                    complete = { armed.add(it) },
+                ))
+                assertEquals(true, armed.poll(5, TimeUnit.SECONDS))
+                await { it.geometry?.feedback == PointerFeedback.READY }
+
+                val finders = checkNotNull(opticalFinderPositions(display))
+                val preview = OpticalPreviewTransform(0.001, 0.0, 0.0, 0.0, 0.001, 0.0)
+                val motion = PointerMotion()
+                val positions = listOf(-0.15 to 0.01, 0.0 to 0.01, 0.15 to 0.01, 0.15 to -0.08)
+                positions.forEachIndexed { index, (right, down) ->
+                    val now = (index + 1) * 33_000_000L
+                    val points = finders.map { (x, y) ->
+                        OpticalPoint(500 + 700 * (x - right) / 1.5, 500 + 700 * (y - down) / 1.5)
+                    }
+                    val frame = OpticalObservation(now, 1000, 1000, points, preview, null)
+                    val position = checkNotNull(readOpticalScreen(frame, display)?.aim)
+                    motion.offer(position, now, display) { x, y, monitor ->
+                        agent.enqueue(listOf(AgentWire.absolute(x, y, monitor, droppable = true)))
+                    }
+                    awaitInputFence(agent)
+                }
+                await { it.geometry?.feedback == PointerFeedback.MOVEMENT_APPLIED }
+                send(agent, AgentWire.CALIB_END, 1, 0, 0)
+                await { it.geometry?.feedback == PointerFeedback.NEEDS_CALIBRATION }
+            }
+        }
 
         fun calibrateSpatialAndMove() {
             val key = ByteArray(16) { it.toByte() }

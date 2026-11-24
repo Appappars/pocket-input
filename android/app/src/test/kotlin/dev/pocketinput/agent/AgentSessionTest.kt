@@ -67,6 +67,36 @@ class AgentSessionTest {
     }
 
     @Test
+    fun opticalMotionAndPressAreDiscardedOnTrackingLossOrExpiryBehindAnAck() {
+        for (cancel in listOf(true, false)) {
+            val channel = FakeChannel()
+            val snapshots = LinkedBlockingQueue<AgentSession.Snapshot>()
+            val key = ByteArray(16) { it.toByte() }
+            AgentSession(channel, key.copyOf(), { snapshots.add(it) }, {}).use { agent ->
+                agent.start()
+                channel.authenticate(key)
+                val caps = 15 or AgentWire.CAP_POINTER_FEEDBACK or AgentWire.CAP_POINTER_OPTICAL
+                channel.send(AgentWire.HELLO, bytes(1, 2, caps))
+                channel.send(AgentWire.STATUS, bytes(0, 0))
+                channel.send(AgentWire.GEOMETRY, bytes(0x80, 7, 0x38, 4, 0, 3))
+                val geometry = checkNotNull(await(snapshots) { it.geometry != null }.geometry)
+                assertTrue(geometry.opticalControl)
+                val fence = channel.expect(AgentWire.MODIFIERS)
+                val deadline = if (cancel) Long.MAX_VALUE else Long.MIN_VALUE
+                assertTrue(agent.enqueue(listOf(AgentWire.absolute(90, 90, 0, true)), opticalUntil = deadline))
+                assertTrue(agent.tap(1, AgentWire.absolute(120, 100, 0, false), opticalUntil = deadline))
+                if (cancel) agent.cancelOpticalInput(geometry.sessionId)
+                channel.ack(fence)
+                channel.ack(channel.expect(AgentWire.BUTTON))
+                val release = channel.expect(AgentWire.BUTTON)
+                assertArrayEquals(bytes(0, 1, 0, 0), release.payload)
+                channel.ack(release)
+                assertNull(channel.next(40))
+            }
+        }
+    }
+
+    @Test
     fun orderedUnicodeFragmentsRetryAndAreNotCarriedAcrossAnInputGeneration() {
         val channel = FakeChannel()
         val snapshots = LinkedBlockingQueue<AgentSession.Snapshot>()

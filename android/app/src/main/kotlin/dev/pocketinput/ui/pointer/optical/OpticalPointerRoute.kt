@@ -54,14 +54,20 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.pocketinput.R
 import dev.pocketinput.service.RoutedInput
+import dev.pocketinput.ui.pointer.PointerAim
 import dev.pocketinput.ui.pointer.PointerDisplay
 import dev.pocketinput.ui.pointer.PointerDisplayChooser
 import dev.pocketinput.ui.pointer.PointerFeedback
 import dev.pocketinput.ui.pointer.PointerGeometry
+import dev.pocketinput.ui.pointer.PointerMotion
+import dev.pocketinput.ui.pointer.PointerStatus
 import dev.pocketinput.ui.pointer.spatial.findActivity
 import dev.pocketinput.ui.pointer.spatial.spatialMarkerSide
+import dev.pocketinput.ui.pointer.trackingStatus
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
+
+private const val FRESH_FRAME_MS = 160L
 
 @Composable
 internal fun OpticalPointerRoute(transport: RoutedInput, geometry: PointerGeometry?, onClose: () -> Unit) {
@@ -111,14 +117,42 @@ private fun OpticalPointerControls(
     var expired by remember { mutableStateOf(false) }
     var reading by remember { mutableStateOf<OpticalScreenReading?>(null) }
     var lastObservation by remember { mutableStateOf(0L) }
+    var activating by remember { mutableStateOf<Any?>(null) }
+    var controlling by remember { mutableStateOf(false) }
+    var activationFailed by remember { mutableStateOf(false) }
+    var freshAim by remember { mutableStateOf(false) }
+    var sampleAvailable by remember { mutableStateOf(false) }
+    var steadyAim by remember { mutableStateOf(false) }
+    var receiptStatus by remember { mutableStateOf(PointerStatus.VERIFYING) }
+    val stabilizer = remember { OpticalStabilizer() }
+    var motion by remember { mutableStateOf(PointerMotion()) }
     val latestGeometry by rememberUpdatedState(geometry)
+    val sessionId = geometry.sessionId
 
-    fun connected() = transport.link.sessionId == geometry.sessionId
+    fun connected() = transport.link.sessionId == sessionId
+    fun recent(timestamp: Long) = SystemClock.elapsedRealtimeNanos() - timestamp in 0..FRESH_FRAME_MS * 1_000_000
+    fun inputReady() = when (latestGeometry.feedback) {
+        PointerFeedback.READY, PointerFeedback.MOVEMENT_APPLIED -> true
+        else -> false
+    }
+    fun clearAim() {
+        if (freshAim) transport.cancelOpticalInput(sessionId)
+        freshAim = false
+        sampleAvailable = false
+        steadyAim = false
+        motion.offer(null, SystemClock.elapsedRealtimeNanos(), display) { _, _, _ -> false }
+    }
     fun end() {
-        if (requested && connected()) transport.endCalibration(1, 0)
+        clearAim()
+        if (requested) transport.endCalibration(1, 0, sessionId)
         requested = false
         seenOnPc = false
+        activating = null
+        controlling = false
+        activationFailed = false
+        lastObservation = 0
         reading = null
+        stabilizer.reset()
     }
     val release by rememberUpdatedState { end() }
     DisposableEffect(lifecycle) {
@@ -132,11 +166,14 @@ private fun OpticalPointerControls(
             release()
         }
     }
-    LaunchedEffect(requested, geometry.feedback) {
+    LaunchedEffect(requested, geometry.feedback, activating, controlling) {
         if (!requested) return@LaunchedEffect
-        if (geometry.feedback == PointerFeedback.CALIBRATING) {
+        if (geometry.feedback == PointerFeedback.OPTICAL_EXPIRED) {
+            end()
+            expired = true
+        } else if (geometry.feedback == PointerFeedback.CALIBRATING) {
             seenOnPc = true
-        } else if (seenOnPc) {
+        } else if (seenOnPc && activating == null && !controlling) {
             end()
             expired = true
         }
@@ -153,8 +190,18 @@ private fun OpticalPointerControls(
     }
     LaunchedEffect(lastObservation) {
         if (lastObservation != 0L) {
-            delay(500)
+            delay(FRESH_FRAME_MS)
+            clearAim()
+            delay(340)
             reading = null
+        }
+    }
+    LaunchedEffect(controlling) {
+        while (controlling) {
+            val link = latestGeometry
+            motion.observeReceipt(link.appliedAtNanos)
+            receiptStatus = trackingStatus(link, motion.aim, motion.awaitingReceiptSince, System.nanoTime())
+            delay(100)
         }
     }
 
@@ -162,19 +209,42 @@ private fun OpticalPointerControls(
     if (permission && cameraStatus != OpticalCameraStatus.CAMERA_ERROR) {
         Box(previewSize.fillMaxWidth().clipToBounds()) {
             OpticalCamera(
-                permissionGranted = true, onStatus = { cameraStatus = it },
+                permissionGranted = true,
+                onStatus = {
+                    cameraStatus = it
+                    if (it != OpticalCameraStatus.FOUND) clearAim()
+                },
                 onObservation = { observation ->
-                    val now = SystemClock.elapsedRealtimeNanos()
-                    if (requested && seenOnPc && latestGeometry.feedback == PointerFeedback.CALIBRATING &&
-                        now - observation.timestampNanos in 0..300_000_000L
+                    val feedback = latestGeometry.feedback
+                    if (requested && seenOnPc && (feedback == PointerFeedback.CALIBRATING || controlling) &&
+                        recent(observation.timestampNanos)
                     ) {
-                        reading = readOpticalScreen(observation, display)
-                        lastObservation = observation.timestampNanos
+                        val measured = readOpticalScreen(observation, display)
+                        val filtered = measured?.let { stabilizer.update(it, observation.timestampNanos) }
+                        if (filtered == null) {
+                            clearAim()
+                        } else {
+                            reading = filtered
+                            lastObservation = observation.timestampNanos
+                            val position = filtered.aim
+                            if (position == null) clearAim()
+                            sampleAvailable = filtered.outline != null
+                            freshAim = position != null
+                            steadyAim = position != null && filtered.preciseAim && measured?.aim?.let {
+                                it.distanceTo(position) <= minOf(display.width, display.height) * 0.008
+                            } == true
+                            if (position != null && controlling && connected() && inputReady()) {
+                                motion.offer(position, observation.timestampNanos, display) { x, y, monitor ->
+                                    transport.opticalMotion(x, y, monitor, sessionId)
+                                }
+                            }
+                        }
                     }
                 },
                 modifier = Modifier.matchParentSize(), refresh = refresh,
             )
             reading?.outline?.let { contour -> OpticalOutline(contour, Modifier.matchParentSize()) }
+            if (geometry.opticalControl && requested) OpticalReticle(Modifier.matchParentSize())
         }
     }
     val current = reading
@@ -191,6 +261,58 @@ private fun OpticalPointerControls(
     }
     Text(stringResource(status), style = MaterialTheme.typography.titleMedium,
         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+    if (geometry.opticalControl && requested && seenOnPc) {
+        val state = when {
+            activating != null -> OpticalControlState.STARTING
+            !controlling -> OpticalControlState.OBSERVING
+            !sampleAvailable || cameraStatus != OpticalCameraStatus.FOUND -> OpticalControlState.LOST
+            !freshAim -> OpticalControlState.OUTSIDE
+            receiptStatus == PointerStatus.WORKING -> OpticalControlState.CONFIRMED
+            receiptStatus == PointerStatus.NO_RECEIPT || receiptStatus == PointerStatus.REJECTED -> OpticalControlState.NO_CONFIRMATION
+            receiptStatus == PointerStatus.VERIFYING -> OpticalControlState.SENDING
+            else -> OpticalControlState.TRACKING
+        }
+        OpticalControlPanel(
+            state = state,
+            canStart = freshAim && cameraStatus == OpticalCameraStatus.FOUND && recent(lastObservation),
+            canClick = controlling && inputReady() && steadyAim && cameraStatus == OpticalCameraStatus.FOUND &&
+                motion.aim != PointerAim.REJECTED && motion.clickPosition() != null,
+            showClickHint = controlling && freshAim && !steadyAim,
+            onStart = start@{
+                if (activating != null || controlling || !freshAim || !connected() ||
+                    cameraStatus != OpticalCameraStatus.FOUND || !recent(lastObservation)
+                ) return@start
+                val token = Any()
+                activating = token
+                activationFailed = false
+                val queued = transport.beginOpticalControl(display.id, sessionId) { accepted ->
+                    if (activating === token && requested) {
+                        activating = null
+                        if (accepted && connected()) {
+                            motion = PointerMotion()
+                            receiptStatus = PointerStatus.VERIFYING
+                            controlling = true
+                        } else {
+                            activationFailed = true
+                        }
+                    }
+                }
+                if (!queued) {
+                    activating = null
+                    activationFailed = true
+                }
+            },
+            onClick = {
+                if (connected() && controlling && inputReady() && steadyAim &&
+                    cameraStatus == OpticalCameraStatus.FOUND && motion.aim != PointerAim.REJECTED
+                ) {
+                    motion.clickPosition()?.let { (x, y) -> transport.opticalClick(x, y, display.id, sessionId) }
+                }
+            },
+            onStop = { end() },
+        )
+    }
+    if (activationFailed) Text(stringResource(R.string.optical_pointer_control_failed), color = MaterialTheme.colorScheme.error)
     if (current != null && (current.outline != null || current.phone != null)) OpticalPosition(current.phone)
     when {
         !permission -> Button(onClick = {
@@ -206,16 +328,30 @@ private fun OpticalPointerControls(
             cameraStatus = OpticalCameraStatus.STARTING
             refresh++
         }) { Text(stringResource(R.string.spatial_pointer_retry)) }
-        requested -> OutlinedButton(onClick = { end() }) { Text(stringResource(R.string.optical_pointer_hide)) }
+        requested -> if (!controlling && activating == null) {
+            OutlinedButton(onClick = { end() }) { Text(stringResource(R.string.optical_pointer_hide)) }
+        }
         else -> Button(
-            enabled = cameraStatus != OpticalCameraStatus.STARTING && geometry.feedback != PointerFeedback.CALIBRATING,
+            enabled = cameraStatus != OpticalCameraStatus.STARTING &&
+                geometry.feedback != PointerFeedback.CALIBRATING && geometry.feedback != PointerFeedback.OPTICAL_EXPIRED,
             onClick = {
-                if (connected() && transport.beginCalibration(3, display.id)) {
+                if (connected() && transport.beginCalibration(3, display.id, sessionId)) {
                     requested = true
                     expired = false
                 }
             },
         ) { Text(stringResource(R.string.spatial_pointer_start)) }
+    }
+}
+
+@Composable
+private fun OpticalReticle(modifier: Modifier) {
+    Canvas(modifier) {
+        val radius = 13.dp.toPx()
+        drawLine(Color.Black, center - Offset(radius, 0f), center + Offset(radius, 0f), 5.dp.toPx())
+        drawLine(Color.Black, center - Offset(0f, radius), center + Offset(0f, radius), 5.dp.toPx())
+        drawLine(Color.White, center - Offset(radius, 0f), center + Offset(radius, 0f), 2.dp.toPx())
+        drawLine(Color.White, center - Offset(0f, radius), center + Offset(0f, radius), 2.dp.toPx())
     }
 }
 

@@ -17,9 +17,10 @@ internal data class PointerGeometry(
     val appliedAtNanos: Long? = null,
     val spatialPointer: Boolean = false,
     val opticalReference: Boolean = false,
+    val opticalControl: Boolean = false,
 )
 
-internal enum class PointerFeedback { NEEDS_CALIBRATION, CALIBRATING, READY, MOVEMENT_APPLIED }
+internal enum class PointerFeedback { NEEDS_CALIBRATION, CALIBRATING, READY, MOVEMENT_APPLIED, OPTICAL_EXPIRED }
 
 internal enum class CenterCheck { ACCEPT, RETRY, RESTART }
 

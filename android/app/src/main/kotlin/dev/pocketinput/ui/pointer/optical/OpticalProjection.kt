@@ -1,6 +1,7 @@
 package dev.pocketinput.ui.pointer.optical
 
 import dev.pocketinput.ui.pointer.PointerDisplay
+import dev.pocketinput.ui.pointer.PointerPoint
 import dev.pocketinput.ui.pointer.PointerRay
 import dev.pocketinput.ui.pointer.solvePointerEquations
 import dev.pocketinput.ui.pointer.spatial.spatialMarkerSide
@@ -12,6 +13,8 @@ internal data class OpticalPhonePosition(val right: Double, val down: Double, va
 internal data class OpticalScreenReading(
     val outline: List<OpticalPoint>?,
     val phone: OpticalPhonePosition?,
+    val aim: PointerPoint? = null,
+    val preciseAim: Boolean = false,
 )
 
 internal fun readOpticalScreen(observation: OpticalObservation, display: PointerDisplay): OpticalScreenReading? {
@@ -34,10 +37,49 @@ internal fun readOpticalScreen(observation: OpticalObservation, display: Pointer
     val outline = observation.previewTransform?.let { transform ->
         bufferOutline.map(transform::map).takeIf { points -> points.all { it.x in -16.0..16.0 && it.y in -16.0..16.0 } }
     }
-    val phone = estimatePhonePosition(h, observation)?.takeIf {
-        observation.intrinsics != null || inferredPoseIsStable(positions, observation, it)
+    val transform = observation.previewTransform
+    val aim = transform?.let { reticleTarget(h, observation, display, it) }?.takeIf {
+        it.x in 0.0..(display.width - 1.0) && it.y in 0.0..(display.height - 1.0)
     }
-    return OpticalScreenReading(outline, phone)
+    val variants by lazy { alignmentVariants(positions, observation) }
+    val phone = estimatePhonePosition(h, observation)?.takeIf { pose ->
+        observation.intrinsics != null || variants.all { variant ->
+            val shifted = variant?.let { estimatePhonePosition(it, observation) }
+            shifted != null && abs(shifted.right - pose.right) <= 0.12 && abs(shifted.down - pose.down) <= 0.12 &&
+                abs(shifted.distance - pose.distance) <= pose.distance * 0.20
+        }
+    }
+    val precise = aim != null && variants.all { variant ->
+        val shifted = variant?.let { reticleTarget(it, observation, display, transform) }
+        shifted != null && shifted.distanceTo(aim) <= minOf(display.width, display.height) * 0.025
+    }
+    return OpticalScreenReading(outline, phone, aim, precise)
+}
+
+private fun reticleTarget(
+    h: DoubleArray,
+    observation: OpticalObservation,
+    display: PointerDisplay,
+    transform: OpticalPreviewTransform,
+): PointerPoint? {
+    val det = transform.xx * transform.yy - transform.xy * transform.yx
+    if (!det.isFinite() || abs(det) < 1e-12) return null
+    val px = 0.5 - transform.offsetX
+    val py = 0.5 - transform.offsetY
+    val u = (transform.yy * px - transform.xy * py) / (det * observation.width)
+    val v = (transform.xx * py - transform.yx * px) / (det * observation.height)
+    if (u !in 0.0..1.0 || v !in 0.0..1.0) return null
+    val a = h[0] - u * h[6]
+    val b = h[1] - u * h[7]
+    val c = h[3] - v * h[6]
+    val d = h[4] - v * h[7]
+    val determinant = a * d - b * c
+    if (!determinant.isFinite() || abs(determinant) < 1e-6) return null
+    val right = u - h[2]
+    val down = v - h[5]
+    val x = display.width / 2.0 + display.width * (right * d - b * down) / determinant
+    val y = display.height / 2.0 + display.width * (a * down - right * c) / determinant
+    return PointerPoint(x, y)
 }
 
 private fun fitObservation(positions: List<OpticalPoint>, observation: OpticalObservation): DoubleArray? {
@@ -57,19 +99,12 @@ private val alignmentOffsets = listOf(
     OpticalPoint(-0.8, 0.0), OpticalPoint(0.8, 0.0), OpticalPoint(0.0, -0.8), OpticalPoint(0.0, 0.8),
 )
 
-private fun inferredPoseIsStable(
-    positions: List<OpticalPoint>,
-    observation: OpticalObservation,
-    reference: OpticalPhonePosition,
-): Boolean {
+private fun alignmentVariants(positions: List<OpticalPoint>, observation: OpticalObservation): List<DoubleArray?> {
     val alignment = observation.points.last()
     // The smaller alignment target can shift by one pixel between otherwise identical detections.
-    return alignmentOffsets.all { offset ->
+    return alignmentOffsets.map { offset ->
         val shifted = OpticalPoint(alignment.x + offset.x, alignment.y + offset.y)
-        val h = fitObservation(positions, observation.copy(points = observation.points.take(3) + shifted))
-        val pose = h?.let { estimatePhonePosition(it, observation) }
-        pose != null && abs(pose.right - reference.right) <= 0.12 && abs(pose.down - reference.down) <= 0.12 &&
-            abs(pose.distance - reference.distance) <= reference.distance * 0.20
+        fitObservation(positions, observation.copy(points = observation.points.take(3) + shifted))
     }
 }
 
