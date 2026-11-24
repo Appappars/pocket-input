@@ -92,6 +92,57 @@ class Controller:
         self.reason = 1
 
 
+@pytest.mark.parametrize("minor", [5, 6])
+def test_practice_targets_require_protocol_minor_six(minor):
+    controller = Controller()
+    controller.backend.monitors = lambda: [Monitor(0, 0, 1920, 1080, True, ("monitor",), 0)]
+    shown = []
+    controller.marker.show = lambda *point: shown.append(point)
+    device = SimpleNamespace(key=bytes(range(16)), name="practice")
+    endpoints = socket.socketpair()
+    pc, phone = map(SocketStream, endpoints)
+
+    def serve():
+        with suppress(EOFError, ProtocolError):
+            session(pc, device, controller)
+
+    worker = threading.Thread(target=serve, daemon=True)
+    worker.start()
+    try:
+        reader, writer = Reader(phone), Writer(phone)
+
+        def receive(kind):
+            deadline = monotonic() + 2
+            while (frame := reader.until(reader.frame, deadline)).kind != kind:
+                assert frame.kind != Kind.ERROR
+            return frame.data
+
+        challenge = reader.until(lambda: reader.exact(28), monotonic() + 2)
+        nonce = bytes(range(16, 32))
+        phone.write(auth_record(1, nonce, auth_tag(device.key, b"android", "rfcomm", challenge[4:20], nonce)))
+        reader.until(lambda: reader.exact(28), monotonic() + 2)
+        writer.send(Kind.HELLO, bytes((1, minor, CAP_INPUT | CAP_POINTER | CAP_STATUS)))
+        assert receive(Kind.HELLO)[1] == minor
+        receive(Kind.GEOMETRY)
+        writer.send(Kind.CAL_RESTORE, bytes(2))
+        assert receive(Kind.ACK) == b"\x01\x00\x00"
+        writer.send(Kind.CAL_BEGIN, b"\x05\x00")
+        if minor == 5:
+            assert receive(Kind.ERROR) == bytes((Error.TYPE, Kind.CAL_BEGIN))
+            assert not shown
+        else:
+            assert receive(Kind.ANCHOR) == struct.pack("<HHBB", 518, 291, 0, 10)
+            assert receive(Kind.ACK) == b"\x02\x00\x00"
+            assert shown == [(518, 291)]
+    finally:
+        with suppress(OSError):
+            endpoints[1].shutdown(socket.SHUT_WR)
+        worker.join(2)
+        for endpoint in endpoints:
+            endpoint.close()
+        controller.lane.close()
+
+
 def test_bluetooth_session_delivers_unicode_once_and_releases_owned_input_on_eof():
     controller = Controller()
     key = bytes(range(16))
@@ -215,7 +266,8 @@ def test_pointer_calibration_confirms_applied_movement_only_to_capable_peer(feed
         writer.send(Kind.CAL_END, b"\x00\x00\x00")
         expect(Kind.ACK, b"\x06\x00\x00")
         pointer_status(PointerState.READY)
-        assert controller.backend.events == []
+        assert controller.backend.events == [Event("absolute", 32785, 32798)]
+        assert movement_receipts == []
 
         writer.send(Kind.ABS, struct.pack("<HHBB", 1919, 1079, 0, 0))
         pointer_status(PointerState.MOVEMENT_APPLIED)
@@ -231,7 +283,7 @@ def test_pointer_calibration_confirms_applied_movement_only_to_capable_peer(feed
                 pytest.fail(f"Unexpected idle frame {frame.kind}")
         writer.send(Kind.KEY, b"\x00\x04\x00")
         expect(Kind.ACK, b"\x09\x00\x00")
-        assert controller.backend.events[0] == Event("absolute", 65535, 65535)
+        assert controller.backend.events[1] == Event("absolute", 65535, 65535)
 
         controller.reason = 3
         expect(Kind.STATUS, b"\x01\x03")

@@ -7,10 +7,10 @@ from pocketinput.injector import (
     Event,
     InjectionFailure,
     Injector,
-    InputSession,
     Monitor,
     absolute_position,
 )
+from pocketinput.input_session import InputSession
 from pocketinput.protocol import Error, Frame, Kind, PointerState, ProtocolError
 
 
@@ -59,8 +59,59 @@ def test_absolute_position_accounts_for_negative_desktop_origin():
     assert absolute_position(monitors, 0, 1919, 1079) == (65535, 65535)
 
 
+@pytest.mark.parametrize("display", [0, 1])
+def test_calibration_and_recenter_move_only_to_the_selected_monitor_center(display):
+    backend = Backend()
+    anchors = []
+    marker = SimpleNamespace(show=lambda x, y: anchors.append((x, y)), hide=lambda: True)
+    monitors = [Monitor(0, 0, 1920, 1080, True), Monitor(-1279, -100, 1279, 1023)]
+    pointer = InputSession(Injector(backend), monitors, marker, multi_display=True)
+    screen = monitors[display]
+    x, y = screen.width // 2, screen.height // 2
+    center_event = Event("absolute", *absolute_position(monitors, display, x, y))
+
+    def handle(kind, data):
+        return pointer.handle(Frame(kind, 0, data), None)
+
+    handle(Kind.CAL_BEGIN, bytes((0, display)))
+    for step in range(4):
+        handle(Kind.CAL_CORNER, bytes((step, 0, 0, 0, 0)))
+    assert anchors[-1] == (screen.left + x, screen.top + y)
+    assert backend.events == []
+    handle(Kind.CAL_END, bytes(3))
+    assert backend.events == [center_event]
+
+    handle(Kind.CAL_BEGIN, bytes((1, display)))
+    assert anchors[-1] == (screen.left + x, screen.top + y)
+    handle(Kind.RECENTER, bytes(5))
+    assert backend.events == [center_event]
+    handle(Kind.CAL_END, bytes(3))
+    assert backend.events == [center_event, center_event]
+
+    handle(Kind.CAL_BEGIN, bytes((1, display)))
+    handle(Kind.RECENTER, bytes(5))
+    handle(Kind.CAL_END, b"\x01\x00\x00")
+    handle(Kind.CAL_RESTORE, bytes((1 - display, 0)))
+    assert backend.events == [center_event, center_event]
+
+
+def test_calibration_is_not_accepted_if_center_movement_fails():
+    backend = Backend()
+    marker = SimpleNamespace(show=lambda *_: None, hide=lambda: True)
+    pointer = InputSession(Injector(backend), [Monitor(0, 0, 1920, 1080, True)], marker)
+    pointer.handle(Frame(Kind.CAL_BEGIN, 0, bytes(2)), None)
+    for step in range(4):
+        pointer.handle(Frame(Kind.CAL_CORNER, 0, bytes((step, 0, 0, 0, 0))), None)
+    backend.limit = 0
+
+    with pytest.raises(InjectionFailure):
+        pointer.handle(Frame(Kind.CAL_END, 0, bytes(3)), None)
+    assert pointer.calibrated_displays == set()
+    assert backend.events == []
+
+
 def test_pointer_feedback_requires_calibration_and_a_successful_move_on_that_display(caplog):
-    caplog.set_level(logging.INFO, logger="pocketinput.injector")
+    caplog.set_level(logging.INFO, logger="pocketinput.input_session")
     backend = Backend()
     monitors = [Monitor(0, 0, 1920, 1080, True), Monitor(1920, 0, 1920, 1080)]
     marker = SimpleNamespace(show=lambda *_: None, hide=lambda: True)
@@ -144,6 +195,84 @@ def test_spatial_calibration_validates_completion_and_cancellation():
     with pytest.raises(ProtocolError) as error:
         handle(Kind.CAL_BEGIN, b"\x02\x00")
     assert error.value.code == Error.LENGTH
+
+
+@pytest.mark.parametrize("finish", ["applied", "cancelled", "timeout"])
+def test_practice_shows_eight_monitor_relative_targets_and_preserves_calibrated_displays(finish):
+    backend = Backend()
+    shown, hidden = [], []
+    monitor = Monitor(-1200, -800, 1001, 801)
+    marker = SimpleNamespace(show=lambda *xy: shown.append(xy), hide=lambda: hidden.append(True))
+    pointer = InputSession(Injector(backend), [Monitor(0, 0, 1920, 1080, True), monitor], marker, multi_display=True)
+
+    def handle(kind, data):
+        return pointer.handle(Frame(kind, 0, data), None)
+
+    for display in (0, 1):
+        handle(Kind.CAL_RESTORE, bytes((display, 0)))
+    handle(Kind.BUTTON, b"\x01\x01\x00\x00")
+    anchor = handle(Kind.CAL_BEGIN, b"\x05\x01")
+    assert pointer.reported_pointer_state == PointerState.CALIBRATING
+
+    handle(Kind.ABS, struct.pack("<HHBB", 500, 400, 1, 0))
+    handle(Kind.MOVE, b"\x10\x10")
+    handle(Kind.WHEEL, b"\x00\x01")
+    handle(Kind.BUTTON, b"\x03\x02\x00\x00")
+    handle(Kind.BUTTON, b"\x00\x01\x00\x00")
+    assert backend.events == [Event("button", 0, 1), Event("button", 0, 0)]
+
+    for kind, payload in (
+        (Kind.CAL_BEGIN, bytes(2)),
+        (Kind.CAL_CORNER, bytes((11, 0, 0, 0, 0))),
+        (Kind.CAL_END, bytes(3)),
+    ):
+        with pytest.raises(ProtocolError) as error:
+            handle(kind, payload)
+        assert error.value.code == Error.BUSY
+
+    if finish == "applied":
+        for flag, (x, y) in enumerate(
+            [(270, 216), (170, 280), (730, 216), (830, 280),
+             (730, 584), (830, 520), (270, 584), (170, 520)], start=10,
+        ):
+            assert anchor == (Kind.ANCHOR, struct.pack("<HHBB", x, y, 1, flag))
+            assert shown[-1] == (monitor.left + x, monitor.top + y)
+            anchor = handle(Kind.CAL_CORNER, bytes((flag, 0, 0, 0, 0)))
+        assert anchor is None
+        assert len(shown) == 8
+        assert hidden
+        handle(Kind.CAL_END, bytes(3))
+    elif finish == "cancelled":
+        handle(Kind.CAL_END, b"\x01\x00\x00")
+    else:
+        pointer.finish_calibration(accepted=False, reason="timeout")
+
+    assert pointer.step is None
+    assert hidden
+    assert pointer.calibrated_displays == {0, 1}
+    for display in (0, 1):
+        handle(Kind.ABS, struct.pack("<HHBB", 500, 400, display, 0))
+        assert pointer.reported_pointer_state == PointerState.MOVEMENT_APPLIED
+
+
+def test_practice_requires_ordinary_calibration_on_the_selected_monitor():
+    marker = SimpleNamespace(show_spatial=lambda *_: None, hide=lambda: True)
+    monitors = [Monitor(0, 0, 1920, 1080, True), Monitor(-1280, 0, 1280, 1024)]
+    pointer = InputSession(Injector(Backend()), monitors, marker, multi_display=True)
+
+    def handle(kind, data):
+        return pointer.handle(Frame(kind, 0, data), None)
+
+    for display in (0, 1):
+        with pytest.raises(ProtocolError) as error:
+            handle(Kind.CAL_BEGIN, bytes((5, display)))
+        assert error.value.code == Error.BUSY
+    handle(Kind.CAL_BEGIN, b"\x02\x00")
+    handle(Kind.CAL_END, bytes(3))
+    for display in (0, 1):
+        with pytest.raises(ProtocolError) as error:
+            handle(Kind.CAL_BEGIN, bytes((5, display)))
+        assert error.value.code == Error.BUSY
 
 
 @pytest.mark.parametrize("multi_display", [True, False])

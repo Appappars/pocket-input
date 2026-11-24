@@ -9,7 +9,8 @@ from dataclasses import dataclass
 from queue import Empty, SimpleQueue
 
 from .display_layout import display_layout_digest
-from .injector import OPTICAL_STEPS, InjectionFailure, InputSession
+from .injector import InjectionFailure
+from .input_session import OPTICAL_STEPS, InputSession
 from .pairing import PAIR_READY
 from .protocol import (
     CAP_INPUT,
@@ -22,6 +23,7 @@ from .protocol import (
     CAP_TEXT,
     MOTION,
     POINTER,
+    PRACTICE_MODE,
     RELIABLE,
     Error,
     Kind,
@@ -386,7 +388,7 @@ def session(stream, device, controller, *, confirm_pairing=None, pairing_cancell
             if frame.kind == Kind.CAL_BEGIN:
                 mode = frame.data[0]
                 if ((mode == 2 and not pointer_spatial) or (mode in (3, 4) and not pointer_optical)
-                        or (mode == 4 and minor < 2)):
+                        or (mode == 4 and minor < 2) or (mode == PRACTICE_MODE and minor < 6)):
                     raise ProtocolError(Error.TYPE, frame.kind)
             if frame.kind == Kind.TEXT and not caps & CAP_TEXT:
                 raise ProtocolError(Error.TYPE, Kind.TEXT)
