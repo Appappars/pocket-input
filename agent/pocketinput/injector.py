@@ -11,6 +11,7 @@ from .protocol import Error, Kind, PointerState, ProtocolError, TextChunks
 LOG = logging.getLogger(__name__)
 FIRST_MOTION_WAIT_S = 5
 SPATIAL_MARKER_STEP = 7
+OPTICAL_MARKER_STEP = 8
 
 # USB keyboard page 0x07 to Win32 set-1 scan codes, including E0-prefixed keys.
 SCANS = {
@@ -139,11 +140,14 @@ class Injector:
         if any(result):
             self.send([Event("move", *result)])
 
-    def click(self, data: bytes) -> None:
+    def click(self, data: bytes, *, releases_only: bool = False) -> None:
         target, changed, _, mods = data
         if (target | changed) & ~0x1F:
             raise ProtocolError(Error.LENGTH, Kind.BUTTON)
-        self.set_mods(mods)
+        if releases_only:
+            target &= sum(1 << bit for bit in range(5) if ("button", bit) in self.held)
+        else:
+            self.set_mods(mods)
         self.send([
             Event("button", bit, int(bool(target & (1 << bit))))
             for bit in range(5)
@@ -222,15 +226,16 @@ class InputSession:
         self.step = step
         return Kind.ANCHOR, struct.pack("<HHBB", x, y, self.display, step)
 
-    def spatial_marker(self):
+    def reference_marker(self, step):
         monitor = self.monitors[self.display]
         side = min(480, min(monitor.width, monitor.height) * 2 // 5)
         if side < 80:
             raise ProtocolError(Error.LENGTH, Kind.CAL_BEGIN)
         x = monitor.left + (monitor.width - side) // 2
         y = monitor.top + (monitor.height - side) // 2
-        self.marker.show_spatial(x, y, side)
-        self.step = SPATIAL_MARKER_STEP
+        show = self.marker.show_spatial if step == SPATIAL_MARKER_STEP else self.marker.show_optical
+        show(x, y, side)
+        self.step = step
 
     def finish_calibration(self, *, accepted: bool, reason: str = "rejected") -> None:
         if self.marker.hide() is False:
@@ -263,6 +268,8 @@ class InputSession:
         kind, data = frame.kind, frame.data
         if self.text.pending and kind != Kind.TEXT:
             raise ProtocolError(Error.BUSY, Kind.TEXT)
+        if self.step == OPTICAL_MARKER_STEP and kind in {Kind.MOVE, Kind.MOVE16, Kind.ABS, Kind.WHEEL}:
+            return None
         if kind in {Kind.MOVE, Kind.MOVE16}:
             self.injector.move(*struct.unpack("<bb" if kind == Kind.MOVE else "<hh", data), settings)
         elif kind == Kind.ABS:
@@ -280,7 +287,7 @@ class InputSession:
                     self.reported_other_display = True
                     LOG.info("pointer_movement_applied_without_matching_calibration")
         elif kind == Kind.BUTTON:
-            self.injector.click(data)
+            self.injector.click(data, releases_only=self.step == OPTICAL_MARKER_STEP)
         elif kind == Kind.WHEEL:
             self.injector.wheel(data)
         elif kind == Kind.KEY:
@@ -293,18 +300,22 @@ class InputSession:
                 self.injector.text(text, settings.inject_method)
         elif kind == Kind.CAL_BEGIN:
             mode, display = data
-            if mode not in {0, 1, 2} or display >= len(self.monitors):
+            if mode not in {0, 1, 2, 3} or display >= len(self.monitors):
                 raise ProtocolError(Error.LENGTH, kind)
             if mode == 1 and display != self.calibrated_display:
                 raise ProtocolError(Error.BUSY, kind)
+            if self.step is not None and (mode == 3 or self.step == OPTICAL_MARKER_STEP):
+                raise ProtocolError(Error.BUSY, kind)
             self.display = display
             if self.step is None:
-                LOG.info("pointer_calibration_started mode=%s", ("full", "recenter", "spatial")[mode])
+                LOG.info("pointer_calibration_started mode=%s", ("full", "recenter", "spatial", "optical")[mode])
             self.pointer_state = PointerState.CALIBRATING
             # Android times out the full calibration at 90 s and then sends cancel.
             self.calibration_deadline = time.monotonic() + 95
             if mode == 2:
-                return self.spatial_marker()
+                return self.reference_marker(SPATIAL_MARKER_STEP)
+            if mode == 3:
+                return self.reference_marker(OPTICAL_MARKER_STEP)
             return self.target(0 if mode == 0 else 5)
         elif kind == Kind.CAL_CORNER:
             if self.step not in {0, 1, 2, 3} or data[0] != self.step:
@@ -315,6 +326,8 @@ class InputSession:
                 raise ProtocolError(Error.BUSY, kind)
             self.step = 6
         elif kind == Kind.CAL_END:
+            if self.step == OPTICAL_MARKER_STEP and data[0] != 0 and data != b"\x01\x00\x00":
+                raise ProtocolError(Error.LENGTH, kind)
             if data[0] == 0:
                 if self.step not in {4, 6, SPATIAL_MARKER_STEP}:
                     raise ProtocolError(Error.BUSY, kind)

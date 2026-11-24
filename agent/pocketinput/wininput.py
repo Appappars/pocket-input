@@ -7,6 +7,7 @@ from ctypes import wintypes as wt
 from pathlib import Path
 
 from .injector import InjectionFailure, Monitor
+from .optical_marker import optical_image
 
 DWORD_PTR = ct.c_size_t
 LRESULT = ct.c_ssize_t
@@ -332,7 +333,7 @@ SUBCLASS = api(user32, "SetWindowLongPtrW" if ct.sizeof(ct.c_void_p) == 8 else "
 CALL_PROC = api(user32, "CallWindowProcW", LRESULT, ct.c_void_p, wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM)
 CALL_WINDOW = api(user32, "SendMessageTimeoutW", LRESULT, wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM,
                   wt.UINT, wt.UINT, ct.POINTER(DWORD_PTR))
-MARK_SHOW, MARK_HIDE, MARK_SPATIAL = 0x8001, 0x8002, 0x8003
+MARK_SHOW, MARK_HIDE, MARK_BITMAP = 0x8001, 0x8002, 0x8003
 WM_PAINT = 0x000F
 INVALIDATE = api(user32, "InvalidateRect", wt.BOOL, wt.HWND, ct.POINTER(wt.RECT), wt.BOOL)
 UPDATE_WINDOW = api(user32, "UpdateWindow", wt.BOOL, wt.HWND)
@@ -364,9 +365,14 @@ def load_spatial_bitmap(side):
         with Image.open(Path(__file__).with_name("spatial_marker.png")) as source:
             if source.format != "PNG" or source.width != source.height:
                 raise InjectionFailure
-            pixels = source.convert("RGBA").resize((side, side), Image.Resampling.NEAREST).tobytes("raw", "BGRA")
+            return _top_down_bitmap(source.resize((side, side), Image.Resampling.NEAREST))
     except OSError:
         raise InjectionFailure from None
+
+
+def _top_down_bitmap(image):
+    side = image.width
+    pixels = image.convert("RGBA").tobytes("raw", "BGRA")
     header = BitmapHeader(size=ct.sizeof(BitmapHeader), width=side, height=-side, planes=1, bits=32)
     return header, ct.create_string_buffer(pixels)
 
@@ -390,7 +396,7 @@ class CalibrationMarker:
             LAYER(window, 0, 240, 2)
             return POSITION(window, ct.c_void_p(-1), ct.c_int(first).value - 13,
                             ct.c_int(second).value - 13, 27, 27, 0x0050)
-        if message == MARK_SPATIAL:
+        if message == MARK_BITMAP:
             return self._show_bitmap(window, ct.c_int(first).value, ct.c_int(second).value)
         if message == MARK_HIDE:
             if first == self.marker_generation:
@@ -462,11 +468,17 @@ class CalibrationMarker:
             raise InjectionFailure
 
     def show_spatial(self, x, y, side):
+        self._show_reference(x, y, load_spatial_bitmap(side))
+
+    def show_optical(self, x, y, side):
+        self._show_reference(x, y, _top_down_bitmap(optical_image(side)))
+
+    def _show_reference(self, x, y, bitmap):
         self._ensure_window()
         self.marker_generation += 1
-        self.pending_bitmap = load_spatial_bitmap(side)
+        self.pending_bitmap = bitmap
         try:
-            if not self._call(MARK_SPATIAL, x, y):
+            if not self._call(MARK_BITMAP, x, y):
                 raise InjectionFailure
         finally:
             self.pending_bitmap = None

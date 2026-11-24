@@ -146,6 +146,53 @@ def test_spatial_calibration_validates_completion_and_cancellation():
     assert error.value.code == Error.LENGTH
 
 
+def test_optical_reference_never_commits_a_calibration_and_preserves_other_display():
+    backend = Backend()
+    references = []
+    marker = SimpleNamespace(show_spatial=lambda *_: None, show_optical=lambda *bounds: references.append(bounds),
+                             hide=lambda: True)
+    monitors = [Monitor(0, 0, 1920, 1080, True), Monitor(-1366, -100, 1366, 801)]
+    pointer = InputSession(Injector(backend), monitors, marker)
+
+    def handle(kind, data):
+        return pointer.handle(Frame(kind, 0, data), None)
+
+    handle(Kind.CAL_BEGIN, b"\x02\x00")
+    handle(Kind.CAL_END, bytes(3))
+    motion = struct.pack("<HHBB", 960, 540, 0, 0)
+    handle(Kind.ABS, motion)
+    prior_motion = pointer.last_pointer_motion
+    handle(Kind.BUTTON, b"\x01\x01\x00\x00")
+    assert handle(Kind.CAL_BEGIN, b"\x03\x01") is None
+    assert references == [(-843, 140, 320)]
+    handle(Kind.ABS, motion)
+    handle(Kind.MOVE, b"\x10\x10")
+    handle(Kind.MOVE16, b"\x10\x00\x10\x00")
+    handle(Kind.WHEEL, b"\x00\x01")
+    handle(Kind.BUTTON, b"\x03\x02\x00\x00")
+    assert len(backend.events) == 2
+    handle(Kind.BUTTON, b"\x02\x01\x00\x00")
+    assert backend.events[1:] == [Event("button", 0, 1), Event("button", 0, 0)]
+
+    for kind, payload, reason in (
+        (Kind.CAL_BEGIN, b"\x00\x00", Error.BUSY),
+        (Kind.CAL_END, bytes(3), Error.BUSY),
+        (Kind.CAL_END, b"\x02\x00\x00", Error.LENGTH),
+        (Kind.CAL_END, b"\x01\x01\x00", Error.LENGTH),
+    ):
+        with pytest.raises(ProtocolError) as error:
+            handle(kind, payload)
+        assert error.value.code == reason
+
+    handle(Kind.CAL_END, b"\x01\x00\x00")
+    assert pointer.step is None
+    assert pointer.calibrated_display == 0
+    assert pointer.last_pointer_motion == prior_motion
+    handle(Kind.ABS, motion)
+    assert len(backend.events) == 4
+    assert pointer.pointer_state == PointerState.MOVEMENT_APPLIED
+
+
 def test_unicode_prints_lowercase_and_surrogates_after_suspending_modifiers():
     backend = Backend()
     injector = Injector(backend)

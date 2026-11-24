@@ -14,6 +14,7 @@ from pocketinput.protocol import (
     CAP_POINTER,
     CAP_POINTER_FEEDBACK,
     CAP_POINTER_LIVE,
+    CAP_POINTER_OPTICAL,
     CAP_POINTER_SPATIAL,
     CAP_STATUS,
     CAP_TEXT,
@@ -110,11 +111,11 @@ def test_bluetooth_session_delivers_unicode_once_and_releases_owned_input_on_eof
         thread = threading.Thread(target=serve, args=(pc,), daemon=True)
         thread.start()
         reader, writer = Reader(phone), Writer(phone)
-        challenge = reader.exact(28)
+        challenge = reader.until(lambda: reader.exact(28), monotonic() + 2)
         win_nonce = challenge[4:20]
         android_nonce = bytes(range(16, 32))
         phone.write(auth_record(1, android_nonce, auth_tag(key, b"android", "rfcomm", win_nonce, android_nonce)))
-        proof = reader.exact(28)
+        proof = reader.until(lambda: reader.exact(28), monotonic() + 2)
         assert proof[20:] == auth_tag(key, b"windows", "rfcomm", win_nonce, android_nonce)
         assert controller.backend.events == []
 
@@ -188,10 +189,10 @@ def test_pointer_calibration_confirms_applied_movement_only_to_capable_peer(feed
             if feedback:
                 expect(Kind.POINTER_STATUS, bytes((state, 0)))
 
-        challenge = reader.exact(28)
+        challenge = reader.until(lambda: reader.exact(28), monotonic() + 2)
         windows_nonce, android_nonce = challenge[4:20], bytes(range(16, 32))
         phone.write(auth_record(1, android_nonce, auth_tag(device.key, b"android", "rfcomm", windows_nonce, android_nonce)))
-        reader.exact(28)
+        reader.until(lambda: reader.exact(28), monotonic() + 2)
         caps = CAP_INPUT | CAP_STATUS | CAP_POINTER
         if feedback:
             caps |= CAP_POINTER_FEEDBACK
@@ -245,10 +246,11 @@ def test_pointer_calibration_confirms_applied_movement_only_to_capable_peer(feed
         controller.lane.close()
 
 
-@pytest.mark.parametrize(("medium", "spatial", "feedback"),
+@pytest.mark.parametrize(("medium", "offered", "feedback"),
                          [("rfcomm", True, True), ("rfcomm", False, True), ("rfcomm", True, False), ("ble", True, True)])
-def test_spatial_calibration_acknowledges_marker_without_anchor_and_hides_it_on_lock(medium, spatial, feedback):
-    negotiated = medium == "rfcomm" and spatial and feedback
+@pytest.mark.parametrize("mode", [2, 3])
+def test_reference_marker_acknowledges_without_anchor_and_hides_on_lock(medium, offered, feedback, mode):
+    negotiated = medium == "rfcomm" and offered and feedback
     controller = Controller()
     controller.backend.monitors = lambda: [Monitor(-2560, -1440, 2560, 1440, True)]
     shown = []
@@ -259,6 +261,7 @@ def test_spatial_calibration_acknowledges_marker_without_anchor_and_hides_it_on_
         hidden.clear()
 
     controller.marker.show_spatial = show_spatial
+    controller.marker.show_optical = show_spatial
     controller.marker.hide = hidden.set
     device = SimpleNamespace(key=bytes(range(16)), name="test phone")
     endpoints = socket.socketpair()
@@ -294,21 +297,23 @@ def test_spatial_calibration_acknowledges_marker_without_anchor_and_hides_it_on_
         phone.write(auth_record(1, android_nonce, auth_tag(device.key, b"android", medium, windows_nonce, android_nonce)))
         reader.until(lambda: reader.exact(28), monotonic() + 2)
         caps = CAP_INPUT | CAP_STATUS | CAP_POINTER
+        option = CAP_POINTER_SPATIAL if mode == 2 else CAP_POINTER_OPTICAL
         if feedback:
             caps |= CAP_POINTER_FEEDBACK
-        if spatial:
-            caps |= CAP_POINTER_SPATIAL
+        if offered:
+            caps |= option
         writer.send(Kind.HELLO, bytes((1, 1, caps)))
         hello = next_frame()
         assert hello.kind == Kind.HELLO
-        assert bool(hello.data[2] & CAP_POINTER_SPATIAL) == (medium == "rfcomm")
+        assert bool(hello.data[2] & option) == (medium == "rfcomm")
         expect(Kind.STATUS, b"\x00\x00")
         if medium == "rfcomm":
             assert next_frame().kind == Kind.GEOMETRY
             if feedback:
                 expect(Kind.POINTER_STATUS, bytes((PointerState.NEEDS_CALIBRATION, 0)))
 
-        writer.send(Kind.CAL_BEGIN, b"\x02\x00")
+        begin = bytes((mode, 0))
+        writer.send(Kind.CAL_BEGIN, begin)
         if not negotiated:
             expect(Kind.ERROR, bytes((Error.TYPE, Kind.CAL_BEGIN)))
             worker.join(1)
@@ -320,16 +325,20 @@ def test_spatial_calibration_acknowledges_marker_without_anchor_and_hides_it_on_
         expect(Kind.POINTER_STATUS, bytes((PointerState.CALIBRATING, 0)))
         assert shown == [(-1520, -960, 480)]
         assert not hidden.is_set()
-        writer.send(Kind.CAL_END, bytes(3))
+        writer.send(Kind.CAL_END, bytes(3) if mode == 2 else b"\x01\x00\x00")
         expect(Kind.ACK, b"\x02\x00\x00")
-        expect(Kind.POINTER_STATUS, bytes((PointerState.READY, 0)))
+        complete = PointerState.READY if mode == 2 else PointerState.NEEDS_CALIBRATION
+        expect(Kind.POINTER_STATUS, bytes((complete, 0)))
         assert hidden.is_set()
 
-        writer.send(Kind.ABS, struct.pack("<HHBB", 2559, 1439, 0, 0))
-        expect(Kind.POINTER_STATUS, bytes((PointerState.MOVEMENT_APPLIED, 0)))
-        assert controller.backend.events == [Event("absolute", 65535, 65535)]
-        writer.send(Kind.CAL_BEGIN, b"\x02\x00")
-        expect(Kind.ACK, b"\x04\x00\x00")
+        if mode == 2:
+            writer.send(Kind.ABS, struct.pack("<HHBB", 2559, 1439, 0, 0))
+            expect(Kind.POINTER_STATUS, bytes((PointerState.MOVEMENT_APPLIED, 0)))
+            assert controller.backend.events == [Event("absolute", 65535, 65535)]
+        else:
+            assert not controller.backend.events
+        writer.send(Kind.CAL_BEGIN, begin)
+        expect(Kind.ACK, bytes((4 if mode == 2 else 3, 0, 0)))
         expect(Kind.POINTER_STATUS, bytes((PointerState.CALIBRATING, 0)))
         assert not hidden.is_set()
         controller.reason = 3
@@ -397,10 +406,10 @@ def test_new_pair_waits_for_phone_storage_confirmation(send_ready):
     worker.start()
     try:
         reader, writer = Reader(phone), Writer(phone)
-        challenge = reader.exact(28)
+        challenge = reader.until(lambda: reader.exact(28), monotonic() + 2)
         windows_nonce, android_nonce = challenge[4:20], bytes(range(16, 32))
         phone.write(auth_record(1, android_nonce, auth_tag(key, b"android", "rfcomm", windows_nonce, android_nonce)))
-        reader.exact(28)
+        reader.until(lambda: reader.exact(28), monotonic() + 2)
         writer.send(Kind.HELLO, bytes((1, 1, CAP_INPUT | CAP_STATUS)))
         assert reader.frame().kind == Kind.HELLO
         assert not confirmed.is_set()
