@@ -3,10 +3,12 @@ package dev.pocketinput.agent
 import dev.pocketinput.agent.AgentWire.bytes
 import dev.pocketinput.ui.pointer.PointerCalibration
 import dev.pocketinput.ui.pointer.PointerCalibrationState
+import dev.pocketinput.ui.pointer.PointerCornerCapture
 import dev.pocketinput.ui.pointer.PointerFeedback
 import dev.pocketinput.ui.pointer.PointerMotion
 import dev.pocketinput.ui.pointer.PointerPoint
 import dev.pocketinput.ui.pointer.PointerRay
+import dev.pocketinput.ui.pointer.checkPointerCorner
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -70,16 +72,27 @@ class PointerLoopbackTest {
                 assertEquals(1, display.id)
 
                 send(agent, AgentWire.CALIB_BEGIN, 0, display.id)
-                val corners = (0..3).map { step ->
+                val points = mutableListOf<PointerPoint>()
+                val rays = mutableListOf<PointerRay>()
+                var solved: PointerCalibration? = null
+                for (step in 0..3) {
                     val anchor = checkNotNull(await { it.anchor?.flags == step }.anchor)
-                    val ray = rayAt(anchor.point)
+                    if (step == 1) {
+                        val duplicate = checkPointerCorner(rays, points, rays.first(), anchor.point)
+                        assertEquals(PointerCornerCapture.Issue.Repeated(0), duplicate)
+                        assertEquals(anchor, agent.snapshot.anchor)
+                    }
+                    val ray = checkNotNull(rayAt(anchor.point).unit())
+                    val capture = checkPointerCorner(rays, points, ray, anchor.point) as PointerCornerCapture.Accepted
+                    solved = capture.model
                     val yaw = ray.yawHundredths()
                     val pitch = ray.pitchHundredths()
                     send(agent, AgentWire.CALIB_CORNER, step, yaw, yaw shr 8, pitch, pitch shr 8)
-                    anchor.point to ray
+                    points += anchor.point
+                    rays += ray
                 }
                 val target = checkNotNull(await { it.anchor?.flags == 4 }.anchor).point
-                val model = checkNotNull(PointerCalibration.fit(corners.map { it.second }, corners.map { it.first }))
+                val model = checkNotNull(solved)
                 assertEquals(0.0, checkNotNull(model.project(rayAt(target))).distanceTo(target), 0.01)
                 state.submit(display.id, model, afterAcceptance = 0)
                 send(agent, AgentWire.CALIB_END, 0, 0, 0)

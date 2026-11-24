@@ -55,6 +55,10 @@ internal data class PointerRay(val x: Double, val y: Double, val z: Double) {
     fun pitchHundredths(): Int = (atan2(z, hypot(x, y)) * 18_000 / PI).roundToInt()
 }
 
+private val minCornerDot = cos(PI / 90)
+
+internal fun cornersTooClose(first: PointerRay, second: PointerRay): Boolean = first.dot(second) > minCornerDot
+
 internal class PointerCalibration private constructor(
     private val plane: RayPlane,
     private val coefficients: DoubleArray,
@@ -81,7 +85,7 @@ internal class PointerCalibration private constructor(
             require(rays.size == 4 && targets.size == 4)
             val directions = rays.map { it.unit() ?: return null }
             for (index in directions.indices) {
-                if ((0 until index).any { directions[index].dot(directions[it]) > cos(PI / 90) }) return null
+                if ((0 until index).any { cornersTooClose(directions[index], directions[it]) }) return null
             }
             // Center the projection plane on the screen so its scale stays stable in any IMU frame.
             val forward = directions.reduce(PointerRay::plus).unit() ?: return null

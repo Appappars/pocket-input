@@ -39,6 +39,48 @@ class PointerCalibrationTest {
     }
 
     @Test
+    fun repeatedCaptureNamesThePreviousCornerBeforeFourPoints() {
+        val first = ray(corners[0])
+        val next = ray(corners[0] + PointerPoint(20.0, 0.0))
+        assertEquals(
+            PointerCornerCapture.Issue.Repeated(0),
+            checkPointerCorner(listOf(first), corners.take(1), next, corners[1]),
+        )
+        assertEquals(
+            PointerCornerCapture.Accepted(),
+            checkPointerCorner(listOf(first), corners.take(1), ray(corners[1]), corners[1]),
+        )
+    }
+
+    @Test
+    fun lowerCornerRequiresAChangeInHeightEvenAfterMovingSideways() {
+        val top = corners.take(2)
+        val upright = ray(corners[1] - PointerPoint(500.0, 0.0))
+        assertEquals(
+            PointerCornerCapture.Issue.NoHeight,
+            checkPointerCorner(top.map { ray(it) }, top, upright, corners[2]),
+        )
+        assertEquals(
+            PointerCornerCapture.Accepted(),
+            checkPointerCorner(top.map { ray(it) }, top, ray(corners[2]), corners[2]),
+        )
+    }
+
+    @Test
+    fun aBadFourthCaptureCanBeRetakenUsingTheSameFirstThreeCorners() {
+        val previous = corners.take(3)
+        val rays = previous.map { ray(it, rotation = PI / 2) }
+        val fourth = corners.last()
+        assertEquals(
+            PointerCornerCapture.Issue.InvalidShape,
+            checkPointerCorner(rays, previous, ray(center, rotation = PI / 2), fourth),
+        )
+        val accepted = checkPointerCorner(rays, previous, ray(fourth, rotation = PI / 2), fourth)
+            as PointerCornerCapture.Accepted
+        assertPoint(center, checkNotNull(accepted.model).project(ray(center, rotation = PI / 2)))
+    }
+
+    @Test
     fun alignsTranslatedPivotUsingSingleAnchorAndRejectsLargeCorrections() {
         val previous = fit()
         val shiftedRay = ray(center, pivotX = 1074.0, pivotY = 492.0)

@@ -13,7 +13,6 @@
     <string name="pointer_movement_applied">Windows confirmed cursor movement. Aim at the target and tap Click.</string>
     <string name="pointer_aim_at_screen">Aim at the monitor before clicking.</string>
     <string name="pointer_waiting_marker">Waiting for the mark on the monitor…</string>
-    <string name="pointer_aim_corner">Aim at the marked corner. Corner %1$d of 4.</string>
     <string name="pointer_aim_center">Aim at the center mark to check calibration.</string>
     <string name="pointer_aim_recenter">Aim at the mark to realign the pointer.</string>
     <string name="pointer_finishing">Waiting for Windows to finish calibration…</string>
@@ -30,7 +29,6 @@
     <string name="pointer_marker_timeout">Windows did not send the next mark. Try again.</string>
     <string name="pointer_calibration_timeout">Calibration timed out. Start again when ready.</string>
     <string name="pointer_sample_missing">Aim steadily at the mark and tap again.</string>
-    <string name="pointer_corners_invalid">Calibration could not distinguish the corners. Aim at each mark in order and try again.</string>
     <string name="pointer_center_retry">The center was off by %1$d px. Keep your elbow still and record the center again.</string>
     <string name="pointer_center_invalid">The center check missed the mark. Keep your elbow still and start calibration again.</string>
     <string name="pointer_shift_too_large">The pointer moved too far to recenter. Calibrate again.</string>

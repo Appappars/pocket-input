@@ -132,6 +132,7 @@ private fun PointerControls(
     var pending by remember { mutableStateOf<PendingCalibration?>(null) }
     val finishing = calibrationState.awaiting || pending != null
     var notice by remember { mutableStateOf<PointerNotice?>(null) }
+    var cornerIssue by remember(run?.started) { mutableStateOf<PointerCornerCapture.Issue?>(null) }
     var smooth by remember { mutableStateOf(true) }
     var sensorReady by remember { mutableStateOf(false) }
     val samples = remember { PointerSamples() }
@@ -239,6 +240,7 @@ private fun PointerControls(
         if (expected == null || target == null) return
         val sample = if (touchTime == null) samples.latest() else samples.at(touchTime)
         val ray = sample?.ray
+        cornerIssue = null
         if (ray == null) {
             notice = PointerNotice(R.string.pointer_sample_missing)
             return
@@ -255,15 +257,18 @@ private fun PointerControls(
                 finish(1, 0, null, PointerNotice(R.string.pointer_agent_unavailable))
             }
         } else if (expected.marker < 4) {
-            val rays = expected.rays + ray
-            val points = expected.points + target.point
-            val solved = if (rays.size == 4) PointerCalibration.fit(rays, points) else null
-            if (rays.size == 4 && solved == null) {
-                finish(2, 0, null, PointerNotice(R.string.pointer_corners_invalid))
-            } else if (onCorner(expected.marker, ray.yawHundredths(), ray.pitchHundredths())) {
-                run = expected.copy(afterRevision = target.revision, rays = rays, points = points, solved = solved)
-            } else {
-                finish(1, 0, null, PointerNotice(R.string.pointer_agent_unavailable))
+            when (val result = checkPointerCorner(expected.rays, expected.points, ray, target.point)) {
+                is PointerCornerCapture.Issue -> cornerIssue = result
+                is PointerCornerCapture.Accepted -> if (onCorner(expected.marker, ray.yawHundredths(), ray.pitchHundredths())) {
+                    run = expected.copy(
+                        afterRevision = target.revision,
+                        rays = expected.rays + ray,
+                        points = expected.points + target.point,
+                        solved = result.model,
+                    )
+                } else {
+                    finish(1, 0, null, PointerNotice(R.string.pointer_agent_unavailable))
+                }
             }
         } else {
             val error = expected.solved?.project(ray)?.distanceTo(target.point) ?: Double.POSITIVE_INFINITY
@@ -289,12 +294,13 @@ private fun PointerControls(
         else -> motionStatus
     }
     PointerStatusCard(status)
-    if (expected != null) {
+    if (expected != null && expected.marker in 0..3) {
+        PointerCaptureGuide(expected.marker, markerReady = target != null)
+    } else if (expected != null) {
         val instruction = when {
             target == null -> stringResource(R.string.pointer_waiting_marker)
             expected.marker == 5 -> stringResource(R.string.pointer_aim_recenter)
-            expected.marker == 4 -> stringResource(R.string.pointer_aim_center)
-            else -> stringResource(R.string.pointer_aim_corner, expected.marker + 1)
+            else -> stringResource(R.string.pointer_aim_center)
         }
         Text(
             instruction,
@@ -311,12 +317,18 @@ private fun PointerControls(
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         )
     }
+    if (expected != null) cornerIssue?.let { CornerCaptureFeedback(it) }
     when {
         finishing -> Unit
         expected != null -> {
             PointerLevel(level, Modifier.layoutId(PointerLevelSlot))
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                CaptureButton(sensorReady && resumed && target != null, ::capture)
+                key(target?.revision) {
+                    CaptureButton(sensorReady && resumed && target != null, ::capture)
+                }
+                if (cornerIssue == PointerCornerCapture.Issue.InvalidShape || cornerIssue == PointerCornerCapture.Issue.NoHeight) {
+                    TextButton(onClick = { start(0) }) { Text(stringResource(R.string.pointer_capture_restart)) }
+                }
                 TextButton(onClick = terminate) { Text(stringResource(R.string.pointer_cancel)) }
             }
         }
@@ -363,6 +375,23 @@ private fun PointerControls(
             }
         }
     }
+}
+
+@Composable
+private fun CornerCaptureFeedback(issue: PointerCornerCapture.Issue) {
+    val message = when (issue) {
+        is PointerCornerCapture.Issue.Repeated -> stringResource(
+            R.string.pointer_capture_repeated,
+            stringResource(pointerCaptureCornerLabel(issue.corner)),
+        )
+        PointerCornerCapture.Issue.NoHeight -> stringResource(R.string.pointer_capture_no_height)
+        PointerCornerCapture.Issue.InvalidShape -> stringResource(R.string.pointer_capture_shape_invalid)
+    }
+    Text(
+        message,
+        color = MaterialTheme.colorScheme.error,
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+    )
 }
 
 @Composable

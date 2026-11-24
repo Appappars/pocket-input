@@ -13,7 +13,6 @@
     <string name="pointer_movement_applied">Windows подтвердила движение курсора. Наведитесь на нужное место и нажмите «Щелчок».</string>
     <string name="pointer_aim_at_screen">Наведите указку на монитор перед щелчком.</string>
     <string name="pointer_waiting_marker">Ожидаем метку на мониторе…</string>
-    <string name="pointer_aim_corner">Наведите телефон на отмеченный угол. Угол %1$d из 4.</string>
     <string name="pointer_aim_center">Наведите телефон на метку в центре для проверки калибровки.</string>
     <string name="pointer_aim_recenter">Наведите телефон на метку, чтобы выровнять указку.</string>
     <string name="pointer_finishing">Ожидаем завершения калибровки в Windows…</string>
@@ -30,7 +29,6 @@
     <string name="pointer_marker_timeout">Windows не передала следующую метку. Попробуйте снова.</string>
     <string name="pointer_calibration_timeout">Время калибровки истекло. Начните заново.</string>
     <string name="pointer_sample_missing">Удерживайте телефон на метке и коснитесь кнопки ещё раз.</string>
-    <string name="pointer_corners_invalid">Не удалось различить углы. Наводите телефон на метки по порядку.</string>
     <string name="pointer_center_retry">Промах по центру составил %1$d пикс. Не смещайте локоть и зафиксируйте центр ещё раз.</string>
     <string name="pointer_center_invalid">Указка не попала в центральную метку. Не смещайте локоть и начните калибровку заново.</string>
     <string name="pointer_shift_too_large">Смещение слишком велико для выравнивания. Повторите калибровку.</string>
