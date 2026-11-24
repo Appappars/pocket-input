@@ -22,7 +22,7 @@ internal sealed interface TrackpadAction {
     data class Swipe(val direction: TrackpadMath.ThreeFinger) : TrackpadAction
 }
 
-internal enum class TrackpadSingleFinger { RELATIVE_MOTION, BUTTONS_ONLY }
+internal enum class TrackpadSingleFinger { RELATIVE_MOTION, BUTTONS_ONLY, VERTICAL_WHEEL }
 
 internal class TrackpadGestures(
     private val settings: SettingsState,
@@ -32,7 +32,7 @@ internal class TrackpadGestures(
     private val singleFinger: TrackpadSingleFinger = TrackpadSingleFinger.RELATIVE_MOTION,
     private val emit: (TrackpadAction) -> Unit,
 ) {
-    private enum class Mode { IDLE, TAP, POINTER, DRAG, TWO_FINGER, SWIPE, WAIT_FOR_UP }
+    private enum class Mode { IDLE, TAP, POINTER, DRAG, TWO_FINGER, SWIPE, WHEEL, WAIT_FOR_UP }
     private enum class TwoFingerGesture { UNDECIDED, PAN, ZOOM }
 
     private val motionScale = density * settings.sensitivity
@@ -73,8 +73,13 @@ internal class TrackpadGestures(
         ) downAtMs + settings.tapAndHoldMs else Long.MAX_VALUE
 
     fun onFrame(nowMs: Long, contacts: List<TrackpadContact>) {
-        suspendTapRecognitionWhileLatched()
         val active = contacts.filter { it.pressed }
+        if (singleFinger == TrackpadSingleFinger.VERTICAL_WHEEL) {
+            updateWheelStrip(active)
+            advance(nowMs)
+            return
+        }
+        suspendTapRecognitionWhileLatched()
         when (mode) {
             Mode.IDLE -> when (active.size) {
                 0 -> Unit
@@ -104,7 +109,7 @@ internal class TrackpadGestures(
 
     fun cancel() {
         if (dragging()) emit(TrackpadAction.Button.CANCEL_DRAG)
-        if (mode == Mode.TWO_FINGER) emit(TrackpadAction.CancelScroll)
+        if (mode == Mode.TWO_FINGER || mode == Mode.WHEEL) emit(TrackpadAction.CancelScroll)
         mode = Mode.IDLE
         motionX = 0f
         motionY = 0f
@@ -123,6 +128,28 @@ internal class TrackpadGestures(
         fingerIds = setOf(contact.id)
         start = contact.position
         previous = start
+    }
+
+    private fun updateWheelStrip(active: List<TrackpadContact>) {
+        if (active.isEmpty()) {
+            if (mode == Mode.WHEEL) panY.finishGesture()
+            mode = Mode.IDLE
+            return
+        }
+        if (mode == Mode.WAIT_FOR_UP) return
+        val finger = active.singleOrNull()
+        if (finger == null || mode == Mode.WHEEL && finger.id !in fingerIds) {
+            cancel()
+            mode = Mode.WAIT_FOR_UP
+        } else if (mode == Mode.IDLE) {
+            mode = Mode.WHEEL
+            fingerIds = setOf(finger.id)
+            previous = finger.position
+        } else {
+            val dy = finger.position.y - previous.y
+            panY.add(TrackpadMath.scrollUnits(dy, settings.scrollGain, settings.invertScroll))
+            previous = finger.position
+        }
     }
 
     private fun suspendTapRecognitionWhileLatched() {

@@ -324,6 +324,28 @@ class AgentSessionTest {
     fun consecutiveAbsoluteFramesShareOneWrite() = exerciseAbsolutePair()
 
     @Test
+    fun losingAimKeepsFreshWheelInputAndAnExpiredWheelIsNeverSent() {
+        val channel = FakeChannel()
+        val snapshots = LinkedBlockingQueue<AgentSession.Snapshot>()
+        val key = ByteArray(16) { it.toByte() }
+        AgentSession(channel, key, { snapshots.add(it) }, {}).use { agent ->
+            agent.start()
+            channel.authenticate(key)
+            channel.send(AgentWire.HELLO, bytes(1, 4, 15))
+            channel.send(AgentWire.STATUS, bytes(0, 0))
+            val id = await(snapshots) { it.id != 0L }.id
+            val fence = channel.expect(AgentWire.MODIFIERS)
+            fun wheel(units: Int) = AgentWire.Command(AgentWire.WHEEL, bytes(0, units))
+            assertTrue(agent.enqueue(listOf(wheel(1)), id, opticalUntil = Long.MIN_VALUE))
+            assertTrue(agent.enqueue(listOf(wheel(-2)), id, opticalUntil = Long.MAX_VALUE))
+            agent.cancelOpticalInput(id)
+            channel.ack(fence)
+            channel.ack(channel.expect(AgentWire.BUTTON))
+            assertArrayEquals(bytes(0, -2), channel.expect(AgentWire.WHEEL).payload)
+        }
+    }
+
+    @Test
     fun calibrationCancellationStillQueuesWhenKeyboardInputFillsTheQueue() {
         val channel = FakeChannel()
         val snapshots = LinkedBlockingQueue<AgentSession.Snapshot>()

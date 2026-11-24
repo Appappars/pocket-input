@@ -2,6 +2,9 @@
 <resources>
     <string name="pointer_touch_hint">Tap to click. Hold your finger down to drag.</string>
     <string name="pointer_touch_surface">Pointer touchpad</string>
+    <string name="pointer_scroll_strip">One-finger scrolling</string>
+    <string name="pointer_scroll_up">Scroll up</string>
+    <string name="pointer_scroll_down">Scroll down</string>
     <string name="pointer_touch_held">Left mouse button held</string>
     <string name="pointer_touch_hold">Hold left mouse button</string>
     <string name="pointer_touch_release">Release left mouse button</string>

@@ -2,6 +2,9 @@
 <resources>
     <string name="pointer_touch_hint">Коснитесь для щелчка. Удерживайте палец для перетаскивания.</string>
     <string name="pointer_touch_surface">Тачпад указки</string>
+    <string name="pointer_scroll_strip">Прокрутка одним пальцем</string>
+    <string name="pointer_scroll_up">Прокрутить вверх</string>
+    <string name="pointer_scroll_down">Прокрутить вниз</string>
     <string name="pointer_touch_held">Левая кнопка мыши удерживается</string>
     <string name="pointer_touch_hold">Удерживать левую кнопку мыши</string>
     <string name="pointer_touch_release">Отпустить левую кнопку мыши</string>

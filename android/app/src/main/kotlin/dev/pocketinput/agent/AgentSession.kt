@@ -134,7 +134,7 @@ internal class AgentSession(
 
     fun cancelOpticalInput(expected: Long) = synchronized(state) {
         if (expected == snapshot.id) queue.removeAll {
-            if (it.opticalUntil == null) false else {
+            if (it.opticalUntil == null || it.command.type == AgentWire.WHEEL) false else {
                 it.complete?.invoke(false)
                 true
             }

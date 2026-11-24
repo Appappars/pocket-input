@@ -28,6 +28,25 @@ internal fun RotationPointerPad(
     onFocusChangingInput: () -> Unit,
     modifier: Modifier,
 ) {
+    PointerPadWithScrollStrip(
+        sessionId, settings,
+        onScroll = { transport.pointerWheel(0, it, false, sessionId, validForMs = 120) },
+        onCancel = { transport.cancelPointerWheel(sessionId) },
+        modifier,
+    ) {
+        RotationClickSurface(transport, settings, tracking, sessionId, onFocusChangingInput, it)
+    }
+}
+
+@Composable
+private fun RotationClickSurface(
+    transport: RoutedInput,
+    settings: SettingsState,
+    tracking: RotationPointerTracking,
+    sessionId: Long,
+    onFocusChangingInput: () -> Unit,
+    modifier: Modifier,
+) {
     PointerTouchSurface(
         settings = settings,
         sessionId = sessionId,
@@ -46,9 +65,7 @@ internal fun RotationPointerPad(
             transport.cancelAimInput(sessionId)
             transport.releaseAimHold(sessionId)
         },
-        onWheel = { horizontal, vertical ->
-            if (tracking.clickPosition() != null) transport.pointerWheel(horizontal, vertical, false, sessionId)
-        },
+        onWheel = { horizontal, vertical -> transport.pointerWheel(horizontal, vertical, false, sessionId) },
         onZoom = { units ->
             if (tracking.clickPosition() != null) transport.pointerWheel(0, units, true, sessionId)
         },

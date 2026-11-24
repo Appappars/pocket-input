@@ -200,14 +200,14 @@ internal class RoutedInput(context: Context, private val update: (LinkSnapshot) 
         if (route == ControlRoute.HID) hid.zoom(units) else wheel(0, units, true)
     }
 
-    fun pointerWheel(horizontal: Int, vertical: Int, zoom: Boolean, sessionId: Long) =
-        wheel(horizontal, vertical, zoom, sessionId)
+    fun pointerWheel(horizontal: Int, vertical: Int, zoom: Boolean, sessionId: Long, validForMs: Long? = null) =
+        wheel(horizontal, vertical, zoom, sessionId, validForMs)
 
     fun cancelPointerWheel(sessionId: Long) {
         activeAgent(sessionId)?.cancelWheel()
     }
 
-    private fun wheel(horizontal: Int, vertical: Int, zoom: Boolean, sessionId: Long? = null) {
+    private fun wheel(horizontal: Int, vertical: Int, zoom: Boolean, sessionId: Long? = null, validForMs: Long? = null) {
         val active = activeAgent(sessionId) ?: return
         var x = horizontal
         var y = vertical
@@ -220,7 +220,8 @@ internal class RoutedInput(context: Context, private val update: (LinkSnapshot) 
             x -= dx
             y -= dy
         }
-        active.enqueue(commands, sessionId ?: active.snapshot.id)
+        val until = validForMs?.let { System.nanoTime() / 1_000_000L + it }
+        active.enqueue(commands, sessionId ?: active.snapshot.id, opticalUntil = until)
     }
 
     fun cancelScroll() {
