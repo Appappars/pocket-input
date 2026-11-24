@@ -28,6 +28,15 @@
     <string name="pointer_smoothing">Сглаживание движения</string>
     <string name="pointer_settings">Настройки указки</string>
     <string name="pointer_options">Настройки</string>
+    <string name="pointer_relative_mode">Аэромышь</string>
+    <string name="pointer_relative_active">Аэромышь включена</string>
+    <string name="pointer_relative_paused">Аэромышь на паузе</string>
+    <string name="pointer_relative_pause">Поставить наведение на паузу</string>
+    <string name="pointer_relative_resume">Продолжить наведение</string>
+    <string name="pointer_relative_hint">Коснитесь кнопки паузы для переключения. Удерживайте её, чтобы остановить наведение до отпускания.</string>
+    <string name="pointer_calibrated_mode">Наведение по калибровке</string>
+    <string name="pointer_reapply_saved">Применить сохранённую калибровку</string>
+    <string name="pointer_reapply_failed">Не удалось применить сохранённую калибровку.</string>
     <string name="pointer_practice_title">Тренировка точности</string>
     <string name="pointer_practice_step">Мишень %1$d из %2$d</string>
     <string name="pointer_practice_aim">Наведите верхний торец телефона на мишень на мониторе и нажмите «Замерить наведение».</string>

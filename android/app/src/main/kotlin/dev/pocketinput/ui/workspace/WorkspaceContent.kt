@@ -16,6 +16,7 @@ internal fun WorkspaceContent(
     calibration: PointerCalibrationState,
     showPointerKeyboard: Boolean,
     onLayoutChange: (String) -> Unit,
+    onRelativePointerChange: (Boolean) -> Unit,
     onOpenCamera: () -> Unit,
     onOpenOptical: () -> Unit,
     onConnect: () -> Unit,
@@ -32,6 +33,7 @@ internal fun WorkspaceContent(
             RotationPointerRoute(
                 transport, settings, transport.geometry, calibration,
                 onOpenCamera, onOpenOptical, onConnect, onFocusChangingInput, touchEnabled,
+                onRelativePointerChange,
             )
         }
     }

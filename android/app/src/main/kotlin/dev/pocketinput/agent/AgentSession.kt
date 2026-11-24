@@ -39,14 +39,7 @@ internal class AgentSession(
 
     enum class Failure { TRANSPORT, AUTHENTICATION, AUTHENTICATION_INTERRUPTED, PROTOCOL, INJECTION, PAIRING_STORAGE, STOPPED }
 
-    private data class Item(
-        val command: AgentWire.Command,
-        val complete: ((Boolean) -> Unit)? = null,
-        val opticalUntil: Long? = null,
-        val second: AgentWire.Command? = null,
-    )
-
-    private data class Pending(val item: Item, val frame: AgentWire.Frame, var sentAt: Long, var tries: Int = 1)
+    private data class Pending(val item: AgentInputItem, val frame: AgentWire.Frame, var sentAt: Long, var tries: Int = 1)
 
     private val closed = AtomicBoolean()
     private val state = Any()
@@ -55,7 +48,7 @@ internal class AgentSession(
         Thread(task, "PocketInput agent writer").apply { isDaemon = true }
     }
     private val received = AgentWire.ReceiveWindow()
-    private val queue = ArrayDeque<Item>()
+    private val queue = ArrayDeque<AgentInputItem>()
     private val displayLayout = AgentDisplayLayout { AgentWire.calibrationScope(key) }
     private var pending: Pending? = null
     private var seq = 0
@@ -64,6 +57,7 @@ internal class AgentSession(
     private var lastPacket = 0L
     private var activeDisables = false
     private var buttons = 0
+    private var sentButtons = 0
     private var aimPress: ((Boolean) -> Unit)? = null
     private var anchorRevision = 0L
     private var calibrationAccepted = 0L
@@ -85,23 +79,27 @@ internal class AgentSession(
         commands: List<AgentWire.Command>,
         expected: Long = snapshot.id,
         opticalUntil: Long? = null,
+        relativeButtons: Boolean = false,
         complete: ((Boolean) -> Unit)? = null,
     ): Boolean = synchronized(state) {
         if (!canEnqueue(expected)) return false
         if (commands.isEmpty()) return true
         if (commands.size > QUEUE_CAPACITY) return false
         val command = commands.singleOrNull()
-        if (command != null && complete == null && replaceMovement(command, opticalUntil)) return true
+        if (command != null && complete == null && queue.replaceMovement(command, opticalUntil, clock())) return true
         val capacity = if (command?.isCalibrationCancel() == true) QUEUE_CAPACITY + 1 else QUEUE_CAPACITY
         while (queue.size + commands.size > capacity && queue.removeFirstMovement()) {
             // Replace stale displacement before applying pressure to ordered input.
         }
         if (queue.size + commands.size > capacity) return false
+        val deadline = opticalUntil ?: if (relativeButtons) clock() + RELATIVE_BUTTON_LIFETIME else null
         commands.forEachIndexed { index, command ->
             // A release must still be sent if its press already left the queue.
             val release = command.type == AgentWire.BUTTON && u8(command.payload, 0) and u8(command.payload, 1) == 0
-            val expires = opticalUntil.takeUnless { release }
-            queue.addLast(Item(command, complete.takeIf { index == commands.lastIndex }, expires))
+            queue.addLast(AgentInputItem(
+                command, complete.takeIf { index == commands.lastIndex }, deadline.takeUnless { release },
+                relativeButtonPress = relativeButtons && command.type == AgentWire.BUTTON && !release,
+            ))
         }
         true
     }
@@ -117,7 +115,7 @@ internal class AgentSession(
             !first.pinnedAbsolute() || !second.pinnedAbsolute()) return false
         while (queue.size >= QUEUE_CAPACITY && queue.removeFirstMovement()) Unit
         if (queue.size >= QUEUE_CAPACITY) return false
-        queue.addLast(Item(first, delivered, deadline, second))
+        queue.addLast(AgentInputItem(first, delivered, deadline, second))
         true
     }
 
@@ -133,12 +131,20 @@ internal class AgentSession(
     }
 
     fun cancelOpticalInput(expected: Long) = synchronized(state) {
-        if (expected == snapshot.id) queue.removeAll {
-            if (it.opticalUntil == null || it.command.type == AgentWire.WHEEL) false else {
-                it.complete?.invoke(false)
-                true
-            }
-        }
+        if (expected == snapshot.id) queue.discard(AgentInputItem::aimedInput)
+    }
+
+    fun enqueueRelativePointerMotion(dx: Int, dy: Int, expected: Long, validForMs: Long = 100L): Boolean =
+        validForMs in 1L..100L && (dx != 0 || dy != 0) &&
+            enqueue(listOf(AgentWire.motion(dx, dy)), expected, clock() + validForMs)
+
+    fun cancelRelativePointerMotion(expected: Long) = synchronized(state) {
+        if (expected == snapshot.id) queue.removeAll { it.relativePointerMotion }
+        Unit
+    }
+
+    fun cancelRelativePointerButtons(expected: Long) = synchronized(state) {
+        if (expected == snapshot.id) queue.discard(AgentInputItem::relativeButtonPress)
     }
 
     fun cancelPointer(keepLeft: Boolean) = synchronized(state) {
@@ -153,6 +159,7 @@ internal class AgentSession(
         expected: Long = snapshot.id,
         move: AgentWire.Command? = null,
         opticalUntil: Long? = null,
+        relative: Boolean = false,
         delivered: ((Boolean) -> Unit)? = null,
     ): Boolean = synchronized(state) {
         if (!canEnqueue(expected)) return false
@@ -172,7 +179,7 @@ internal class AgentSession(
                 callback(accepted)
             }
         }
-        val queued = enqueue(listOfNotNull(move, button(target, changed)), expected, opticalUntil, report)
+        val queued = enqueue(listOfNotNull(move, button(target, changed)), expected, opticalUntil, relative, report)
         if (queued) {
             buttons = target
             if (pressed || changed and 1 != 0) aimPress = delivered
@@ -185,9 +192,10 @@ internal class AgentSession(
         move: AgentWire.Command? = null,
         expected: Long = snapshot.id,
         opticalUntil: Long? = null,
+        relative: Boolean = false,
     ): Boolean = synchronized(state) {
         if (aimPress != null || buttons and mask != 0) return false
-        enqueue(listOfNotNull(move, button(buttons or mask, mask), button(buttons, mask)), expected, opticalUntil)
+        enqueue(listOfNotNull(move, button(buttons or mask, mask), button(buttons, mask)), expected, opticalUntil, relative)
     }
 
     private fun failOnRefusedRelease(down: Boolean) {
@@ -201,27 +209,6 @@ internal class AgentSession(
 
     fun resetKeys() {
         if (!enqueue(listOf(AgentWire.Command(AgentWire.MODIFIERS, bytes(0, 255))))) failOnRefusedRelease(false)
-    }
-
-    private fun replaceMovement(command: AgentWire.Command, opticalUntil: Long?): Boolean {
-        val recent = queue.lastOrNull()?.command ?: return false
-        if (!command.droppable || !recent.droppable) return false
-        val absolute = command.type == AgentWire.ABSOLUTE
-        if (absolute != (recent.type == AgentWire.ABSOLUTE)) return false
-        val replacement = if (absolute) command else AgentWire.motion(
-            AgentWire.motionAxis(recent, 0) + AgentWire.motionAxis(command, 0),
-            AgentWire.motionAxis(recent, 1) + AgentWire.motionAxis(command, 1),
-        )
-        queue.removeLast()
-        queue.addLast(Item(replacement, opticalUntil = opticalUntil))
-        return true
-    }
-
-    private fun ArrayDeque<Item>.removeFirstMovement(): Boolean {
-        val index = indexOfFirst { it.command.droppable }
-        if (index < 0) return false
-        removeAt(index)
-        return true
     }
 
     private fun read() {
@@ -377,8 +364,8 @@ internal class AgentSession(
         lastPacket = clock()
         activeDisables = false
         val id = -generations.incrementAndGet()
-        queue.addLast(Item(AgentWire.Command(AgentWire.MODIFIERS, bytes(0, 255))))
-        queue.addLast(Item(button(0, 0x1F)))
+        queue.addLast(AgentInputItem(AgentWire.Command(AgentWire.MODIFIERS, bytes(0, 255))))
+        queue.addLast(AgentInputItem(button(0, 0x1F)))
         publish(snapshot.copy(id = id, blocked = null, geometry = null, anchor = null))
     }
 
@@ -405,7 +392,7 @@ internal class AgentSession(
     private fun sendQueued(now: Long) {
         var failed = false
         var unacknowledged = false
-        var pair: Item? = null
+        var pair: AgentInputItem? = null
         val generation: Long
         val frame = synchronized(state) {
             if (closed.get() || activeDisables || handshake) return
@@ -422,12 +409,14 @@ internal class AgentSession(
                     current.frame
                 }
             } else {
-                while (queue.firstOrNull()?.opticalUntil?.let { it <= now } == true) {
+                while (queue.firstOrNull()?.deadline?.let { it <= now } == true) {
                     queue.removeFirst().complete?.invoke(false)
                 }
                 val item = queue.removeFirstOrNull() ?: return
                 if (item.second != null) pair = item
-                nextFrame(item.command).also {
+                val command = item.command.withButtonChanges(sentButtons)
+                if (command.type == AgentWire.BUTTON) sentButtons = u8(command.payload, 0)
+                nextFrame(command).also {
                     if (item.command.reliable) pending = Pending(item, it, now)
                     else unacknowledged = true
                 }
@@ -472,6 +461,7 @@ internal class AgentSession(
         queue.forEach { it.complete?.invoke(false) }
         queue.clear()
         buttons = 0
+        sentButtons = 0
         aimPress = null
     }
 
@@ -492,6 +482,7 @@ internal class AgentSession(
         val generations = AtomicLong()
         const val QUEUE_CAPACITY = 256
         const val ACK_TIMEOUT = 250L
+        const val RELATIVE_BUTTON_LIFETIME = 120L
 
         fun clock() = System.nanoTime() / 1_000_000L
     }

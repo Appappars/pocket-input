@@ -33,22 +33,26 @@ internal fun rememberPointerCalibration(
     LaunchedEffect(state, proposal, accepted) {
         val previous = state.persistableCalibrations
         if (accepted != null && state.accept(accepted) && profile != null && state.persistableCalibrations != previous) {
-            state.saveFailed = !storage.save(profile.scope, profile.layout, state.persistableCalibrations)
+            state.recordSave(storage.save(profile.scope, profile.layout, state.persistableCalibrations))
         }
     }
-    LaunchedEffect(state, active, transport, state.restoreAttempt) {
+    val attempt = state.restoreAttempt
+    LaunchedEffect(state, active, transport, attempt) {
         if (!active || geometry == null || profile == null || transport == null || !state.canRestore) return@LaunchedEffect
         val models = withContext(Dispatchers.IO) {
             storage.load(profile.scope, profile.layout, geometry.displays)
         }
+        if (state.restoreAttempt != attempt) return@LaunchedEffect
         if (models.isEmpty()) {
             if (state.beginRestore()) state.completeRestore(emptyMap())
             return@LaunchedEffect
         }
         repeat(40) {
-            if (!state.canRestore) return@LaunchedEffect
+            if (!state.canRestore || state.restoreAttempt != attempt) return@LaunchedEffect
             val queued = transport.restorePointerCalibration(geometry.sessionId, models.keys) { accepted ->
-                if (accepted) state.completeRestore(models) else state.failRestore()
+                if (state.restoreAttempt == attempt) {
+                    if (accepted) state.completeRestore(models) else state.failRestore()
+                }
             }
             if (queued) {
                 state.beginRestore()
@@ -56,7 +60,7 @@ internal fun rememberPointerCalibration(
             }
             delay(100)
         }
-        state.failRestore()
+        if (state.restoreAttempt == attempt) state.failRestore()
     }
     LaunchedEffect(proposal) {
         if (proposal != null) {
@@ -88,12 +92,18 @@ internal class PointerCalibrationState(
     var restoring by mutableStateOf(absoluteHeading)
         private set
     var saveFailed by mutableStateOf(false)
+        private set
     var restoreFailed by mutableStateOf(false)
+        private set
+    var reapplySavedFailed by mutableStateOf(false)
         private set
     var restoreAttempt by mutableStateOf(0)
         private set
     private var restoreStarted = false
+    private var reapplying = false
+    private var savedProfileAvailable by mutableStateOf(false)
     val canRestore get() = restoring && !restoreStarted
+    val canReapplySaved get() = absoluteHeading && savedProfileAvailable && !restoring && proposal == null
     val calibrations get() = if (proposal == null) committed else emptyMap()
     val calibration get() = calibrations.entries.lastOrNull()?.let { CalibratedPointer(it.key, it.value) }
 
@@ -138,19 +148,47 @@ internal class PointerCalibrationState(
         return true
     }
 
+    fun recordSave(saved: Boolean) {
+        saveFailed = !saved
+        if (saved) savedProfileAvailable = true
+    }
+
+    fun reapplySaved() {
+        if (!canReapplySaved) return
+        reapplySavedFailed = false
+        reapplying = true
+        restoring = true
+        restoreAttempt++
+    }
+
     fun completeRestore(models: Map<Int, PointerCalibration>) {
         if (!restoring || !restoreStarted) return
-        committed = models.toMap()
-        persistableCalibrations = committed
-        restoredDisplayIds = committed.keys
+        val restored = models.toMap()
+        savedProfileAvailable = restored.isNotEmpty()
+        if (reapplying && !savedProfileAvailable) {
+            failRestore()
+            return
+        }
+        val keepOtherDisplays = reapplying && multiDisplay
+        committed = if (keepOtherDisplays) committed + restored else restored
+        persistableCalibrations = restored
+        restoredDisplayIds = if (keepOtherDisplays) restoredDisplayIds + restored.keys else restored.keys
+        restoreStarted = false
+        reapplying = false
         restoring = false
+        saveFailed = false
     }
 
     fun failRestore() {
         if (!restoring) return
         restoring = false
         restoreStarted = false
-        restoreFailed = true
+        if (reapplying) {
+            reapplying = false
+            reapplySavedFailed = true
+        } else {
+            restoreFailed = true
+        }
     }
 
     fun retryRestore() {
@@ -170,9 +208,13 @@ internal class PointerCalibrationState(
         restoredDisplayIds = emptySet()
         proposal = null
         awaiting = false
+        restoreAttempt++
         restoring = absoluteHeading
         restoreStarted = false
         restoreFailed = false
+        reapplying = false
+        reapplySavedFailed = false
+        savedProfileAvailable = false
         saveFailed = false
     }
 }

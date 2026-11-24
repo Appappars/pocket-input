@@ -54,7 +54,7 @@ class Controller:
             hide=lambda: None,
         )
         self.lane = InputLane(Injector(self.backend), self.marker)
-        self.settings = SimpleNamespace(sticky_timeout_s=8, idle_lock_s=600)
+        self.settings = SimpleNamespace(sticky_timeout_s=8, idle_lock_s=600, pointer_speed=1.0, acceleration=0.0)
 
     def reload(self, _device):
         return self.settings
@@ -86,6 +86,8 @@ def main(port):
     for event in controller.backend.events:
         if event.kind == "absolute":
             print(f"ABS {event.x} {event.y}")
+        elif event.kind == "move":
+            print(f"MOVE {event.x} {event.y}")
         elif event.kind == "button":
             print(f"BTN {event.x} {event.y}")
 

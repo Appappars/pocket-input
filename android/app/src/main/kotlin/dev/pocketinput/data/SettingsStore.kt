@@ -26,6 +26,7 @@ data class SettingsState(
 
     /** Порог «тап или перетаскивание» для одного пальца, dp. */
     val tapSlopDp: Float = 8f,
+    val relativePointer: Boolean = false,
 ) {
     companion object {
         const val SENSITIVITY_MIN = 0.2f
@@ -105,6 +106,7 @@ class SettingsStore(context: Context) {
         tapSlopDp = SettingsState.clampTapSlop(
             prefs.getFloat(KEY_TAP_SLOP_DP, SettingsState().tapSlopDp),
         ),
+        relativePointer = prefs.getBoolean(KEY_RELATIVE_POINTER, false),
     )
 
     /** Сохраняет настройки; значения клампятся, чтобы битое состояние не попало на диск. */
@@ -119,6 +121,7 @@ class SettingsStore(context: Context) {
             .putInt(KEY_TAP_HOLD_MS, SettingsState.clampTapAndHold(state.tapAndHoldMs))
             .putInt(KEY_LONG_PRESS_MS, SettingsState.clampLongPress(state.longPressMs))
             .putFloat(KEY_TAP_SLOP_DP, SettingsState.clampTapSlop(state.tapSlopDp))
+            .putBoolean(KEY_RELATIVE_POINTER, state.relativePointer)
             .apply()
     }
 
@@ -133,5 +136,6 @@ class SettingsStore(context: Context) {
         const val KEY_TAP_HOLD_MS = "tap_hold_ms"
         const val KEY_LONG_PRESS_MS = "long_press_ms"
         const val KEY_TAP_SLOP_DP = "tap_slop_dp"
+        const val KEY_RELATIVE_POINTER = "relative_pointer"
     }
 }

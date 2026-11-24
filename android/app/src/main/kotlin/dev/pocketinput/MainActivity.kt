@@ -246,6 +246,7 @@ class MainActivity : ComponentActivity() {
                                 WorkspaceContent(
                                     checkNotNull(screen.mode), transport, settings, pointerCalibration, showPointerKeyboard,
                                     onLayoutChange = { layout -> apply(settings.copy(layout = layout)) },
+                                    onRelativePointerChange = { enabled -> apply(settings.copy(relativePointer = enabled)) },
                                     onOpenCamera = { goTo(Screen.SPATIAL_POINTER) },
                                     onOpenOptical = { goTo(Screen.OPTICAL_POINTER) },
                                     onConnect = { goTo(Screen.CONNECT) },

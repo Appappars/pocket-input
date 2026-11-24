@@ -34,6 +34,76 @@ class PointerCalibrationTest {
     }
 
     @Test
+    fun reapplyingSavedCalibrationReplacesTemporaryModelsOnlyAfterBothDisplaysAreAcknowledged() {
+        val state = PointerCalibrationState(multiDisplay = true, absoluteHeading = true)
+        val saved = mapOf(0 to fit(), 1 to fit(rotation = 0.5))
+        assertTrue(state.beginRestore())
+        state.completeRestore(saved)
+        val temporary = fit(rotation = -0.05)
+        state.submit(0, temporary, afterAcceptance = 0, reliableHeading = false)
+        assertTrue(state.accept(1))
+        assertTrue(state.canReapplySaved)
+
+        state.reapplySaved()
+        assertFalse(state.canReapplySaved)
+        assertEquals(saved + (0 to temporary), state.calibrations)
+        assertTrue(state.beginRestore())
+        state.completeRestore(saved)
+        assertEquals(saved, state.calibrations)
+        assertEquals(saved, state.persistableCalibrations)
+        assertTrue(state.canReapplySaved)
+        assertFalse(state.reapplySavedFailed)
+    }
+
+    @Test
+    fun reapplyFailureKeepsCurrentCalibrationAndMissingDataHidesTheAction() {
+        val state = PointerCalibrationState(multiDisplay = true, absoluteHeading = true)
+        assertTrue(state.beginRestore())
+        state.completeRestore(emptyMap())
+        val calibration = fit()
+        state.submit(0, calibration, afterAcceptance = 0)
+        assertTrue(state.accept(1))
+        state.recordSave(false)
+        assertFalse(state.canReapplySaved)
+        state.recordSave(true)
+        assertTrue(state.canReapplySaved)
+
+        state.reapplySaved()
+        assertTrue(state.beginRestore())
+        state.failRestore()
+        assertEquals(mapOf(0 to calibration), state.calibrations)
+        assertTrue(state.reapplySavedFailed)
+        assertFalse(state.restoreFailed)
+        assertTrue(state.canReapplySaved)
+
+        state.reapplySaved()
+        assertFalse(state.reapplySavedFailed)
+        assertTrue(state.beginRestore())
+        state.completeRestore(emptyMap())
+        assertEquals(mapOf(0 to calibration), state.calibrations)
+        assertTrue(state.reapplySavedFailed)
+        assertFalse(state.restoreFailed)
+        assertFalse(state.canReapplySaved)
+    }
+
+    @Test
+    fun reapplyingOneSavedDisplayPreservesOtherActiveDisplays() {
+        val state = PointerCalibrationState(multiDisplay = true, absoluteHeading = true)
+        val saved = mapOf(0 to fit())
+        assertTrue(state.beginRestore())
+        state.completeRestore(saved)
+        val other = fit(rotation = 0.5)
+        state.submit(1, other, afterAcceptance = 0, reliableHeading = false)
+        assertTrue(state.accept(1))
+
+        state.reapplySaved()
+        assertTrue(state.beginRestore())
+        state.completeRestore(saved)
+        assertEquals(saved + (1 to other), state.calibrations)
+        assertEquals(saved, state.persistableCalibrations)
+    }
+
+    @Test
     fun absoluteHeadingWaitsOnUnreliableOrInaccurateSensorData() {
         assertFalse(pointerHeadingReliable(0, -1f))
         assertFalse(pointerHeadingReliable(3, 0.5f))

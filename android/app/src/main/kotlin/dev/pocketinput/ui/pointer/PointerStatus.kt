@@ -27,6 +27,8 @@ internal enum class PointerStatus(val title: Int, val detail: Int? = null) {
     WINDOWS_ERROR(R.string.pointer_status_windows_error, R.string.pointer_status_check_windows),
     SENSOR_UNAVAILABLE(R.string.pointer_status_sensor_unavailable, R.string.pointer_sensor_unavailable),
     SENSOR_WAITING(R.string.pointer_status_sensor_waiting, R.string.pointer_sensor_waiting),
+    RELATIVE_ACTIVE(R.string.pointer_relative_active, R.string.pointer_relative_hint),
+    RELATIVE_PAUSED(R.string.pointer_relative_paused, R.string.pointer_relative_hint),
     HEADING_WAITING(R.string.pointer_status_heading_waiting, R.string.pointer_heading_waiting),
     CALIBRATE(R.string.pointer_status_calibrate, R.string.pointer_setup),
     CALIBRATING(R.string.pointer_status_calibrating),

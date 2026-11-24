@@ -16,7 +16,15 @@ internal fun RotationPointerRoute(
     onConnect: () -> Unit,
     onFocusChangingInput: () -> Unit,
     touchEnabled: Boolean,
+    onRelativePointerChange: (Boolean) -> Unit,
 ) {
+    if (settings.relativePointer) {
+        RelativePointerRoute(
+            transport, settings, calibration, touchEnabled, onFocusChangingInput, onConnect,
+            onCalibratedMode = { onRelativePointerChange(false) },
+        )
+        return
+    }
     fun current() = geometry != null && transport.route == ControlRoute.AGENT &&
         transport.link.sessionId == geometry.sessionId
     PointerScreen(
@@ -35,6 +43,6 @@ internal fun RotationPointerRoute(
         onConnect = onConnect,
         onFocusChangingInput = onFocusChangingInput,
         touchEnabled = touchEnabled,
-        onClose = null,
+        onOpenRelative = { onRelativePointerChange(true) },
     )
 }

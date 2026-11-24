@@ -29,6 +29,7 @@ internal fun RotationPointerWorkspace(
     status: PointerStatus,
     showSettings: Boolean,
     onShowSettings: (Boolean) -> Unit,
+    quickControl: @Composable () -> Unit = {},
     pad: @Composable (Modifier) -> Unit,
     options: @Composable () -> Unit,
 ) {
@@ -39,11 +40,12 @@ internal fun RotationPointerWorkspace(
                 modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
                 style = MaterialTheme.typography.labelLarge,
                 color = if (status == PointerStatus.WORKING || status == PointerStatus.WORKING_EDGE ||
-                    status == PointerStatus.WORKING_OUTSIDE) MaterialTheme.colorScheme.primary
+                    status == PointerStatus.WORKING_OUTSIDE || status == PointerStatus.RELATIVE_ACTIVE) MaterialTheme.colorScheme.primary
                 else MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            quickControl()
             TextButton(onClick = { onShowSettings(true) }) { Text(stringResource(R.string.pointer_options)) }
         }
         pad(Modifier.fillMaxWidth().weight(1f))
@@ -81,6 +83,7 @@ internal fun PointerSetupView(
     retry: () -> Unit,
     onOpenCamera: (() -> Unit)?,
     onOpenOptical: (() -> Unit)?,
+    onOpenRelative: () -> Unit,
 ) {
     PointerLayout {
         PointerStatusCard(status)
@@ -96,6 +99,20 @@ internal fun PointerSetupView(
             ) { Text(stringResource(R.string.pointer_calibrate)) }
             PointerCameraActions(onOpenCamera, onOpenOptical)
         }
+        if (!finishing) RelativePointerAction(onOpenRelative)
+    }
+}
+
+@Composable
+internal fun RelativePointerAction(onOpen: () -> Unit) {
+    TextButton(onClick = onOpen) { Text(stringResource(R.string.pointer_relative_mode)) }
+}
+
+@Composable
+internal fun SavedPointerCalibrationAction(calibration: PointerCalibrationState, onApply: () -> Unit) {
+    if (calibration.reapplySavedFailed) Text(stringResource(R.string.pointer_reapply_failed))
+    if (calibration.canReapplySaved) {
+        TextButton(onClick = onApply) { Text(stringResource(R.string.pointer_reapply_saved)) }
     }
 }
 

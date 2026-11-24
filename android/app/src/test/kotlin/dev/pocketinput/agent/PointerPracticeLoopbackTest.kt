@@ -109,7 +109,9 @@ internal fun loopback(expected: List<String>, drive: (Drive) -> Unit, recordButt
             assertEquals(
                 output,
                 expected,
-                output.lineSequence().filter { it.startsWith("ABS ") || recordButtons && it.startsWith("BTN ") }.toList(),
+                output.lineSequence().filter {
+                    it.startsWith("ABS ") || it.startsWith("MOVE ") || recordButtons && it.startsWith("BTN ")
+                }.toList(),
             )
         } finally {
             if (peer.isAlive) peer.destroyForcibly()

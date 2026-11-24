@@ -3,13 +3,8 @@ package dev.pocketinput.ui.pointer
 import android.hardware.Sensor
 import android.hardware.SensorManager
 import android.os.SystemClock
-import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -23,7 +18,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -57,7 +51,7 @@ internal fun PointerScreen(
     onConnect: () -> Unit,
     onFocusChangingInput: () -> Unit,
     touchEnabled: Boolean,
-    onClose: (() -> Unit)?,
+    onOpenRelative: () -> Unit,
 ) {
     val context = LocalContext.current
     val manager = remember(context) { context.getSystemService(SensorManager::class.java) }
@@ -76,32 +70,27 @@ internal fun PointerScreen(
     var acrossDisplays by remember(geometry?.sessionId) { mutableStateOf(true) }
 
     Surface {
-        Column(Modifier.fillMaxSize()) {
-            if (onClose != null) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.pointer_title), Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
-                    TextButton(onClick = onClose) { Text(stringResource(R.string.pointer_back)) }
-                }
+        when {
+            geometry == null || display == null -> PointerLayout {
+                PointerStatusCard(unavailableStatus)
+                OutlinedButton(onClick = onConnect) { Text(stringResource(R.string.connect_title)) }
+                RelativePointerAction(onOpenRelative)
             }
-            when {
-                geometry == null || display == null -> PointerLayout {
-                    PointerStatusCard(unavailableStatus)
-                    OutlinedButton(onClick = onConnect) { Text(stringResource(R.string.connect_title)) }
-                }
-                manager == null || rotation == null -> PointerStatusCard(PointerStatus.SENSOR_UNAVAILABLE)
-                else -> key(geometry.sessionId, display) {
-                    PointerControls(
-                        transport, settings, geometry, display, anchor, manager, rotation, resumed, calibrationState,
-                        onBegin, onCorner, onEnd, onRecenter,
-                        onOpenCamera, onOpenOptical, onFocusChangingInput, touchEnabled,
-                        acrossDisplays, { acrossDisplays = it },
-                        chooseDisplay = { selection = it },
-                    )
-                }
+            manager == null || rotation == null -> PointerLayout {
+                PointerStatusCard(PointerStatus.SENSOR_UNAVAILABLE)
+                RelativePointerAction(onOpenRelative)
+            }
+            else -> key(geometry.sessionId, display) {
+                PointerControls(
+                    transport, settings, geometry, display, anchor, manager, rotation, resumed, calibrationState,
+                    onBegin, onCorner, onEnd, onRecenter,
+                    onOpenCamera, onOpenOptical, onFocusChangingInput, touchEnabled,
+                    acrossDisplays, { acrossDisplays = it },
+                    chooseDisplay = { selection = it }, onOpenRelative = onOpenRelative,
+                )
             }
         }
     }
-    if (onClose != null) BackHandler(onBack = onClose)
 }
 @Composable
 private fun PointerControls(
@@ -125,6 +114,7 @@ private fun PointerControls(
     acrossDisplays: Boolean,
     toggleDisplays: (Boolean) -> Unit,
     chooseDisplay: (Int) -> Unit,
+    onOpenRelative: () -> Unit,
 ) {
     val models = calibrationState.calibrations
     val calibration = models[display.id]
@@ -389,7 +379,7 @@ private fun PointerControls(
         )
         calibration == null || finishing || calibrationState.restoreFailed -> PointerSetupView(
             status, feedback, calibrationState.saveFailed, finishing, geometry.displays, display, chooseDisplay,
-            ready, { start(0) }, calibrationState::retryRestore, onOpenCamera, onOpenOptical,
+            ready, { start(0) }, calibrationState::retryRestore, onOpenCamera, onOpenOptical, onOpenRelative,
         )
         else -> {
             val touchSession = geometry.sessionId.takeIf { resumed && touchEnabled && !showSettings } ?: 0
@@ -397,10 +387,15 @@ private fun PointerControls(
                 status, showSettings, { showSettings = it },
                 pad = { RotationPointerPad(transport, settings, tracking, touchSession, onFocusChangingInput, it) },
             ) {
+                RelativePointerAction(onOpenRelative)
                 status.detail?.let { Text(stringResource(it)) }
                 if (feedback != null) PointerNoticeText(feedback)
                 if (calibrationState.saveFailed) Text(stringResource(R.string.pointer_save_failed))
                 if (calibrationState.isSessionOnly(display.id)) Text(stringResource(R.string.pointer_calibration_session_only))
+                SavedPointerCalibrationAction(calibrationState) {
+                    showSettings = false
+                    calibrationState.reapplySaved()
+                }
                 if (geometry.displays.size > 1) PointerDisplayChooser(geometry.displays, display, chooseDisplay)
                 if (geometry.aimPractice) {
                     Button(onClick = { start(AgentWire.PRACTICE_MODE) }, enabled = ready, modifier = Modifier.fillMaxWidth()) {

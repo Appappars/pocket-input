@@ -28,6 +28,15 @@
     <string name="pointer_smoothing">Smooth movement</string>
     <string name="pointer_settings">Pointer settings</string>
     <string name="pointer_options">Settings</string>
+    <string name="pointer_relative_mode">Air mouse</string>
+    <string name="pointer_relative_active">Air mouse on</string>
+    <string name="pointer_relative_paused">Air mouse paused</string>
+    <string name="pointer_relative_pause">Pause aiming</string>
+    <string name="pointer_relative_resume">Resume aiming</string>
+    <string name="pointer_relative_hint">Tap the pause button to toggle aiming. Hold it to pause until you let go.</string>
+    <string name="pointer_calibrated_mode">Calibrated aiming</string>
+    <string name="pointer_reapply_saved">Apply saved calibration</string>
+    <string name="pointer_reapply_failed">Could not apply the saved calibration.</string>
     <string name="pointer_practice_title">Aim practice</string>
     <string name="pointer_practice_step">Target %1$d of %2$d</string>
     <string name="pointer_practice_aim">Aim the top edge of the phone at the target on your monitor, then tap Record aim.</string>

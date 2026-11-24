@@ -192,6 +192,25 @@ internal class RoutedInput(context: Context, private val update: (LinkSnapshot) 
         }
     }
 
+    fun relativePointerMotion(dx: Int, dy: Int, sessionId: Long, validForMs: Long = 100L): Boolean =
+        activeAgent(sessionId)?.enqueueRelativePointerMotion(dx, dy, sessionId, validForMs) == true
+
+    fun cancelRelativePointerMotion(sessionId: Long) {
+        activeAgent(sessionId)?.cancelRelativePointerMotion(sessionId)
+    }
+
+    fun cancelRelativePointerButtons(sessionId: Long) {
+        activeAgent(sessionId)?.cancelRelativePointerButtons(sessionId)
+    }
+
+    fun relativePointerTap(button: Int, sessionId: Long): Boolean =
+        button in 1..0x1F && activeAgent(sessionId)?.tap(button, expected = sessionId, relative = true) == true
+
+    fun relativePointerHold(pressed: Boolean, sessionId: Long, delivered: (Boolean) -> Unit): Boolean =
+        activeAgent(sessionId)?.setButtons(1, pressed, sessionId, relative = true) { accepted ->
+            main.post { delivered(accepted && link.sessionId == sessionId) }
+        } == true
+
     fun scroll(horizontal: Int, vertical: Int) {
         if (route == ControlRoute.HID) hid.scroll(horizontal, vertical) else wheel(horizontal, vertical, false)
     }
