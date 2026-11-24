@@ -19,7 +19,10 @@ internal data class PointerGeometry(
     val opticalReference: Boolean = false,
     val opticalControl: Boolean = false,
     val multiDisplay: Boolean = false,
+    val profile: PointerCalibrationProfile? = null,
 )
+
+internal data class PointerCalibrationProfile(val scope: String, val layout: String)
 
 internal enum class PointerFeedback { NEEDS_CALIBRATION, CALIBRATING, READY, MOVEMENT_APPLIED, OPTICAL_EXPIRED }
 
@@ -72,11 +75,19 @@ private val minCornerDot = cos(PI / 90)
 
 internal fun cornersTooClose(first: PointerRay, second: PointerRay): Boolean = first.dot(second) > minCornerDot
 
+internal data class PointerCalibrationSnapshot(
+    val corners: List<PointerRay>,
+    val targets: List<PointerPoint>,
+    val shift: PointerPoint = PointerPoint(0.0, 0.0),
+)
+
 internal class PointerCalibration private constructor(
     private val plane: RayPlane,
     private val coefficients: DoubleArray,
-    private val shift: PointerPoint = PointerPoint(0.0, 0.0),
+    val snapshot: PointerCalibrationSnapshot,
 ) {
+    private val shift get() = snapshot.shift
+
     fun project(ray: PointerRay): PointerPoint? {
         val (x, y) = plane.flatten(ray) ?: return null
         val denominator = coefficients[6] * x + coefficients[7] * y + 1
@@ -105,9 +116,19 @@ internal class PointerCalibration private constructor(
         return delta.takeIf { hypot(it.x, it.y) <= 600.0 }
     }
 
-    fun translated(delta: PointerPoint) = PointerCalibration(plane, coefficients, shift + delta)
+    fun translated(delta: PointerPoint) = PointerCalibration(plane, coefficients, snapshot.copy(shift = shift + delta))
 
     companion object {
+        fun restore(snapshot: PointerCalibrationSnapshot, display: PointerDisplay): PointerCalibration? {
+            if (snapshot.corners.size != 4 || snapshot.targets.size != 4) return null
+            if (snapshot.targets.any { it.x !in 0.0..<display.width.toDouble() || it.y !in 0.0..<display.height.toDouble() }) {
+                return null
+            }
+            val limit = maxOf(display.width, display.height) * 8.0
+            if (snapshot.shift.x !in -limit..limit || snapshot.shift.y !in -limit..limit) return null
+            return fit(snapshot.corners, snapshot.targets)?.translated(snapshot.shift)
+        }
+
         fun fit(rays: List<PointerRay>, targets: List<PointerPoint>): PointerCalibration? {
             require(rays.size == 4 && targets.size == 4)
             val directions = rays.map { it.unit() ?: return null }
@@ -135,7 +156,7 @@ internal class PointerCalibration private constructor(
                 rows[2 * index + 1] = doubleArrayOf(0.0, 0.0, 0.0, x, y, 1.0, -v * x, -v * y, v)
             }
             val coefficients = solvePointerEquations(rows) ?: return null
-            val calibration = PointerCalibration(plane, coefficients)
+            val calibration = PointerCalibration(plane, coefficients, PointerCalibrationSnapshot(directions, targets.toList()))
             return calibration.takeIf {
                 directions.zip(targets).all { (ray, target) -> (it.project(ray)?.distanceTo(target) ?: 1.0) < 0.01 }
             }

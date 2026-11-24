@@ -62,4 +62,10 @@
     <string name="pointer_status_no_receipt">Windows has not confirmed movement</string>
     <string name="pointer_status_working">Pointer is working</string>
     <string name="pointer_status_confirmed_outside">Windows already confirmed movement. Aim the top edge of the phone back at the monitor.</string>
+    <string name="pointer_status_restoring">Restoring calibration</string>
+    <string name="pointer_status_restore_failed">Calibration has not been restored</string>
+    <string name="pointer_retry_restore">Retry restore</string>
+    <string name="pointer_status_heading_waiting">Waiting for a reliable heading</string>
+    <string name="pointer_heading_waiting">Hold the phone still while it determines its heading.</string>
+    <string name="pointer_save_failed">Could not save calibration on this phone. It is available for this session.</string>
 </resources>

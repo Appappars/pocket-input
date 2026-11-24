@@ -56,7 +56,7 @@ internal class AgentSession(
     }
     private val received = AgentWire.ReceiveWindow()
     private val queue = ArrayDeque<Item>()
-    private val displayLayout = AgentDisplayLayout()
+    private val displayLayout = AgentDisplayLayout { AgentWire.calibrationScope(key) }
     private var pending: Pending? = null
     private var seq = 0
     private var handshake = true
@@ -303,8 +303,7 @@ internal class AgentSession(
                 }
                 status(u8(body, 0), u8(body, 1))
             }
-            AgentWire.GEOMETRY -> geometry(body)
-            AgentWire.DISPLAY_ORIGIN -> synchronized(state) { displayLayout.receiveOrigin(snapshot, body) }
+            AgentWire.GEOMETRY, AgentWire.DISPLAY_ORIGIN, AgentWire.DISPLAY_LAYOUT -> geometry(frame.type, body)
             AgentWire.ANCHOR -> anchor(body)
             AgentWire.POINTER_STATUS -> pointerStatus(body)
             else -> throw ProtocolException()
@@ -347,8 +346,8 @@ internal class AgentSession(
         }
     }
 
-    private fun geometry(body: ByteArray) = synchronized(state) {
-        val geometry = displayLayout.receiveDisplay(snapshot, body, calibrationAccepted) ?: return@synchronized
+    private fun geometry(type: Int, body: ByteArray) = synchronized(state) {
+        val geometry = displayLayout.receive(snapshot, type, body, calibrationAccepted) ?: return@synchronized
         publish(snapshot.copy(geometry = geometry))
     }
 

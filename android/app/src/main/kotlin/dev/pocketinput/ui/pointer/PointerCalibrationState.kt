@@ -1,20 +1,60 @@
 package dev.pocketinput.ui.pointer
 
+import android.hardware.Sensor
+import android.hardware.SensorManager
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import dev.pocketinput.service.RoutedInput
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 @Composable
-internal fun rememberPointerCalibration(geometry: PointerGeometry?): PointerCalibrationState {
-    val state = remember(geometry?.sessionId) { PointerCalibrationState(geometry?.multiDisplay == true) }
+internal fun rememberPointerCalibration(
+    geometry: PointerGeometry?, transport: RoutedInput?, active: Boolean,
+): PointerCalibrationState {
+    val context = LocalContext.current
+    val hasAbsoluteHeading = remember(context) {
+        context.getSystemService(SensorManager::class.java)?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR) != null
+    }
+    val storage = remember(context) { PointerCalibrationStore(context) }
+    val profile = geometry?.profile?.takeIf { hasAbsoluteHeading }
+    val state = remember(geometry?.sessionId, profile) {
+        PointerCalibrationState(geometry?.multiDisplay == true, absoluteHeading = profile != null)
+    }
     val proposal = state.proposal
     val accepted = geometry?.calibrationAccepted
-    LaunchedEffect(proposal, accepted) {
-        if (accepted != null) state.accept(accepted)
+    LaunchedEffect(state, proposal, accepted) {
+        if (accepted != null && state.accept(accepted) && profile != null) {
+            state.saveFailed = !storage.save(profile.scope, profile.layout, state.calibrations)
+        }
+    }
+    LaunchedEffect(state, active, transport, state.restoreAttempt) {
+        if (!active || geometry == null || profile == null || transport == null || !state.canRestore) return@LaunchedEffect
+        val models = withContext(Dispatchers.IO) {
+            storage.load(profile.scope, profile.layout, geometry.displays)
+        }
+        if (models.isEmpty()) {
+            if (state.beginRestore()) state.completeRestore(emptyMap())
+            return@LaunchedEffect
+        }
+        repeat(40) {
+            if (!state.canRestore) return@LaunchedEffect
+            val queued = transport.restorePointerCalibration(geometry.sessionId, models.keys) { accepted ->
+                if (accepted) state.completeRestore(models) else state.failRestore()
+            }
+            if (queued) {
+                state.beginRestore()
+                return@LaunchedEffect
+            }
+            delay(100)
+        }
+        state.failRestore()
     }
     LaunchedEffect(proposal) {
         if (proposal != null) {
@@ -26,8 +66,13 @@ internal fun rememberPointerCalibration(geometry: PointerGeometry?): PointerCali
 }
 
 internal data class CalibratedPointer(val display: Int, val model: PointerCalibration)
+internal data class PointerNotice(val text: Int, val value: Double? = null)
+internal data class PendingCalibration(val proposal: PointerCalibrationState.Proposal, val notice: PointerNotice)
 
-internal class PointerCalibrationState(private val multiDisplay: Boolean = false) {
+internal class PointerCalibrationState(
+    private val multiDisplay: Boolean = false,
+    val absoluteHeading: Boolean = false,
+) {
     data class Proposal(val calibration: CalibratedPointer, val afterAcceptance: Long)
 
     private var committed by mutableStateOf<Map<Int, PointerCalibration>>(emptyMap())
@@ -35,6 +80,15 @@ internal class PointerCalibrationState(private val multiDisplay: Boolean = false
         private set
     var awaiting by mutableStateOf(false)
         private set
+    var restoring by mutableStateOf(absoluteHeading)
+        private set
+    var saveFailed by mutableStateOf(false)
+    var restoreFailed by mutableStateOf(false)
+        private set
+    var restoreAttempt by mutableStateOf(0)
+        private set
+    private var restoreStarted = false
+    val canRestore get() = restoring && !restoreStarted
     val calibrations get() = if (proposal == null) committed else emptyMap()
     val calibration get() = calibrations.entries.lastOrNull()?.let { CalibratedPointer(it.key, it.value) }
 
@@ -44,15 +98,41 @@ internal class PointerCalibrationState(private val multiDisplay: Boolean = false
             awaiting = true
         }
 
-    fun accept(count: Long) {
-        val pending = proposal ?: return
-        if (count > pending.afterAcceptance) {
-            val (display, model) = pending.calibration
-            val retained = if (multiDisplay) committed - display else emptyMap()
-            committed = retained + (display to model)
-            proposal = null
-            awaiting = false
-        }
+    fun accept(count: Long): Boolean {
+        val pending = proposal ?: return false
+        if (count <= pending.afterAcceptance) return false
+        val (display, model) = pending.calibration
+        val retained = if (multiDisplay) committed - display else emptyMap()
+        committed = retained + (display to model)
+        proposal = null
+        awaiting = false
+        return true
+    }
+
+    fun beginRestore(): Boolean {
+        if (!canRestore) return false
+        restoreStarted = true
+        return true
+    }
+
+    fun completeRestore(models: Map<Int, PointerCalibration>) {
+        if (!restoring || !restoreStarted) return
+        committed = models.toMap()
+        restoring = false
+    }
+
+    fun failRestore() {
+        if (!restoring) return
+        restoring = false
+        restoreStarted = false
+        restoreFailed = true
+    }
+
+    fun retryRestore() {
+        if (!restoreFailed) return
+        restoreFailed = false
+        restoring = true
+        restoreAttempt++
     }
 
     fun timeout(pending: Proposal) {
@@ -63,6 +143,10 @@ internal class PointerCalibrationState(private val multiDisplay: Boolean = false
         committed = emptyMap()
         proposal = null
         awaiting = false
+        restoring = absoluteHeading
+        restoreStarted = false
+        restoreFailed = false
+        saveFailed = false
     }
 }
 

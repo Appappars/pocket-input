@@ -17,6 +17,16 @@ import kotlin.math.roundToInt
 
 internal data class PointerLevelReading(val rollTenths: Int?, val pitchTenths: Int)
 
+internal fun SensorManager?.pointerRotation(absoluteHeading: Boolean): Sensor? {
+    val type = if (absoluteHeading) Sensor.TYPE_ROTATION_VECTOR else Sensor.TYPE_GAME_ROTATION_VECTOR
+    return this?.getDefaultSensor(type)
+}
+
+internal fun pointerHeadingReliable(accuracy: Int, estimatedError: Float?): Boolean {
+    val error = estimatedError?.takeIf { it.isFinite() && it >= 0 }
+    return if (error != null) error <= 0.25f else accuracy >= SensorManager.SENSOR_STATUS_ACCURACY_MEDIUM
+}
+
 internal data class PointerSample(
     val atNanos: Long,
     val ray: PointerRay,
@@ -98,6 +108,7 @@ private class PointerSensor(private val onSample: (PointerSample) -> Unit) : Sen
     private val rotation = FloatArray(9)
     private var gyroAt = 0L
     private var angularSpeed = 0.0
+    private var headingReadySince: Long? = null
 
     override fun onSensorChanged(event: SensorEvent) {
         if (event.sensor.type == Sensor.TYPE_GYROSCOPE) {
@@ -105,6 +116,14 @@ private class PointerSensor(private val onSample: (PointerSample) -> Unit) : Sen
             // Rotation around the phone's long axis does not change where its top edge points.
             angularSpeed = hypot(event.values[0].toDouble(), event.values[2].toDouble())
             return
+        }
+        if (event.sensor.type == Sensor.TYPE_ROTATION_VECTOR) {
+            if (!pointerHeadingReliable(event.accuracy, event.values.getOrNull(4))) {
+                headingReadySince = null
+                return
+            }
+            val since = headingReadySince ?: event.timestamp.also { headingReadySince = it }
+            if (event.timestamp - since < 200_000_000) return
         }
         SensorManager.getRotationMatrixFromVector(rotation, event.values)
         // The center column rotates the phone's +Y axis, which points out of the top edge.

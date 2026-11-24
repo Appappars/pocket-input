@@ -12,6 +12,36 @@ import org.junit.Test
 
 class PointerCalibrationTest {
     @Test
+    fun savedCalibrationWaitsForConfirmationAndCanRetryAfterFailureOrCameraUse() {
+        val state = PointerCalibrationState(multiDisplay = true, absoluteHeading = true)
+        val models = mapOf(0 to fit(), 1 to fit(rotation = 0.5))
+        assertTrue(state.canRestore)
+        assertTrue(state.beginRestore())
+        assertFalse(state.beginRestore())
+        assertTrue(state.calibrations.isEmpty())
+        state.failRestore()
+        assertTrue(state.restoreFailed)
+        state.retryRestore()
+        assertTrue(state.beginRestore())
+        state.completeRestore(models)
+        assertEquals(models, state.calibrations)
+        state.clear()
+        assertTrue(state.calibrations.isEmpty())
+        assertTrue(state.canRestore)
+        assertTrue(state.beginRestore())
+        state.completeRestore(models)
+        assertEquals(models, state.calibrations)
+    }
+
+    @Test
+    fun absoluteHeadingWaitsOnUnreliableOrInaccurateSensorData() {
+        assertFalse(pointerHeadingReliable(0, -1f))
+        assertFalse(pointerHeadingReliable(3, 0.5f))
+        assertTrue(pointerHeadingReliable(3, 0.08f))
+        assertTrue(pointerHeadingReliable(2, -1f))
+    }
+
+    @Test
     fun calibrationUsesSteadySamplesBeforeTheTapEvenIfTouchMovesThePhone() {
         val history = PointerSamples()
         for (i in 0..19) {

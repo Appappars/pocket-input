@@ -122,7 +122,7 @@ class MainActivity : ComponentActivity() {
             val screen = available(Screen.valueOf(screenName))
             val controlScreen = available(Screen.valueOf(controlScreenName))
             val pointerGeometry = transport?.geometry
-            val pointerCalibration = rememberPointerCalibration(pointerGeometry)
+            val pointerCalibration = rememberPointerCalibration(pointerGeometry, transport, screen == Screen.POINTER)
             val link = when {
                 !permissionGranted -> LinkSnapshot(state = LinkState.NEEDS_PERMISSION)
                 serviceStartFailed -> LinkSnapshot(state = LinkState.FAILED, cause = LinkCause.SERVICE_FAILED)

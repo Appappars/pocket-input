@@ -40,6 +40,12 @@ import kotlin.math.roundToInt
 
 class PointerLoopbackTest {
     @Test
+    fun restoresWindowsCalibrationInAFreshSessionWithoutShowingAnyMarkers() = loopback(
+        listOf("ABS 26222 6559", "ABS 0 0"),
+        Drive::restoreDisplays,
+    )
+
+    @Test
     fun calibratedPointerMovesAlongBothAxesThroughThePythonInputWorker() = loopback(
         listOf("ABS 6556 13118", "ABS 19667 13118", "ABS 19667 39354"),
         Drive::calibrateAndMove,
@@ -102,6 +108,25 @@ class PointerLoopbackTest {
         private val snapshots = LinkedBlockingQueue<AgentSession.Snapshot>()
         private val failure = LinkedBlockingQueue<AgentSession.Failure>()
         private val state = PointerCalibrationState()
+
+        fun restoreDisplays() {
+            val key = ByteArray(16) { it.toByte() }
+            AgentSession(channel, key.copyOf(), { snapshots.add(it) }, { failure.add(it) }).use { agent ->
+                agent.start()
+                val geometry = checkNotNull(await { it.geometry?.feedback == PointerFeedback.NEEDS_CALIBRATION }.geometry)
+                assertEquals(AgentWire.calibrationScope(key), geometry.profile?.scope)
+                val acknowledged = LinkedBlockingQueue<Boolean>()
+                val commands = geometry.displays.map { AgentWire.Command(AgentWire.CAL_RESTORE, bytes(it.id, 0)) }
+                assertTrue(agent.enqueue(commands, geometry.sessionId) { acknowledged.add(it) })
+                assertEquals(true, acknowledged.poll(5, TimeUnit.SECONDS))
+                val restored = await { it.geometry?.feedback == PointerFeedback.READY }
+                assertEquals(null, restored.anchor)
+                for (display in geometry.displays) {
+                    assertTrue(agent.enqueue(listOf(AgentWire.absolute(0, 0, display.id, droppable = true))))
+                    awaitInputFence(agent)
+                }
+            }
+        }
 
         fun dragAcrossMonitors() {
             AgentSession(channel, ByteArray(16) { it.toByte() }, { snapshots.add(it) }, { failure.add(it) }).use { agent ->

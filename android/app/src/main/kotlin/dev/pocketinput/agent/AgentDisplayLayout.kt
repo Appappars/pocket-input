@@ -1,25 +1,50 @@
 package dev.pocketinput.agent
 
 import dev.pocketinput.agent.AgentWire.i32
+import dev.pocketinput.agent.AgentWire.hex
 import dev.pocketinput.agent.AgentWire.u16
 import dev.pocketinput.agent.AgentWire.u8
 import dev.pocketinput.ui.pointer.PointerDisplay
+import dev.pocketinput.ui.pointer.PointerCalibrationProfile
 import dev.pocketinput.ui.pointer.PointerGeometry
 
-internal class AgentDisplayLayout {
+internal class AgentDisplayLayout(profileScope: () -> String? = { null }) {
     private data class Origin(val id: Int, val left: Int? = null, val top: Int? = null)
 
     private val displays = mutableListOf<PointerDisplay>()
+    private val scope by lazy(profileScope)
+    private val layout = ByteArray(20)
+    private var layoutParts = 0
     private var origin: Origin? = null
 
     fun clear() {
         displays.clear()
         origin = null
+        layoutParts = 0
+    }
+
+    fun receive(snapshot: AgentSession.Snapshot, type: Int, body: ByteArray, accepted: Long): PointerGeometry? {
+        return when (type) {
+            AgentWire.GEOMETRY -> receiveDisplay(snapshot, body, accepted)
+            AgentWire.DISPLAY_ORIGIN -> { receiveOrigin(snapshot, body); null }
+            AgentWire.DISPLAY_LAYOUT -> { receiveLayout(snapshot, body); null }
+            else -> throw ProtocolException()
+        }
+    }
+
+    fun receiveLayout(snapshot: AgentSession.Snapshot, body: ByteArray) {
+        checkTransfer(snapshot)
+        if (snapshot.wireMinor < 5 || body.size != 6 || origin != null || displays.isNotEmpty() ||
+            layoutParts >= 4 || u8(body, 0) != layoutParts
+        ) throw ProtocolException()
+        body.copyInto(layout, destinationOffset = layoutParts * 5, startIndex = 1)
+        layoutParts++
     }
 
     fun receiveOrigin(snapshot: AgentSession.Snapshot, body: ByteArray) {
         if (body.size != 6 || snapshot.wireMinor < 4) throw ProtocolException()
         checkTransfer(snapshot)
+        requireLayout(snapshot)
         val id = u8(body, 0)
         val partial = origin ?: Origin(id)
         if (id != partial.id || displays.any { it.id == id }) throw ProtocolException()
@@ -34,6 +59,7 @@ internal class AgentDisplayLayout {
     fun receiveDisplay(snapshot: AgentSession.Snapshot, body: ByteArray, accepted: Long): PointerGeometry? {
         if (body.size != 6) throw ProtocolException()
         checkTransfer(snapshot)
+        requireLayout(snapshot)
         val width = u16(body, 0)
         val height = u16(body, 2)
         val id = u8(body, 4)
@@ -60,6 +86,9 @@ internal class AgentDisplayLayout {
             opticalReference = snapshot.capabilities and opticalCaps == opticalCaps,
             opticalControl = snapshot.wireMinor >= 2 && snapshot.capabilities and opticalCaps == opticalCaps,
             multiDisplay = snapshot.wireMinor >= 3,
+            profile = if (snapshot.wireMinor >= 5 && layout.any { it != 0.toByte() }) {
+                scope?.let { PointerCalibrationProfile(it, hex(layout)) }
+            } else null,
         )
     }
 
@@ -67,5 +96,9 @@ internal class AgentDisplayLayout {
         if (snapshot.id == 0L || snapshot.medium != AgentWire.RFCOMM || snapshot.geometry != null ||
             snapshot.capabilities and AgentWire.CAP_POINTER == 0
         ) throw ProtocolException()
+    }
+
+    private fun requireLayout(snapshot: AgentSession.Snapshot) {
+        if (snapshot.wireMinor >= 5 && layoutParts != 4) throw ProtocolException()
     }
 }

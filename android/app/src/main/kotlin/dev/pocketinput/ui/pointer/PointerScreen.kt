@@ -62,7 +62,7 @@ internal fun PointerScreen(
 ) {
     val context = LocalContext.current
     val manager = remember(context) { context.getSystemService(SensorManager::class.java) }
-    val rotation = remember(manager) { manager?.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR) }
+    val rotation = remember(manager, calibrationState.absoluteHeading) { manager.pointerRotation(calibrationState.absoluteHeading) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var resumed by remember(lifecycle) { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
     DisposableEffect(lifecycle) {
@@ -71,13 +71,9 @@ internal fun PointerScreen(
         onDispose { lifecycle.removeObserver(observer) }
     }
     val displays = geometry?.displays.orEmpty().filter { it.width > 1 && it.height > 1 }
-    var selection by remember(geometry?.sessionId) {
-        mutableStateOf(
-            calibrationState.proposal?.calibration?.display ?: calibrationState.calibration?.display
-                ?: displays.firstOrNull { it.primary }?.id,
-        )
-    }
-    val display = displays.firstOrNull { it.id == selection } ?: displays.firstOrNull { it.primary } ?: displays.firstOrNull()
+    var selection by remember(geometry?.sessionId) { mutableStateOf<Int?>(null) }
+    val selected = selection ?: calibrationState.calibration?.display
+    val display = displays.firstOrNull { it.id == selected } ?: displays.firstOrNull { it.primary } ?: displays.firstOrNull()
     var acrossDisplays by remember(geometry?.sessionId) { mutableStateOf(true) }
 
     Surface {
@@ -108,7 +104,6 @@ internal fun PointerScreen(
     }
     if (onClose != null) BackHandler(onBack = onClose)
 }
-
 @Composable
 private fun PointerControls(
     transport: RoutedInput,
@@ -144,7 +139,7 @@ private fun PointerControls(
     }
     var run by remember { mutableStateOf<CalibrationRun?>(null) }
     var pending by remember { mutableStateOf<PendingCalibration?>(null) }
-    val finishing = calibrationState.awaiting || pending != null
+    val finishing = calibrationState.restoring || calibrationState.awaiting || pending != null
     var notice by remember { mutableStateOf<PointerNotice?>(null) }
     var cornerIssue by remember(run?.started) { mutableStateOf<PointerCornerCapture.Issue?>(null) }
     var rejectedRay by remember(run?.started) { mutableStateOf<PointerRay?>(null) }
@@ -321,15 +316,18 @@ private fun PointerControls(
     }
 
     val status = when {
+        calibrationState.restoring -> PointerStatus.RESTORING
+        calibrationState.restoreFailed -> PointerStatus.RESTORE_FAILED
         finishing -> PointerStatus.FINISHING
         expected != null -> PointerStatus.CALIBRATING
         calibrationState.proposal != null -> PointerStatus.FINISH_TIMEOUT
         notice?.text == R.string.pointer_sensor_unavailable -> PointerStatus.SENSOR_UNAVAILABLE
-        !sensorReady || !resumed -> PointerStatus.SENSOR_WAITING
+        !sensorReady || !resumed -> waitingForPointerSensor(calibrationState.absoluteHeading)
         calibration == null -> PointerStatus.CALIBRATE
         else -> motionStatus
     }
     PointerStatusCard(status)
+    if (calibrationState.saveFailed) Text(stringResource(R.string.pointer_save_failed))
     if (expected != null && expected.marker in 0..3) {
         PointerCaptureGuide(expected.marker, markerReady = target != null)
     } else if (expected != null) {
@@ -363,6 +361,9 @@ private fun PointerControls(
         }
     }
     when {
+        calibrationState.restoreFailed -> Button(onClick = calibrationState::retryRestore) {
+            Text(stringResource(R.string.pointer_retry_restore))
+        }
         finishing -> Unit
         expected != null -> {
             PointerCalibrationInstrument(
@@ -411,6 +412,3 @@ private fun PointerControls(
         }
     }
 }
-
-private data class PointerNotice(val text: Int, val value: Double? = null)
-private data class PendingCalibration(val proposal: PointerCalibrationState.Proposal, val notice: PointerNotice)

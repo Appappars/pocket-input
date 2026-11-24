@@ -250,6 +250,18 @@ internal class RoutedInput(context: Context, private val update: (LinkSnapshot) 
     fun beginCalibration(mode: Int, display: Int, sessionId: Long? = null) =
         pointerCommand(AgentWire.CALIB_BEGIN, bytes(mode, display), sessionId)
 
+    fun restorePointerCalibration(
+        sessionId: Long, displays: Set<Int>, onResult: (Boolean) -> Unit,
+    ): Boolean {
+        val current = geometry?.takeIf { it.sessionId == sessionId && it.profile != null } ?: return false
+        val connection = activeAgent(sessionId) ?: return false
+        if (displays.isEmpty() || !current.displays.map { it.id }.containsAll(displays)) return false
+        val commands = displays.map { AgentWire.Command(AgentWire.CAL_RESTORE, bytes(it, 0)) }
+        return connection.enqueue(commands, sessionId) { accepted ->
+            main.post { onResult(accepted && link.sessionId == sessionId) }
+        }
+    }
+
     fun beginOpticalControl(display: Int, sessionId: Long, onResult: (Boolean) -> Unit): Boolean {
         if (geometry?.opticalControl != true) return false
         val connection = activeAgent(sessionId) ?: return false

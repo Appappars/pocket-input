@@ -62,4 +62,10 @@
     <string name="pointer_status_no_receipt">Windows не подтвердила движение</string>
     <string name="pointer_status_working">Указка работает</string>
     <string name="pointer_status_confirmed_outside">Windows уже подтвердила движение. Направьте верхний торец телефона обратно на монитор.</string>
+    <string name="pointer_status_restoring">Восстанавливаем калибровку</string>
+    <string name="pointer_status_restore_failed">Калибровка ещё не восстановлена</string>
+    <string name="pointer_retry_restore">Повторить восстановление</string>
+    <string name="pointer_status_heading_waiting">Ожидаем данные о направлении</string>
+    <string name="pointer_heading_waiting">Держите телефон неподвижно, пока уточняется направление.</string>
+    <string name="pointer_save_failed">Не удалось сохранить калибровку на телефоне. Она доступна в текущем сеансе.</string>
 </resources>

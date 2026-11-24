@@ -27,8 +27,11 @@ internal enum class PointerStatus(val title: Int, val detail: Int? = null) {
     WINDOWS_ERROR(R.string.pointer_status_windows_error, R.string.pointer_status_check_windows),
     SENSOR_UNAVAILABLE(R.string.pointer_status_sensor_unavailable, R.string.pointer_sensor_unavailable),
     SENSOR_WAITING(R.string.pointer_status_sensor_waiting, R.string.pointer_sensor_waiting),
+    HEADING_WAITING(R.string.pointer_status_heading_waiting, R.string.pointer_heading_waiting),
     CALIBRATE(R.string.pointer_status_calibrate, R.string.pointer_setup),
     CALIBRATING(R.string.pointer_status_calibrating),
+    RESTORING(R.string.pointer_status_restoring),
+    RESTORE_FAILED(R.string.pointer_status_restore_failed),
     FINISHING(R.string.pointer_status_finishing, R.string.pointer_finishing),
     FINISH_TIMEOUT(R.string.pointer_status_finish_timeout, R.string.pointer_finish_timeout),
     OUTSIDE(R.string.pointer_status_outside, R.string.pointer_outside_monitor),
@@ -40,6 +43,9 @@ internal enum class PointerStatus(val title: Int, val detail: Int? = null) {
     WORKING_EDGE(R.string.pointer_status_working, R.string.pointer_edge_motion),
     WORKING_OUTSIDE(R.string.pointer_status_working, R.string.pointer_status_confirmed_outside),
 }
+
+internal fun waitingForPointerSensor(absoluteHeading: Boolean) =
+    if (absoluteHeading) PointerStatus.HEADING_WAITING else PointerStatus.SENSOR_WAITING
 
 internal fun unavailablePointerStatus(link: LinkSnapshot): PointerStatus = when {
     link.cause == LinkCause.AGENT_INJECT -> PointerStatus.WINDOWS_ERROR

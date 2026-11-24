@@ -38,6 +38,7 @@ internal object AgentWire {
     const val CALIB_CORNER = 0x11
     const val CALIB_END = 0x12
     const val RECENTER = 0x13
+    const val CAL_RESTORE = 0x14
     const val HELLO = 0x16
     const val HEARTBEAT = 0x20
     const val ANCHOR = 0x21
@@ -47,7 +48,8 @@ internal object AgentWire {
     const val STATUS = 0x25
     const val POINTER_STATUS = 0x26
     const val DISPLAY_ORIGIN = 0x27
-    const val MAX_MINOR = 4
+    const val DISPLAY_LAYOUT = 0x28
+    const val MAX_MINOR = 5
 
     data class Frame(val type: Int, val seq: Int, val payload: ByteArray) {
         fun encode(): ByteArray = bytes(1, type, payload.size, seq) + payload
@@ -66,6 +68,16 @@ internal object AgentWire {
     fun u8(bytes: ByteArray, at: Int): Int = bytes[at].toInt() and 255
     fun u16(bytes: ByteArray, at: Int): Int = u8(bytes, at) or (u8(bytes, at + 1) shl 8)
     fun i32(bytes: ByteArray, at: Int): Int = u16(bytes, at) or (u16(bytes, at + 2) shl 16)
+
+    fun hex(bytes: ByteArray): String = bytes.joinToString("") {
+        (it.toInt() and 255).toString(16).padStart(2, '0')
+    }
+
+    fun calibrationScope(key: ByteArray): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        digest.update("PocketInput calibration profile v1".toByteArray(Charsets.US_ASCII))
+        return hex(digest.digest(key))
+    }
 
     fun hello(medium: Int): Command {
         val pointer = CAP_POINTER or CAP_POINTER_FEEDBACK or CAP_POINTER_LIVE or CAP_POINTER_SPATIAL or CAP_POINTER_OPTICAL
