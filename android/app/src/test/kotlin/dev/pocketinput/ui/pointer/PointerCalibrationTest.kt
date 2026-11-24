@@ -30,6 +30,30 @@ class PointerCalibrationTest {
     }
 
     @Test
+    fun inverseFindsTheWindowsMarkerInASkewedAngularContour() {
+        val rays = listOf(
+            PointerRay(-0.23, 1.0, 0.05),
+            PointerRay(0.19, 1.0, 0.14),
+            PointerRay(0.26, 1.0, -0.06),
+            PointerRay(-0.22, 1.0, -0.15),
+        )
+        val calibration = checkNotNull(PointerCalibration.fit(rays, corners))
+        val frame = checkNotNull(PointerAngularFrame.from(rays.first()))
+        val target = checkNotNull(calibration.directionTo(center))
+        assertPoint(center, calibration.project(target))
+        val plotted = checkNotNull(frame.project(target))
+        val angularBox = rays.map { checkNotNull(frame.project(it)) }
+        val boxCenter = PointerPoint(
+            (angularBox.minOf { it.x } + angularBox.maxOf { it.x }) / 2,
+            (angularBox.minOf { it.y } + angularBox.maxOf { it.y }) / 2,
+        )
+        assertTrue(plotted.distanceTo(boxCenter) > 0.5)
+
+        val recentered = calibration.translated(PointerPoint(113.0, -65.0))
+        assertPoint(center, recentered.project(checkNotNull(recentered.directionTo(center))))
+    }
+
+    @Test
     fun rejectsRepeatedCrossedAndOppositeRays() {
         val rays = corners.map { ray(it) }
         assertNull(PointerCalibration.fit(List(4) { rays.first() }, corners))

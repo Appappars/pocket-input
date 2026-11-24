@@ -25,8 +25,13 @@ internal fun RotationPointerRoute(
         onCorner = { corner, yaw, pitch -> current() && transport.calibrationCorner(corner, yaw, pitch) },
         onEnd = { status, residual -> current() && transport.endCalibration(status, residual) },
         onRecenter = { dx, dy, src -> current() && transport.recenter(dx, dy, src) },
-        onMove = { x, y, display -> current() && transport.absoluteMotion(x, y, display) },
-        onClick = { x, y, display -> current() && transport.pointerClick(x, y, display) },
+        onMove = { x, y, display, validForMs ->
+            geometry != null && current() && transport.aimedMotion(x, y, display, geometry.sessionId, validForMs)
+        },
+        onClick = { x, y, display, validForMs ->
+            geometry != null && current() && transport.aimedClick(x, y, display, geometry.sessionId, validForMs)
+        },
+        onDiscardAim = { geometry?.let { transport.cancelAimInput(it.sessionId) } },
         onOpenCamera = onOpenCamera.takeIf { geometry?.spatialPointer == true },
         onOpenOptical = onOpenOptical.takeIf { geometry?.opticalReference == true },
         onConnect = onConnect,

@@ -62,3 +62,14 @@ internal class PointerCalibrationState {
         awaiting = false
     }
 }
+
+internal data class CalibrationRun(
+    val mode: Int,
+    val afterRevision: Long,
+    val started: Long,
+    val rays: List<PointerRay> = emptyList(),
+    val points: List<PointerPoint> = emptyList(),
+    val solved: PointerCalibration? = null,
+) {
+    val marker: Int get() = if (mode == 1) 5 else rays.size
+}

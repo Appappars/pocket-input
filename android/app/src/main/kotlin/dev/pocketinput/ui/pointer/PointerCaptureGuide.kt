@@ -34,6 +34,23 @@ private val CornerLabels = intArrayOf(
 internal fun pointerCaptureCornerLabel(corner: Int): Int = CornerLabels[corner]
 
 @Composable
+internal fun CornerCaptureFeedback(issue: PointerCornerCapture.Issue) {
+    val message = when (issue) {
+        is PointerCornerCapture.Issue.Repeated -> stringResource(
+            R.string.pointer_capture_repeated,
+            stringResource(pointerCaptureCornerLabel(issue.corner)),
+        )
+        PointerCornerCapture.Issue.NoHeight -> stringResource(R.string.pointer_capture_no_height)
+        PointerCornerCapture.Issue.InvalidShape -> stringResource(R.string.pointer_capture_shape_invalid)
+    }
+    Text(
+        message,
+        color = MaterialTheme.colorScheme.error,
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+    )
+}
+
+@Composable
 internal fun PointerCaptureGuide(corner: Int, markerReady: Boolean, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
     val type = MaterialTheme.typography

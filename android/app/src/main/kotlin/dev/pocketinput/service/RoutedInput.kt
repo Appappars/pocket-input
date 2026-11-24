@@ -268,19 +268,25 @@ internal class RoutedInput(context: Context, private val update: (LinkSnapshot) 
         return activeAgent()?.tap(1, move) == true
     }
 
-    fun opticalMotion(x: Int, y: Int, display: Int, sessionId: Long): Boolean {
+    fun opticalMotion(x: Int, y: Int, display: Int, sessionId: Long) = aimedMotion(x, y, display, sessionId)
+
+    fun opticalClick(x: Int, y: Int, display: Int, sessionId: Long) = aimedClick(x, y, display, sessionId)
+
+    fun cancelOpticalInput(sessionId: Long) = cancelAimInput(sessionId)
+
+    fun aimedMotion(x: Int, y: Int, display: Int, sessionId: Long, validForMs: Long = 120): Boolean {
         val move = absoluteCommand(x, y, display, droppable = true) ?: return false
-        val until = System.nanoTime() / 1_000_000L + 120
+        val until = System.nanoTime() / 1_000_000L + validForMs
         return activeAgent(sessionId)?.enqueue(listOf(move), sessionId, opticalUntil = until) == true
     }
 
-    fun opticalClick(x: Int, y: Int, display: Int, sessionId: Long): Boolean {
+    fun aimedClick(x: Int, y: Int, display: Int, sessionId: Long, validForMs: Long = 120): Boolean {
         val move = absoluteCommand(x, y, display, droppable = false) ?: return false
-        val until = System.nanoTime() / 1_000_000L + 120
+        val until = System.nanoTime() / 1_000_000L + validForMs
         return activeAgent(sessionId)?.tap(1, move, expected = sessionId, opticalUntil = until) == true
     }
 
-    fun cancelOpticalInput(sessionId: Long) {
+    fun cancelAimInput(sessionId: Long) {
         activeAgent(sessionId)?.cancelOpticalInput(sessionId)
     }
 

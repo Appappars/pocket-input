@@ -22,13 +22,15 @@ internal data class PointerGeometry(
 
 internal enum class PointerFeedback { NEEDS_CALIBRATION, CALIBRATING, READY, MOVEMENT_APPLIED, OPTICAL_EXPIRED }
 
-internal enum class CenterCheck { ACCEPT, RETRY, RESTART }
+internal enum class CenterCheck { ACCEPT, WARN, RETRY }
 
-internal fun centerCheck(error: Double, retried: Boolean): CenterCheck = when {
-    error <= 5.0 -> CenterCheck.ACCEPT
-    error <= 40.0 && !retried -> CenterCheck.RETRY
-    else -> CenterCheck.RESTART
+internal fun centerCheck(error: Double) = when (error) {
+    in 0.0..5.0 -> CenterCheck.ACCEPT
+    in 5.0..40.0 -> CenterCheck.WARN
+    else -> CenterCheck.RETRY
 }
+
+internal data class PointerCenterTarget(val ray: PointerRay, val check: CenterCheck?)
 
 internal data class PointerDisplay(val width: Int, val height: Int, val id: Int, val primary: Boolean)
 
@@ -74,6 +76,20 @@ internal class PointerCalibration private constructor(
         val screenX = (coefficients[0] * x + coefficients[1] * y + coefficients[2]) / denominator
         val screenY = (coefficients[3] * x + coefficients[4] * y + coefficients[5]) / denominator
         return PointerPoint(screenX, screenY) + shift
+    }
+
+    fun directionTo(anchor: PointerPoint): PointerRay? {
+        val (u, v) = anchor - shift
+        val a = coefficients[0] - u * coefficients[6]
+        val b = coefficients[1] - u * coefficients[7]
+        val c = coefficients[3] - v * coefficients[6]
+        val d = coefficients[4] - v * coefficients[7]
+        val det = a * d - b * c
+        if (!det.isFinite() || abs(det) < 1e-8) return null
+        val dx = u - coefficients[2]
+        val dy = v - coefficients[5]
+        val ray = plane.direction((dx * d - b * dy) / det, (a * dy - dx * c) / det) ?: return null
+        return ray.takeIf { project(it)?.distanceTo(anchor)?.let { error -> error < 0.01 } == true }
     }
 
     fun correction(ray: PointerRay, anchor: PointerPoint): PointerPoint? {
@@ -142,6 +158,8 @@ internal fun solvePointerEquations(rows: Array<DoubleArray>): DoubleArray? {
 }
 
 private class RayPlane(private val forward: PointerRay, private val right: PointerRay, private val up: PointerRay) {
+    fun direction(x: Double, y: Double) = (forward + right * x + up * y).unit()
+
     fun flatten(ray: PointerRay): PointerPoint? {
         val depth = forward.dot(ray)
         if (depth <= 0.05) return null

@@ -48,9 +48,10 @@ class PointerStatusTest {
 
     @Test
     fun theCenterCanBeRecordedAgainWithoutRepeatingCorners() {
-        assertEquals(CenterCheck.RETRY, centerCheck(40.0, retried = false))
-        assertEquals(CenterCheck.ACCEPT, centerCheck(5.0, retried = true))
-        assertEquals(CenterCheck.RESTART, centerCheck(5.1, retried = true))
-        assertEquals(CenterCheck.RESTART, centerCheck(40.1, retried = false))
+        assertEquals(CenterCheck.ACCEPT, centerCheck(5.0))
+        assertEquals(CenterCheck.WARN, centerCheck(5.1))
+        assertEquals(CenterCheck.WARN, centerCheck(40.0))
+        repeat(2) { assertEquals(CenterCheck.RETRY, centerCheck(40.1)) }
+        assertEquals(CenterCheck.RETRY, centerCheck(Double.POSITIVE_INFINITY))
     }
 }

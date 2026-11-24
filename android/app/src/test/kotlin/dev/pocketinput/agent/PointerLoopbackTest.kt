@@ -1,6 +1,7 @@
 package dev.pocketinput.agent
 
 import dev.pocketinput.agent.AgentWire.bytes
+import dev.pocketinput.ui.pointer.CenterCheck
 import dev.pocketinput.ui.pointer.PointerCalibration
 import dev.pocketinput.ui.pointer.PointerCalibrationState
 import dev.pocketinput.ui.pointer.PointerCornerCapture
@@ -9,6 +10,7 @@ import dev.pocketinput.ui.pointer.PointerMotion
 import dev.pocketinput.ui.pointer.PointerPoint
 import dev.pocketinput.ui.pointer.PointerRay
 import dev.pocketinput.ui.pointer.checkPointerCorner
+import dev.pocketinput.ui.pointer.centerCheck
 import dev.pocketinput.ui.pointer.optical.OpticalObservation
 import dev.pocketinput.ui.pointer.optical.OpticalPoint
 import dev.pocketinput.ui.pointer.optical.OpticalPreviewTransform
@@ -186,11 +188,17 @@ class PointerLoopbackTest {
                     points += anchor.point
                     rays += ray
                 }
-                val target = checkNotNull(await { it.anchor?.flags == 4 }.anchor).point
+                val marker = checkNotNull(await { it.anchor?.flags == 4 }.anchor)
+                val target = marker.point
                 val model = checkNotNull(solved)
-                assertEquals(0.0, checkNotNull(model.project(rayAt(target))).distanceTo(target), 0.01)
+                assertEquals(0.0, checkNotNull(model.project(checkNotNull(model.directionTo(target)))).distanceTo(target), 0.01)
+                val missed = checkNotNull(model.project(rayAt(target + PointerPoint(80.0, 0.0))))
+                assertEquals(CenterCheck.RETRY, centerCheck(missed.distanceTo(target)))
+                assertEquals(marker, agent.snapshot.anchor)
+                val approximate = checkNotNull(model.project(rayAt(target + PointerPoint(24.0, 0.0))))
+                assertEquals(CenterCheck.WARN, centerCheck(approximate.distanceTo(target)))
                 state.submit(display.id, model, afterAcceptance = 0)
-                send(agent, AgentWire.CALIB_END, 0, 0, 0)
+                send(agent, AgentWire.CALIB_END, 0, 2400 and 255, 2400 shr 8)
                 val accepted = checkNotNull(await { it.geometry?.feedback == PointerFeedback.READY }.geometry)
                 assertEquals(1L, accepted.calibrationAccepted)
                 state.accept(accepted.calibrationAccepted)

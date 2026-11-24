@@ -52,8 +52,9 @@ internal fun PointerScreen(
     onCorner: (corner: Int, yaw: Int, pitch: Int) -> Boolean,
     onEnd: (status: Int, residual: Int) -> Boolean,
     onRecenter: (dx: Int, dy: Int, src: Int) -> Boolean,
-    onMove: (x: Int, y: Int, display: Int) -> Boolean,
-    onClick: (x: Int, y: Int, display: Int) -> Boolean,
+    onMove: (Int, Int, Int, Long) -> Boolean,
+    onClick: (Int, Int, Int, Long) -> Boolean,
+    onDiscardAim: () -> Unit,
     onOpenCamera: (() -> Unit)?,
     onOpenOptical: (() -> Unit)?,
     onConnect: () -> Unit,
@@ -97,7 +98,7 @@ internal fun PointerScreen(
                 else -> key(geometry.sessionId, display) {
                     PointerControls(
                         geometry, display, anchor, manager, rotation, resumed, calibrationState,
-                        onBegin, onCorner, onEnd, onRecenter, onMove, onClick,
+                        onBegin, onCorner, onEnd, onRecenter, onMove, onClick, onDiscardAim,
                         onOpenCamera, onOpenOptical,
                         chooseDisplay = { selection = it },
                     )
@@ -121,8 +122,9 @@ private fun PointerControls(
     onCorner: (Int, Int, Int) -> Boolean,
     onEnd: (Int, Int) -> Boolean,
     onRecenter: (Int, Int, Int) -> Boolean,
-    onMove: (Int, Int, Int) -> Boolean,
-    onClick: (Int, Int, Int) -> Boolean,
+    onMove: (Int, Int, Int, Long) -> Boolean,
+    onClick: (Int, Int, Int, Long) -> Boolean,
+    onDiscardAim: () -> Unit,
     onOpenCamera: (() -> Unit)?,
     onOpenOptical: (() -> Unit)?,
     chooseDisplay: (Int) -> Unit,
@@ -134,12 +136,14 @@ private fun PointerControls(
     var notice by remember { mutableStateOf<PointerNotice?>(null) }
     var cornerIssue by remember(run?.started) { mutableStateOf<PointerCornerCapture.Issue?>(null) }
     var rejectedRay by remember(run?.started) { mutableStateOf<PointerRay?>(null) }
+    var centerResidual by remember(run?.started) { mutableStateOf<Int?>(null) }
     var smooth by remember { mutableStateOf(true) }
     var sensorReady by remember { mutableStateOf(false) }
     val samples = remember { PointerSamples() }
-    val filter = remember(calibration, smooth, run, pending, resumed) { PointerFilter() }
-    val motion = remember(calibration, smooth, run, pending, resumed) { PointerMotion() }
-    var motionStatus by remember(motion) { mutableStateOf(PointerStatus.VERIFYING) }
+    val tracking = remember(calibration, smooth, run == null, finishing, resumed) { RotationPointerTracking(display, smooth) }
+    var motionStatus by remember(tracking) { mutableStateOf(PointerStatus.VERIFYING) }
+    var canClick by remember(tracking) { mutableStateOf(false) }
+    val discardAim by rememberUpdatedState(onDiscardAim)
     val currentGeometry by rememberUpdatedState(geometry)
     var liveSample by remember(run?.started) { mutableStateOf<PointerSample?>(null) }
     val expected = run
@@ -147,6 +151,7 @@ private fun PointerControls(
         expected != null && it.revision > expected.afterRevision && it.flags == expected.marker &&
             it.display == display.id && it.x in 0 until display.width && it.y in 0 until display.height
     }
+    val center = rememberCenterTarget(expected?.solved, target, liveSample)
     val activeCalibration = calibration.takeIf { run == null && !finishing }
     val terminate by rememberUpdatedState {
         if (run != null) {
@@ -157,9 +162,11 @@ private fun PointerControls(
     val handleSample by rememberUpdatedState<(PointerSample) -> Unit> { sample ->
         samples.add(sample)
         if (!sensorReady) sensorReady = true
-        if (activeCalibration != null) {
-            val ray = if (smooth) filter.update(sample.ray, sample.atNanos) else sample.ray
-            motion.offer(activeCalibration.project(ray), sample.atNanos, display, onMove)
+        if (activeCalibration != null && run == null && resumed) {
+            tracking.offer(activeCalibration, sample, discardAim, onMove)
+            canClick = tracking.clickPosition() != null
+            if (tracking.aim == PointerAim.OUTSIDE) motionStatus = PointerStatus.OUTSIDE
+            else if (motionStatus == PointerStatus.OUTSIDE) motionStatus = PointerStatus.VERIFYING
         }
     }
     DisposableEffect(manager, rotation, resumed) {
@@ -172,13 +179,14 @@ private fun PointerControls(
         }
     }
     DisposableEffect(Unit) { onDispose { terminate() } }
+    DisposableEffect(tracking) { onDispose { tracking.reset(discardAim) } }
     LaunchedEffect(resumed) {
         if (!resumed) {
             sensorReady = false
             terminate()
         }
     }
-    LaunchedEffect(resumed, motion) {
+    LaunchedEffect(resumed, tracking) {
         while (resumed) {
             delay(if (run != null) 40 else 200)
             val sample = samples.latest()
@@ -186,9 +194,13 @@ private fun PointerControls(
             if (run != null) {
                 liveSample = sample
             } else {
-                motion.observeReceipt(currentGeometry.appliedAtNanos)
-                motionStatus = trackingStatus(
-                    currentGeometry, motion.aim, motion.awaitingReceiptSince, System.nanoTime(),
+                if (sample == null) {
+                    tracking.reset(discardAim)
+                    canClick = false
+                }
+                tracking.observeReceipt(currentGeometry.appliedAtNanos)
+                motionStatus = if (tracking.aim == PointerAim.OUTSIDE) PointerStatus.OUTSIDE else trackingStatus(
+                    currentGeometry, tracking.aim, tracking.awaitingReceiptSince, System.nanoTime(),
                 )
             }
         }
@@ -219,6 +231,8 @@ private fun PointerControls(
     }
 
     fun start(mode: Int) {
+        tracking.reset(discardAim)
+        canClick = false
         if (onBegin(mode, display.id)) {
             notice = null
             run = CalibrationRun(mode, anchor?.revision ?: 0, SystemClock.elapsedRealtimeNanos())
@@ -243,6 +257,7 @@ private fun PointerControls(
         val ray = sample?.ray
         cornerIssue = null
         rejectedRay = null
+        centerResidual = null
         if (ray == null) {
             notice = PointerNotice(R.string.pointer_sample_missing)
             return
@@ -276,15 +291,23 @@ private fun PointerControls(
                 }
             }
         } else {
-            val error = expected.solved?.project(ray)?.distanceTo(target.point) ?: Double.POSITIVE_INFINITY
-            val residual = (error.coerceAtMost(655.35) * 100).roundToInt()
-            when (centerCheck(error, expected.centerRetried)) {
-                CenterCheck.ACCEPT -> finish(0, residual, expected.solved, PointerNotice(R.string.pointer_calibrated))
-                CenterCheck.RETRY -> {
-                    run = expected.copy(centerRetried = true)
-                    notice = PointerNotice(R.string.pointer_center_retry, error.roundToInt())
+            val error = expected.solved?.project(ray)?.distanceTo(target.point)?.takeIf(Double::isFinite)
+            val check = centerCheck(error ?: Double.POSITIVE_INFINITY)
+            when (check) {
+                CenterCheck.ACCEPT -> finish(
+                    0, (checkNotNull(error) * 100).roundToInt(), expected.solved, PointerNotice(R.string.pointer_calibrated),
+                )
+                CenterCheck.WARN, CenterCheck.RETRY -> {
+                    rejectedRay = ray
+                    notice = when {
+                        check == CenterCheck.WARN && error != null -> {
+                            centerResidual = (error * 100).roundToInt()
+                            PointerNotice(R.string.pointer_center_warning, error)
+                        }
+                        error != null -> PointerNotice(R.string.pointer_center_retry, error)
+                        else -> PointerNotice(R.string.pointer_center_invalid)
+                    }
                 }
-                CenterCheck.RESTART -> finish(2, residual, null, PointerNotice(R.string.pointer_center_invalid))
             }
         }
     }
@@ -335,14 +358,21 @@ private fun PointerControls(
         finishing -> Unit
         expected != null -> {
             PointerCalibrationInstrument(
-                display, expected.rays, liveSample, rejectedRay, expected.marker,
+                display, expected.rays, liveSample, rejectedRay, expected.marker, center,
                 geometry.opticalControl, Modifier.layoutId(PointerLevelSlot),
             )
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 key(target?.revision) {
                     CaptureButton(sensorReady && resumed && target != null, ::capture)
                 }
-                if (cornerIssue == PointerCornerCapture.Issue.InvalidShape || cornerIssue == PointerCornerCapture.Issue.NoHeight) {
+                centerResidual?.takeIf { target != null && resumed }?.let { residual ->
+                    TextButton(onClick = {
+                        finish(0, residual, expected.solved, PointerNotice(R.string.pointer_calibrated))
+                    }) { Text(stringResource(R.string.pointer_center_accept)) }
+                }
+                if (cornerIssue == PointerCornerCapture.Issue.InvalidShape ||
+                    cornerIssue == PointerCornerCapture.Issue.NoHeight || expected.marker == 4 && rejectedRay != null
+                ) {
                     TextButton(onClick = { start(0) }) { Text(stringResource(R.string.pointer_capture_restart)) }
                 }
                 TextButton(onClick = terminate) { Text(stringResource(R.string.pointer_cancel)) }
@@ -356,14 +386,13 @@ private fun PointerControls(
                 }
             } else {
                 Button(
-                    enabled = ready,
+                    enabled = ready && canClick,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 88.dp),
                     onClick = {
-                        val position = motion.clickPosition()
-                        notice = when {
-                            position == null -> PointerNotice(R.string.pointer_aim_at_screen)
-                            !onClick(position.first, position.second, display.id) -> PointerNotice(R.string.pointer_agent_unavailable)
-                            else -> null
+                        notice = when (tracking.click(onClick)) {
+                            null -> PointerNotice(R.string.pointer_aim_at_screen)
+                            false -> PointerNotice(R.string.pointer_agent_unavailable)
+                            true -> null
                         }
                     },
                 ) { Text(stringResource(R.string.pointer_click)) }
@@ -393,35 +422,5 @@ private fun PointerControls(
     }
 }
 
-@Composable
-private fun CornerCaptureFeedback(issue: PointerCornerCapture.Issue) {
-    val message = when (issue) {
-        is PointerCornerCapture.Issue.Repeated -> stringResource(
-            R.string.pointer_capture_repeated,
-            stringResource(pointerCaptureCornerLabel(issue.corner)),
-        )
-        PointerCornerCapture.Issue.NoHeight -> stringResource(R.string.pointer_capture_no_height)
-        PointerCornerCapture.Issue.InvalidShape -> stringResource(R.string.pointer_capture_shape_invalid)
-    }
-    Text(
-        message,
-        color = MaterialTheme.colorScheme.error,
-        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-    )
-}
-
-
-private data class CalibrationRun(
-    val mode: Int,
-    val afterRevision: Long,
-    val started: Long,
-    val rays: List<PointerRay> = emptyList(),
-    val points: List<PointerPoint> = emptyList(),
-    val solved: PointerCalibration? = null,
-    val centerRetried: Boolean = false,
-) {
-    val marker: Int get() = if (mode == 1) 5 else rays.size
-}
-
-private data class PointerNotice(val text: Int, val value: Int? = null)
+private data class PointerNotice(val text: Int, val value: Double? = null)
 private data class PendingCalibration(val proposal: PointerCalibrationState.Proposal, val notice: PointerNotice)
