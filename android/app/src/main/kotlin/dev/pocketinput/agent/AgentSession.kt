@@ -8,20 +8,10 @@ import dev.pocketinput.ui.pointer.PointerDisplay
 import dev.pocketinput.ui.pointer.PointerFeedback
 import dev.pocketinput.ui.pointer.PointerGeometry
 import java.io.Closeable
-import java.io.InputStream
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
-
-internal interface AgentChannel : Closeable {
-    val input: InputStream
-    val peer: String
-    val address: String
-    val medium: Int
-
-    fun write(data: ByteArray)
-}
 
 internal class AgentSession(
     private val channel: AgentChannel,
@@ -74,6 +64,7 @@ internal class AgentSession(
     private var lastPacket = 0L
     private var activeDisables = false
     private var buttons = 0
+    private var aimPress: ((Boolean) -> Unit)? = null
     private var anchorRevision = 0L
     private var calibrationAccepted = 0L
 
@@ -106,7 +97,8 @@ internal class AgentSession(
         if (queue.size + commands.size > QUEUE_CAPACITY) return false
         commands.forEachIndexed { index, command ->
             // A release must still be sent if its press already left the queue.
-            val expires = opticalUntil.takeUnless { index == commands.lastIndex && command.type == AgentWire.BUTTON }
+            val release = command.type == AgentWire.BUTTON && u8(command.payload, 0) and u8(command.payload, 1) == 0
+            val expires = opticalUntil.takeUnless { release }
             queue.addLast(Item(command, complete.takeIf { index == commands.lastIndex }, expires))
         }
         true
@@ -118,7 +110,12 @@ internal class AgentSession(
     }
 
     fun cancelOpticalInput(expected: Long) = synchronized(state) {
-        if (expected == snapshot.id) queue.removeAll { it.opticalUntil != null }
+        if (expected == snapshot.id) queue.removeAll {
+            if (it.opticalUntil == null) false else {
+                it.complete?.invoke(false)
+                true
+            }
+        }
     }
 
     fun cancelPointer(keepLeft: Boolean) = synchronized(state) {
@@ -127,11 +124,37 @@ internal class AgentSession(
         if (released != 0) setButtons(released, false)
     }
 
-    fun setButtons(mask: Int, down: Boolean) = synchronized(state) {
+    fun setButtons(
+        mask: Int,
+        down: Boolean,
+        expected: Long = snapshot.id,
+        move: AgentWire.Command? = null,
+        opticalUntil: Long? = null,
+        delivered: ((Boolean) -> Unit)? = null,
+    ): Boolean = synchronized(state) {
+        if (expected == 0L || expected != snapshot.id || activeDisables || closed.get()) return false
+        if (down && aimPress != null) return false
         val target = if (down) buttons or mask else buttons and mask.inv()
         val changed = buttons xor target
-        if (changed == 0) return@synchronized
-        if (enqueue(listOf(button(target, changed)))) buttons = target else failOnRefusedRelease(down)
+        if (changed == 0) return delivered == null
+        val pressed = down && delivered != null
+        val report: ((Boolean) -> Unit)? = delivered?.let { callback ->
+            { accepted ->
+                synchronized(state) {
+                    if (aimPress === callback) {
+                        aimPress = null
+                        if (!accepted) buttons = buttons and changed.inv()
+                    }
+                }
+                callback(accepted)
+            }
+        }
+        val queued = enqueue(listOfNotNull(move, button(target, changed)), expected, opticalUntil, report)
+        if (queued) {
+            buttons = target
+            if (pressed || changed and 1 != 0) aimPress = delivered
+        } else failOnRefusedRelease(down)
+        queued
     }
 
     fun tap(
@@ -140,7 +163,7 @@ internal class AgentSession(
         expected: Long = snapshot.id,
         opticalUntil: Long? = null,
     ): Boolean = synchronized(state) {
-        if (buttons and mask != 0) return false
+        if (aimPress != null || buttons and mask != 0) return false
         enqueue(listOfNotNull(move, button(buttons or mask, mask), button(buttons, mask)), expected, opticalUntil)
     }
 
@@ -181,17 +204,15 @@ internal class AgentSession(
     private fun read() {
         try {
             AgentWire.authenticate(channel.input, channel::write, key, channel.medium)
-            val pointerCaps = AgentWire.CAP_POINTER or AgentWire.CAP_POINTER_FEEDBACK or
-                AgentWire.CAP_POINTER_LIVE or AgentWire.CAP_POINTER_SPATIAL or AgentWire.CAP_POINTER_OPTICAL
-            val localCaps = AgentWire.CAP_CONTROL or AgentWire.CAP_UNICODE or AgentWire.CAP_LOCK or
-                (if (channel.medium == AgentWire.RFCOMM) pointerCaps else 0)
-            send(AgentWire.Command(AgentWire.HELLO, bytes(1, 2, localCaps), false))
+            val offer = AgentWire.hello(channel.medium)
+            val localCaps = u8(offer.payload, 2)
+            send(offer)
             val hello = AgentWire.readFrame(channel.input)
             if (hello.type == AgentWire.ERROR && hello.payload.size == 2 && u8(hello.payload, 0) == 4) {
                 throw AuthenticationException()
             }
             if (hello.type != AgentWire.HELLO || hello.payload.size != 3 ||
-                u8(hello.payload, 0) != 1 || u8(hello.payload, 1) !in 1..2 || !received.accept(hello)
+                u8(hello.payload, 0) != 1 || u8(hello.payload, 1) !in 1..3 || !received.accept(hello)
             ) throw ProtocolException()
             val minor = u8(hello.payload, 1)
             val caps = localCaps and u8(hello.payload, 2)
@@ -326,6 +347,7 @@ internal class AgentSession(
                 spatialPointer = snapshot.capabilities and spatialCaps == spatialCaps,
                 opticalReference = snapshot.capabilities and opticalCaps == opticalCaps,
                 opticalControl = snapshot.wireMinor >= 2 && snapshot.capabilities and opticalCaps == opticalCaps,
+                multiDisplay = snapshot.wireMinor >= 3,
             )
             publish(snapshot.copy(geometry = geometry))
         }
@@ -405,7 +427,9 @@ internal class AgentSession(
                     current.frame
                 }
             } else {
-                while (queue.firstOrNull()?.opticalUntil?.let { it <= now } == true) queue.removeFirst()
+                while (queue.firstOrNull()?.opticalUntil?.let { it <= now } == true) {
+                    queue.removeFirst().complete?.invoke(false)
+                }
                 val item = queue.removeFirstOrNull() ?: return
                 nextFrame(item.command).also {
                     if (item.command.reliable) pending = Pending(item, it, now)
@@ -440,6 +464,7 @@ internal class AgentSession(
         queue.forEach { it.complete?.invoke(false) }
         queue.clear()
         buttons = 0
+        aimPress = null
     }
 
     private fun finish(reason: Failure) {

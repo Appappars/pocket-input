@@ -198,8 +198,15 @@ internal class RoutedInput(context: Context, private val update: (LinkSnapshot) 
         if (route == ControlRoute.HID) hid.zoom(units) else wheel(0, units, true)
     }
 
-    private fun wheel(horizontal: Int, vertical: Int, zoom: Boolean) {
-        val active = activeAgent() ?: return
+    fun pointerWheel(horizontal: Int, vertical: Int, zoom: Boolean, sessionId: Long) =
+        wheel(horizontal, vertical, zoom, sessionId)
+
+    fun cancelPointerWheel(sessionId: Long) {
+        activeAgent(sessionId)?.cancelWheel()
+    }
+
+    private fun wheel(horizontal: Int, vertical: Int, zoom: Boolean, sessionId: Long? = null) {
+        val active = activeAgent(sessionId) ?: return
         var x = horizontal
         var y = vertical
         val commands = mutableListOf<AgentWire.Command>()
@@ -211,7 +218,7 @@ internal class RoutedInput(context: Context, private val update: (LinkSnapshot) 
             x -= dx
             y -= dy
         }
-        active.enqueue(commands)
+        active.enqueue(commands, sessionId ?: active.snapshot.id)
     }
 
     fun cancelScroll() {
@@ -280,11 +287,23 @@ internal class RoutedInput(context: Context, private val update: (LinkSnapshot) 
         return activeAgent(sessionId)?.enqueue(listOf(move), sessionId, opticalUntil = until) == true
     }
 
-    fun aimedClick(x: Int, y: Int, display: Int, sessionId: Long, validForMs: Long = 120): Boolean {
+    fun aimedClick(x: Int, y: Int, display: Int, sessionId: Long, validForMs: Long = 120, button: Int = 1): Boolean {
         val move = absoluteCommand(x, y, display, droppable = false) ?: return false
         val until = System.nanoTime() / 1_000_000L + validForMs
-        return activeAgent(sessionId)?.tap(1, move, expected = sessionId, opticalUntil = until) == true
+        return activeAgent(sessionId)?.tap(button, move, expected = sessionId, opticalUntil = until) == true
     }
+
+    fun aimHold(
+        x: Int, y: Int, display: Int, sessionId: Long, validForMs: Long, delivered: (Boolean) -> Unit,
+    ): Boolean {
+        val move = absoluteCommand(x, y, display, droppable = false) ?: return false
+        val until = System.nanoTime() / 1_000_000L + validForMs
+        return activeAgent(sessionId)?.setButtons(1, true, sessionId, move, until) { accepted ->
+            main.post { delivered(accepted && link.sessionId == sessionId) }
+        } == true
+    }
+
+    fun releaseAimHold(sessionId: Long): Boolean = activeAgent(sessionId)?.setButtons(1, false, sessionId) == true
 
     fun cancelAimInput(sessionId: Long) {
         activeAgent(sessionId)?.cancelOpticalInput(sessionId)

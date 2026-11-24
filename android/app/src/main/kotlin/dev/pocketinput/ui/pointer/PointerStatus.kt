@@ -37,6 +37,7 @@ internal enum class PointerStatus(val title: Int, val detail: Int? = null) {
     SENDING(R.string.pointer_status_sending, R.string.pointer_motion_queued),
     NO_RECEIPT(R.string.pointer_status_no_receipt, R.string.pointer_status_check_windows),
     WORKING(R.string.pointer_status_working, R.string.pointer_movement_applied),
+    WORKING_EDGE(R.string.pointer_status_working, R.string.pointer_edge_motion),
     WORKING_OUTSIDE(R.string.pointer_status_working, R.string.pointer_status_confirmed_outside),
 }
 
@@ -75,7 +76,8 @@ internal fun trackingStatus(
 @Composable
 internal fun PointerStatusCard(status: PointerStatus) {
     val colors = MaterialTheme.colorScheme
-    val working = status == PointerStatus.WORKING || status == PointerStatus.WORKING_OUTSIDE
+    val working = status == PointerStatus.WORKING || status == PointerStatus.WORKING_EDGE ||
+        status == PointerStatus.WORKING_OUTSIDE
     Surface(
         shape = MaterialTheme.shapes.medium,
         color = if (working) colors.primaryContainer else colors.surfaceContainerHigh,

@@ -238,7 +238,7 @@ class MainActivity : ComponentActivity() {
                             }
 
                             Screen.POINTER -> RotationPointerRoute(
-                                transport, pointerGeometry, pointerCalibration,
+                                transport, settings, pointerGeometry, pointerCalibration,
                                 onOpenCamera = { goTo(Screen.SPATIAL_POINTER) },
                                 onOpenOptical = { goTo(Screen.OPTICAL_POINTER) },
                                 onConnect = { goTo(Screen.CONNECT) },

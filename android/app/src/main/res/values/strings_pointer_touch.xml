@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pointer_touch_hint">Tap to click. Hold your finger down to drag.</string>
+    <string name="pointer_touch_held">Left mouse button held</string>
+    <string name="pointer_touch_hold">Hold left mouse button</string>
+    <string name="pointer_touch_release">Release left mouse button</string>
+</resources>

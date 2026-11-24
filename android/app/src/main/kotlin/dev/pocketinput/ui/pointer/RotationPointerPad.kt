@@ -1,0 +1,94 @@
+package dev.pocketinput.ui.pointer
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layoutId
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import dev.pocketinput.R
+import dev.pocketinput.data.SettingsState
+import dev.pocketinput.service.RoutedInput
+import dev.pocketinput.ui.trackpad.trackpadSwipe
+
+@Composable
+internal fun RotationPointerPad(
+    transport: RoutedInput,
+    settings: SettingsState,
+    tracking: RotationPointerTracking,
+    sessionId: Long,
+) {
+    PointerTouchSurface(
+        settings = settings,
+        sessionId = sessionId,
+        onTap = { button ->
+            tracking.atCurrentAim { x, y, display, freshness ->
+                transport.aimedClick(x, y, display, sessionId, freshness, button)
+            }
+        },
+        onHold = { pressed, delivered ->
+            if (pressed) tracking.atCurrentAim { x, y, display, freshness ->
+                transport.aimHold(x, y, display, sessionId, freshness, delivered)
+            } else transport.releaseAimHold(sessionId)
+        },
+        onCancelHold = {
+            transport.cancelAimInput(sessionId)
+            transport.releaseAimHold(sessionId)
+        },
+        onWheel = { horizontal, vertical ->
+            if (tracking.clickPosition() != null) transport.pointerWheel(horizontal, vertical, false, sessionId)
+        },
+        onZoom = { units ->
+            if (tracking.clickPosition() != null) transport.pointerWheel(0, units, true, sessionId)
+        },
+        onCancelScroll = { transport.cancelPointerWheel(sessionId) },
+        onSwipe = { transport.trackpadSwipe(it, sessionId) },
+        modifier = Modifier.fillMaxWidth().layoutId(PointerLevelSlot),
+    )
+}
+
+@Composable
+internal fun RotationPointerSettings(
+    ready: Boolean,
+    dualAvailable: Boolean,
+    multiDisplay: Boolean,
+    acrossDisplays: Boolean,
+    toggleDisplays: (Boolean) -> Unit,
+    smooth: Boolean,
+    toggleSmoothing: (Boolean) -> Unit,
+    recenter: () -> Unit,
+    calibrate: () -> Unit,
+) {
+    if (dualAvailable) {
+        PointerSwitch(R.string.pointer_all_displays, acrossDisplays, toggleDisplays)
+    } else if (multiDisplay) {
+        Text(stringResource(R.string.pointer_multi_display_setup), style = MaterialTheme.typography.bodySmall)
+    }
+    PointerSwitch(R.string.pointer_smoothing, smooth, toggleSmoothing)
+    OutlinedButton(onClick = recenter, enabled = ready, modifier = Modifier.fillMaxWidth()) {
+        Text(stringResource(R.string.pointer_recenter))
+    }
+    TextButton(onClick = calibrate, enabled = ready) { Text(stringResource(R.string.pointer_recalibrate)) }
+}
+
+@Composable
+private fun PointerSwitch(label: Int, checked: Boolean, onChange: (Boolean) -> Unit) {
+    val text = stringResource(label)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text, modifier = Modifier.weight(1f))
+        Switch(checked, onChange, modifier = Modifier.semantics { contentDescription = text })
+    }
+}

@@ -4,11 +4,15 @@ import dev.pocketinput.agent.AgentWire.bytes
 import dev.pocketinput.ui.pointer.CenterCheck
 import dev.pocketinput.ui.pointer.PointerCalibration
 import dev.pocketinput.ui.pointer.PointerCalibrationState
+import dev.pocketinput.ui.pointer.PointerDisplay
 import dev.pocketinput.ui.pointer.PointerCornerCapture
 import dev.pocketinput.ui.pointer.PointerFeedback
 import dev.pocketinput.ui.pointer.PointerMotion
 import dev.pocketinput.ui.pointer.PointerPoint
 import dev.pocketinput.ui.pointer.PointerRay
+import dev.pocketinput.ui.pointer.PointerSample
+import dev.pocketinput.ui.pointer.RotationAimDisplay
+import dev.pocketinput.ui.pointer.RotationPointerTracking
 import dev.pocketinput.ui.pointer.checkPointerCorner
 import dev.pocketinput.ui.pointer.centerCheck
 import dev.pocketinput.ui.pointer.optical.OpticalObservation
@@ -52,7 +56,14 @@ class PointerLoopbackTest {
         Drive::trackOpticalMarker,
     )
 
-    private fun loopback(expected: List<String>, drive: (Drive) -> Unit) {
+    @Test
+    fun holdsAndDragsAcrossTwoIndependentlyCalibratedMonitors() = loopback(
+        listOf("ABS 13111 32795", "ABS 13111 32795", "BTN 0 1", "ABS 36056 31702", "BTN 0 0"),
+        Drive::dragAcrossMonitors,
+        recordButtons = true,
+    )
+
+    private fun loopback(expected: List<String>, drive: (Drive) -> Unit, recordButtons: Boolean = false) {
         val python = System.getenv("POCKETINPUT_TEST_PYTHON")
         assumeTrue("Set POCKETINPUT_TEST_PYTHON to run against the Python agent", !python.isNullOrBlank())
         val fixture = generateSequence(Path.of("").toAbsolutePath()) { it.parent }
@@ -77,7 +88,7 @@ class PointerLoopbackTest {
                 assertEquals(
                     output,
                     expected,
-                    output.lineSequence().filter { it.startsWith("ABS ") }.toList(),
+                    output.lineSequence().filter { it.startsWith("ABS ") || recordButtons && it.startsWith("BTN ") }.toList(),
                 )
             } finally {
                 if (peer.isAlive) peer.destroyForcibly()
@@ -90,6 +101,67 @@ class PointerLoopbackTest {
         private val snapshots = LinkedBlockingQueue<AgentSession.Snapshot>()
         private val failure = LinkedBlockingQueue<AgentSession.Failure>()
         private val state = PointerCalibrationState()
+
+        fun dragAcrossMonitors() {
+            AgentSession(channel, ByteArray(16) { it.toByte() }, { snapshots.add(it) }, { failure.add(it) }).use { agent ->
+                agent.start()
+                val geometry = checkNotNull(await { it.geometry?.feedback == PointerFeedback.NEEDS_CALIBRATION }.geometry)
+                assertTrue(geometry.multiDisplay)
+                val primary = geometry.displays.single { it.primary }
+                val secondary = geometry.displays.single { !it.primary }
+                val models = listOf(
+                    calibrateMonitor(agent, primary, PointerPoint(0.0, 0.0)),
+                    calibrateMonitor(agent, secondary, PointerPoint(-1280.0, -120.0)),
+                )
+                var now = 1_000_000_000L
+                val tracking = RotationPointerTracking(models, smooth = false, sampleClock = { now })
+                fun aim(x: Double, y: Double, ms: Long) {
+                    now += ms * 1_000_000
+                    tracking.offer(PointerSample(now, virtualRay(PointerPoint(x, y))), {}) { px, py, display, _ ->
+                        agent.enqueue(listOf(AgentWire.absolute(px, py, display, droppable = true)))
+                    }
+                }
+                aim(-640.0, 480.0, 0)
+                aim(-640.0, 480.0, 40)
+                awaitInputFence(agent)
+                val first = checkNotNull(await { it.geometry?.feedback == PointerFeedback.MOVEMENT_APPLIED }.geometry)
+                val press = LinkedBlockingQueue<Boolean>()
+                assertTrue(tracking.atCurrentAim { x, y, display, _ ->
+                    agent.setButtons(
+                        1, true, geometry.sessionId, AgentWire.absolute(x, y, display, droppable = false), Long.MAX_VALUE,
+                    ) { press.add(it) }
+                })
+                assertEquals(true, press.poll(5, TimeUnit.SECONDS))
+                aim(480.0, 460.0, 20)
+                awaitInputFence(agent)
+                await { (it.geometry?.appliedAtNanos ?: 0) > checkNotNull(first.appliedAtNanos) }
+                assertTrue(agent.setButtons(1, false, geometry.sessionId))
+                awaitInputFence(agent)
+            }
+        }
+
+        private fun calibrateMonitor(agent: AgentSession, display: PointerDisplay, origin: PointerPoint): RotationAimDisplay {
+            val accepted = checkNotNull(agent.snapshot.geometry).calibrationAccepted
+            send(agent, AgentWire.CALIB_BEGIN, 0, display.id)
+            val points = mutableListOf<PointerPoint>()
+            val rays = mutableListOf<PointerRay>()
+            for (step in 0..3) {
+                val anchor = checkNotNull(await { it.anchor?.flags == step && it.anchor.display == display.id }.anchor)
+                val ray = virtualRay(origin + anchor.point)
+                points += anchor.point
+                rays += ray
+                val yaw = ray.yawHundredths()
+                val pitch = ray.pitchHundredths()
+                send(agent, AgentWire.CALIB_CORNER, step, yaw, yaw shr 8, pitch, pitch shr 8)
+            }
+            await { it.anchor?.flags == 4 && it.anchor.display == display.id }
+            send(agent, AgentWire.CALIB_END, 0, 0, 0)
+            await { it.geometry?.feedback == PointerFeedback.READY && it.geometry.calibrationAccepted > accepted }
+            return RotationAimDisplay(display, checkNotNull(PointerCalibration.fit(rays, points)))
+        }
+
+        private fun virtualRay(point: PointerPoint) =
+            checkNotNull(PointerRay(point.x / 2600.0, 1.0, -point.y / 2600.0).unit())
 
         fun trackOpticalMarker() {
             AgentSession(channel, ByteArray(16) { it.toByte() }, { snapshots.add(it) }, { failure.add(it) }).use { agent ->

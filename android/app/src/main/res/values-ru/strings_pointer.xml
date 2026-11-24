@@ -10,7 +10,8 @@
     <string name="pointer_outside_monitor">Курсор приостановлен. Направьте верхний торец обратно на монитор.</string>
     <string name="pointer_motion_rejected">Не удалось передать движение. Проверьте соединение с агентом Windows.</string>
     <string name="pointer_motion_queued">Телефон передаёт координаты. Проверьте курсор в Windows.</string>
-    <string name="pointer_movement_applied">Windows подтвердила движение курсора. Наведитесь на нужное место и нажмите «Щелчок».</string>
+    <string name="pointer_movement_applied">Windows подтвердила движение курсора.</string>
+    <string name="pointer_edge_motion">Курсор движется вдоль края монитора.</string>
     <string name="pointer_aim_at_screen">Наведите указку на монитор перед щелчком.</string>
     <string name="pointer_waiting_marker">Ожидаем метку на мониторе…</string>
     <string name="pointer_aim_center">Наведите верхний торец на центральную метку Windows. На сетке цель для перекрестия находится в центре кольца 5.</string>
@@ -24,6 +25,10 @@
     <string name="pointer_record_aim">Зафиксировать наведение</string>
     <string name="pointer_cancel">Отменить калибровку</string>
     <string name="pointer_smoothing">Сглаживание движения</string>
+    <string name="pointer_settings">Настройки указки</string>
+    <string name="pointer_hide_settings">Свернуть настройки</string>
+    <string name="pointer_all_displays">Все настроенные мониторы</string>
+    <string name="pointer_multi_display_setup">Для перехода между экранами выберите и откалибруйте следующий монитор из того же положения.</string>
     <string name="pointer_primary_display">Основной монитор (%1$d × %2$d)</string>
     <string name="pointer_display_number">Монитор %1$d (%2$d × %3$d)</string>
     <string name="pointer_marker_timeout">Windows не передала следующую метку. Попробуйте снова.</string>

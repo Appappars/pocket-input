@@ -18,6 +18,7 @@ internal data class PointerGeometry(
     val spatialPointer: Boolean = false,
     val opticalReference: Boolean = false,
     val opticalControl: Boolean = false,
+    val multiDisplay: Boolean = false,
 )
 
 internal enum class PointerFeedback { NEEDS_CALIBRATION, CALIBRATING, READY, MOVEMENT_APPLIED, OPTICAL_EXPIRED }

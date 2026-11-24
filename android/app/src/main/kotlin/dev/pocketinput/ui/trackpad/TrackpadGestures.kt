@@ -22,11 +22,14 @@ internal sealed interface TrackpadAction {
     data class Swipe(val direction: TrackpadMath.ThreeFinger) : TrackpadAction
 }
 
+internal enum class TrackpadSingleFinger { RELATIVE_MOTION, BUTTONS_ONLY }
+
 internal class TrackpadGestures(
     private val settings: SettingsState,
     density: Float,
     private val padSize: (() -> TrackpadSize)? = null,
     private val isLeftLatched: () -> Boolean = { false },
+    private val singleFinger: TrackpadSingleFinger = TrackpadSingleFinger.RELATIVE_MOTION,
     private val emit: (TrackpadAction) -> Unit,
 ) {
     private enum class Mode { IDLE, TAP, POINTER, DRAG, TWO_FINGER, SWIPE, WAIT_FOR_UP }
@@ -61,8 +64,13 @@ internal class TrackpadGestures(
             } else {
                 Long.MAX_VALUE
             }
-            return minOf(motionDeadline, wheelDeadline, edgeAtMs).takeUnless { it == Long.MAX_VALUE }
+            return minOf(motionDeadline, wheelDeadline, edgeAtMs, holdDeadlineMs).takeUnless { it == Long.MAX_VALUE }
         }
+
+    private val holdDeadlineMs: Long
+        get() = if (singleFinger == TrackpadSingleFinger.BUTTONS_ONLY &&
+            mode == Mode.TAP && !movedBeforeHold && !isLeftLatched()
+        ) downAtMs + settings.tapAndHoldMs else Long.MAX_VALUE
 
     fun onFrame(nowMs: Long, contacts: List<TrackpadContact>) {
         suspendTapRecognitionWhileLatched()
@@ -82,6 +90,7 @@ internal class TrackpadGestures(
     }
 
     fun advance(nowMs: Long) {
+        if (nowMs >= holdDeadlineMs) startDrag(nowMs)
         flushMotion(nowMs)
         flushWheel(nowMs)
         if (nowMs >= edgeAtMs) {
@@ -152,13 +161,20 @@ internal class TrackpadGestures(
             val heldLongEnough = heldMs >= settings.tapAndHoldMs
             // Ранний сдвиг отменяет захват, сохраняя допустимое дрожание обычного тапа.
             if (!heldLongEnough && shiftDp >= settings.tapSlopDp / 2f) movedBeforeHold = true
-            if (!TrackpadMath.isTap(shiftDp, settings.tapSlopDp)) {
-                mode = if (finger.pressed && heldLongEnough && !movedBeforeHold) Mode.DRAG else Mode.POINTER
+            if (nowMs >= holdDeadlineMs) {
+                startDrag(nowMs)
+            } else if (!TrackpadMath.isTap(shiftDp, settings.tapSlopDp)) {
+                if (finger.pressed && heldLongEnough && !movedBeforeHold &&
+                    singleFinger == TrackpadSingleFinger.RELATIVE_MOTION
+                ) {
+                    startDrag(nowMs)
+                } else {
+                    mode = Mode.POINTER
+                }
                 previous = start
-                if (mode == Mode.DRAG) sendButton(TrackpadAction.Button.HOLD_LEFT, nowMs)
             }
         }
-        if (mode == Mode.POINTER || mode == Mode.DRAG) {
+        if (singleFinger == TrackpadSingleFinger.RELATIVE_MOTION && (mode == Mode.POINTER || mode == Mode.DRAG)) {
             val dx = position.x - previous.x
             val dy = position.y - previous.y
             motionX += dx * motionScale
@@ -174,7 +190,7 @@ internal class TrackpadGestures(
 
         when (mode) {
             Mode.TAP -> {
-                val rightClick = TrackpadMath.isLongPress(
+                val rightClick = singleFinger == TrackpadSingleFinger.RELATIVE_MOTION && TrackpadMath.isLongPress(
                     heldMs,
                     distance(start, position),
                     holdThresholdMs = settings.longPressMs.toLong(),
@@ -191,6 +207,11 @@ internal class TrackpadGestures(
             else -> Unit
         }
         mode = Mode.IDLE
+    }
+
+    private fun startDrag(nowMs: Long) {
+        mode = Mode.DRAG
+        sendButton(TrackpadAction.Button.HOLD_LEFT, nowMs)
     }
 
     private fun startMulti(active: List<TrackpadContact>) {

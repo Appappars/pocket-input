@@ -47,6 +47,27 @@ class PointerStatusTest {
     }
 
     @Test
+    fun stableAimRefreshesBrieflyEvenIfAnOlderMoveWasJustConfirmed() {
+        var now = 1_000_000_000L
+        val motion = PointerMotion(retryStable = true) { now }
+        val display = PointerDisplay(1920, 1080, 0, true)
+        val edge = PointerPoint(1919.0, 600.0)
+        var attempts = 0
+        fun sample() = motion.offer(edge, now, display) { _, _, _ -> attempts++; true }
+        sample()
+        motion.observeReceipt(now + 1)
+        now += 150_000_000L
+        sample()
+        assertEquals(1, attempts)
+        now += 100_000_000L
+        sample()
+        assertEquals(2, attempts)
+        now += 800_000_000L
+        sample()
+        assertEquals(2, attempts)
+    }
+
+    @Test
     fun theCenterCanBeRecordedAgainWithoutRepeatingCorners() {
         assertEquals(CenterCheck.ACCEPT, centerCheck(5.0))
         assertEquals(CenterCheck.WARN, centerCheck(5.1))

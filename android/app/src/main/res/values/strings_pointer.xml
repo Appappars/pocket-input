@@ -10,7 +10,8 @@
     <string name="pointer_outside_monitor">Cursor paused. Aim the top edge of the phone back at the monitor.</string>
     <string name="pointer_motion_rejected">Could not send movement. Check the connection to the Windows agent.</string>
     <string name="pointer_motion_queued">The phone is sending pointer positions. Check the cursor on Windows.</string>
-    <string name="pointer_movement_applied">Windows confirmed cursor movement. Aim at the target and tap Click.</string>
+    <string name="pointer_movement_applied">Windows confirmed cursor movement.</string>
+    <string name="pointer_edge_motion">The cursor can move along the edge of the monitor.</string>
     <string name="pointer_aim_at_screen">Aim at the monitor before clicking.</string>
     <string name="pointer_waiting_marker">Waiting for the mark on the monitor…</string>
     <string name="pointer_aim_center">Aim the top edge at the Windows center mark. The center of ring 5 is the target for the crosshair.</string>
@@ -24,6 +25,10 @@
     <string name="pointer_record_aim">Record aim</string>
     <string name="pointer_cancel">Cancel calibration</string>
     <string name="pointer_smoothing">Smooth movement</string>
+    <string name="pointer_settings">Pointer settings</string>
+    <string name="pointer_hide_settings">Hide settings</string>
+    <string name="pointer_all_displays">All calibrated monitors</string>
+    <string name="pointer_multi_display_setup">To aim across screens, choose and calibrate the next monitor from the same position.</string>
     <string name="pointer_primary_display">Main monitor (%1$d × %2$d)</string>
     <string name="pointer_display_number">Monitor %1$d (%2$d × %3$d)</string>
     <string name="pointer_marker_timeout">Windows did not send the next mark. Try again.</string>

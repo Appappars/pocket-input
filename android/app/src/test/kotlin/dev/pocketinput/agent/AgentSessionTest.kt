@@ -97,6 +97,42 @@ class AgentSessionTest {
     }
 
     @Test
+    fun abandonedAimedHoldReportsFailureAndDoesNotPolluteTheNextTapMask() {
+        for (cancel in listOf(true, false)) {
+            val channel = FakeChannel()
+            val snapshots = LinkedBlockingQueue<AgentSession.Snapshot>()
+            val delivered = LinkedBlockingQueue<Boolean>()
+            val key = ByteArray(16) { it.toByte() }
+            AgentSession(channel, key.copyOf(), { snapshots.add(it) }, {}).use { agent ->
+                agent.start()
+                channel.authenticate(key)
+                channel.send(AgentWire.HELLO, bytes(1, 3, 15))
+                channel.send(AgentWire.STATUS, bytes(0, 0))
+                channel.send(AgentWire.GEOMETRY, bytes(0x80, 7, 0x38, 4, 0, 3))
+                val snapshot = await(snapshots) { it.geometry != null }
+                assertTrue(checkNotNull(snapshot.geometry).multiDisplay)
+                val fence = channel.expect(AgentWire.MODIFIERS)
+                val deadline = if (cancel) Long.MAX_VALUE else Long.MIN_VALUE
+                val pin = AgentWire.absolute(90, 80, 0, false)
+                assertTrue(agent.setButtons(1, true, snapshot.id, pin, deadline) { delivered.add(it) })
+                assertFalse(agent.tap(2))
+                if (cancel) agent.cancelOpticalInput(snapshot.id)
+                channel.ack(fence)
+                channel.ack(channel.expect(AgentWire.BUTTON))
+                assertEquals(false, delivered.poll(2, TimeUnit.SECONDS))
+
+                assertTrue(agent.tap(2))
+                val pressed = channel.expect(AgentWire.BUTTON)
+                assertArrayEquals(bytes(2, 2, 0, 0), pressed.payload)
+                channel.ack(pressed)
+                val release = channel.expect(AgentWire.BUTTON)
+                assertArrayEquals(bytes(0, 2, 0, 0), release.payload)
+                channel.ack(release)
+            }
+        }
+    }
+
+    @Test
     fun orderedUnicodeFragmentsRetryAndAreNotCarriedAcrossAnInputGeneration() {
         val channel = FakeChannel()
         val snapshots = LinkedBlockingQueue<AgentSession.Snapshot>()

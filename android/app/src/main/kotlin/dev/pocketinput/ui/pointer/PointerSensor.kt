@@ -42,6 +42,12 @@ internal class PointerSamples {
     fun at(timeNanos: Long): PointerSample? =
         samples.minByOrNull { abs(it.atNanos - timeNanos) }?.takeIf { abs(it.atNanos - timeNanos) <= 10_000_000 }
 
+    fun calibrationRay(sample: PointerSample): PointerRay {
+        val recent = samples.filter { sample.atNanos - it.atNanos in 0..60_000_000 }
+        if (recent.size < 3 || recent.any { sample.ray.dot(it.ray) < 0.99997 }) return sample.ray
+        return recent.map { it.ray }.reduce(PointerRay::plus).unit() ?: sample.ray
+    }
+
     fun clear() = samples.clear()
 }
 

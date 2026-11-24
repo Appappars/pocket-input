@@ -18,6 +18,59 @@ import org.junit.Test
 
 class TrackpadGesturesTest {
     @Test
+    fun pointerSurfaceClickUsesTheSameShortTap() {
+        val input = Input(singleFinger = TrackpadSingleFinger.BUTTONS_ONLY)
+        input.tap(1000)
+        assertEquals(listOf(LEFT_CLICK), input.actions)
+        assertNull(input.gestures.nextDeadlineMs)
+    }
+
+    @Test
+    fun pointerSurfaceHoldStartsAtTheDeadlineAndIgnoresFingerMotion() {
+        val input = Input(padWidthDp = 200f, singleFinger = TrackpadSingleFinger.BUTTONS_ONLY)
+        input.frame(1000, finger(1, x = 150f))
+        assertEquals(1150L, input.gestures.nextDeadlineMs)
+        input.gestures.advance(1149)
+        assertTrue(input.actions.isEmpty())
+        input.gestures.advance(1150)
+        input.frame(1200, finger(1, x = 198f))
+        input.gestures.advance(1510)
+        assertEquals(listOf(HOLD_LEFT), input.actions)
+        input.frame(1520, finger(1, x = 198f, pressed = false))
+        assertEquals(listOf(HOLD_LEFT, RELEASE_LEFT), input.actions)
+        assertNull(input.gestures.nextDeadlineMs)
+    }
+
+    @Test
+    fun pointerSurfaceEarlyFingerMovementDoesNotClickOrMoveTheMouse() {
+        val input = Input(singleFinger = TrackpadSingleFinger.BUTTONS_ONLY)
+        input.frame(1000, finger(1))
+        input.frame(1030, finger(1, x = 30f))
+        input.gestures.advance(1500)
+        input.frame(1510, finger(1, x = 30f, pressed = false))
+        assertTrue(input.actions.isEmpty())
+        assertNull(input.gestures.nextDeadlineMs)
+    }
+
+    @Test
+    fun pointerSurfaceCancelsAHoldWhenTheGestureIsInterrupted() {
+        val input = Input(singleFinger = TrackpadSingleFinger.BUTTONS_ONLY)
+        input.frame(1000, finger(1))
+        input.gestures.advance(1150)
+        input.gestures.cancel()
+        input.gestures.cancel()
+        assertEquals(listOf(HOLD_LEFT, CANCEL_DRAG), input.actions)
+    }
+
+    @Test
+    fun pointerSurfaceCanStillScrollWithTwoFingers() {
+        val input = Input(singleFinger = TrackpadSingleFinger.BUTTONS_ONLY)
+        input.frame(1000, finger(1), finger(2, x = 40f))
+        input.frame(1020, finger(1, x = 20f), finger(2, x = 60f))
+        assertEquals(listOf(Wheel(0, horizontal = -1)), input.actions)
+    }
+
+    @Test
     fun ordinaryPointerStopsAtTheEdge() {
         val input = Input(padWidthDp = 200f)
         input.frame(1000, finger(1, x = 130f))
@@ -406,7 +459,11 @@ class TrackpadGesturesTest {
         assertEquals(listOf(Swipe(TrackpadMath.ThreeFinger.UP)), input.actions)
     }
 
-    private class Input(padWidthDp: Float = 0f, padHeightDp: Float = 0f) {
+    private class Input(
+        padWidthDp: Float = 0f,
+        padHeightDp: Float = 0f,
+        singleFinger: TrackpadSingleFinger = TrackpadSingleFinger.RELATIVE_MOTION,
+    ) {
         var leftLatched = false
         var padSize = TrackpadSize(padWidthDp, padHeightDp)
         val actions = mutableListOf<TrackpadAction>()
@@ -415,6 +472,7 @@ class TrackpadGesturesTest {
             density = 1f,
             padSize = { padSize },
             isLeftLatched = { leftLatched },
+            singleFinger = singleFinger,
             emit = { actions.add(it) },
         )
 

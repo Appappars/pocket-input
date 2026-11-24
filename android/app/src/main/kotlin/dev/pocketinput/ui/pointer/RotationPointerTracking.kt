@@ -3,22 +3,24 @@ package dev.pocketinput.ui.pointer
 import android.os.SystemClock
 
 internal class RotationPointerTracking(
-    private val display: PointerDisplay,
-    private val smooth: Boolean,
+    displays: List<RotationAimDisplay>,
+    smooth: Boolean,
     private val sampleClock: () -> Long = SystemClock::elapsedRealtimeNanos,
     private val receiptClock: () -> Long = System::nanoTime,
 ) {
-    private var filter = PointerFilter()
-    private var motion = PointerMotion(receiptClock)
+    private val mapper = RotationAimMapper(displays, smooth)
+    private var motion = PointerMotion(retryStable = true, clock = receiptClock)
     private var enteredAt: Long? = null
     private var lastAt: Long? = null
     private var outside = false
+    private var current: PointerDisplay? = null
+    var atEdge = false
+        private set
 
     val aim get() = if (outside) PointerAim.OUTSIDE else motion.aim
     val awaitingReceiptSince get() = motion.awaitingReceiptSince
 
     fun offer(
-        calibration: PointerCalibration,
         sample: PointerSample,
         discard: () -> Unit,
         move: (Int, Int, Int, Long) -> Boolean,
@@ -33,8 +35,8 @@ internal class RotationPointerTracking(
         }
         if (previous != null && at - previous > FRESH_AIM_NS) reset(discard)
         lastAt = at
-        val raw = calibration.project(sample.ray)
-        if (raw == null || !inside(raw)) {
+        val target = mapper.target(sample.ray, at)
+        if (target == null) {
             reset(discard)
             outside = true
             return
@@ -43,22 +45,23 @@ internal class RotationPointerTracking(
         val entered = enteredAt ?: at.also { enteredAt = it }
         if (at - entered < REENTRY_NS) return
 
-        val position = if (smooth) calibration.project(filter.update(sample.ray, at)) else raw
-        if (position == null || !inside(position)) {
-            reset(discard)
-            outside = true
-            return
-        }
         outside = false
-        motion.offer(position, at, display) { x, y, monitor -> move(x, y, monitor, remaining) }
+        if (current != target.display) {
+            motion = PointerMotion(retryStable = true, clock = receiptClock)
+            current = target.display
+        }
+        atEdge = target.atEdge
+        motion.offer(target.point, at, target.display) { x, y, monitor -> move(x, y, monitor, remaining) }
     }
 
     fun reset(discard: () -> Unit) {
+        mapper.reset()
         if (enteredAt != null) {
             discard()
-            filter = PointerFilter()
-            motion = PointerMotion(receiptClock)
+            motion = PointerMotion(retryStable = true, clock = receiptClock)
             enteredAt = null
+            current = null
+            atEdge = false
         }
     }
 
@@ -67,14 +70,12 @@ internal class RotationPointerTracking(
     fun clickPosition(now: Long = sampleClock()): Pair<Int, Int>? =
         if (aim == PointerAim.QUEUED && remainingMillis(now, lastAt) > 0) motion.clickPosition(now) else null
 
-    fun click(send: (Int, Int, Int, Long) -> Boolean): Boolean? {
+    fun atCurrentAim(send: (Int, Int, Int, Long) -> Boolean): Boolean {
+        val display = current ?: return false
         val now = sampleClock()
-        val (x, y) = clickPosition(now) ?: return null
+        val (x, y) = clickPosition(now) ?: return false
         return send(x, y, display.id, remainingMillis(now, lastAt))
     }
-
-    private fun inside(point: PointerPoint): Boolean =
-        point.x in 0.0..(display.width - 1.0) && point.y in 0.0..(display.height - 1.0)
 
     private fun remainingMillis(now: Long, at: Long?): Long {
         val age = now - (at ?: return 0)

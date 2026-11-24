@@ -54,6 +54,30 @@ class PointerCalibrationTest {
     }
 
     @Test
+    fun alignmentOnlyChangesTheMeasuredMonitorAndWaitsForAcknowledgement() {
+        val state = PointerCalibrationState(multiDisplay = true)
+        val first = fit()
+        val second = fit(rotation = 0.65)
+        state.submit(0, first, 0)
+        state.accept(1)
+        state.submit(1, second, 1)
+        state.accept(2)
+        assertEquals(setOf(0, 1), state.calibrations.keys)
+
+        val drifted = ray(center, rotation = 0.05)
+        val adjustment = checkNotNull(first.correction(drifted, center))
+        state.submit(0, first.translated(adjustment), 2)
+        assertTrue(state.calibrations.isEmpty())
+        state.accept(3)
+        assertPoint(center, state.calibrations.getValue(0).project(drifted))
+        val otherTarget = PointerPoint(780.0, 880.0)
+        val otherRay = checkNotNull(second.directionTo(otherTarget))
+        val otherModel = state.calibrations.getValue(1)
+        assertPoint(otherTarget, otherModel.project(otherRay))
+        assertEquals(second, otherModel)
+    }
+
+    @Test
     fun rejectsRepeatedCrossedAndOppositeRays() {
         val rays = corners.map { ray(it) }
         assertNull(PointerCalibration.fit(List(4) { rays.first() }, corners))

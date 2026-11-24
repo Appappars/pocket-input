@@ -17,7 +17,8 @@ class RotationPointerTrackingTest {
     private var moveValidity = 0L
     private val moved = mutableListOf<Triple<Int, Int, Int>>()
     private val tracking = RotationPointerTracking(
-        display, smooth = true, sampleClock = { now + deliveryLag }, receiptClock = { now + deliveryLag },
+        listOf(RotationAimDisplay(display, calibration)), smooth = false,
+        sampleClock = { now + deliveryLag }, receiptClock = { now + deliveryLag },
     )
 
     @Test
@@ -26,7 +27,7 @@ class RotationPointerTrackingTest {
         point(1870, 540, afterMs = 40)
         assertEquals(1870 to 540, tracking.clickPosition(now))
 
-        point(1930, 540, afterMs = 5)
+        point(1930, 540, afterMs = 5, backward = true)
         assertEquals(PointerAim.OUTSIDE, tracking.aim)
         assertEquals(1, discarded)
         assertNull(tracking.clickPosition(now))
@@ -45,9 +46,9 @@ class RotationPointerTrackingTest {
     fun briefCrossingAndStaleSamplesDoNotRearmTheClick() {
         point(960, 540)
         point(960, 540, afterMs = 40)
-        point(960, 1110, afterMs = 5)
+        point(960, 1110, afterMs = 5, backward = true)
         point(960, 540, afterMs = 5)
-        point(960, 1110, afterMs = 20)
+        point(960, 1110, afterMs = 20, backward = true)
         point(960, 540, afterMs = 5)
         point(960, 540, afterMs = 101)
         assertEquals(1, moved.size)
@@ -60,7 +61,7 @@ class RotationPointerTrackingTest {
         point(960, 540)
         point(960, 540, afterMs = 40)
         assertNull(tracking.clickPosition(now + 101_000_000))
-        point(-30, 540, afterMs = 10)
+        point(-30, 540, afterMs = 10, backward = true)
         point(600, 540, afterMs = 10)
         point(600, 540, afterMs = 40, accepted = false)
         assertEquals(PointerAim.REJECTED, tracking.aim)
@@ -75,23 +76,35 @@ class RotationPointerTrackingTest {
         point(100, 540)
         point(300, 540, afterMs = 40)
         assertEquals(emptyList<Triple<Int, Int, Int>>(), moved)
-        assertNull(tracking.click { _, _, _, _ -> error("stale click") })
+        assertEquals(false, tracking.atCurrentAim { _, _, _, _ -> error("stale click") })
 
         deliveryLag = 23_000_000
         point(420, 540, afterMs = 10)
         point(520, 540, afterMs = 40)
         assertEquals(listOf(Triple(520, 540, 1)), moved)
         assertEquals(77L, moveValidity)
-        assertEquals(true, tracking.click { x, y, monitor, validForMs ->
+        assertEquals(true, tracking.atCurrentAim { x, y, monitor, validForMs ->
             assertEquals(Triple(520, 540, 1), Triple(x, y, monitor))
             assertEquals(77L, validForMs)
             true
         })
     }
 
-    private fun point(x: Int, y: Int, afterMs: Long = 0, accepted: Boolean = true) {
+    @Test
+    fun beyondASideOnlyTheHorizontalAxisStops() {
+        point(1800, 220)
+        point(1930, 220, afterMs = 40)
+        point(1950, 720, afterMs = 12)
+        assertEquals(listOf(Triple(1919, 220, 1), Triple(1919, 720, 1)), moved)
+        assertEquals(true, tracking.atEdge)
+        assertEquals(1919 to 720, tracking.clickPosition(now))
+        assertEquals(0, discarded)
+    }
+
+    private fun point(x: Int, y: Int, afterMs: Long = 0, accepted: Boolean = true, backward: Boolean = false) {
         now += afterMs * 1_000_000
-        tracking.offer(calibration, PointerSample(now, rayAt(x, y)), { discarded++ }) { px, py, monitor, validForMs ->
+        val ray = rayAt(x, y) * (if (backward) -1.0 else 1.0)
+        tracking.offer(PointerSample(now, ray), { discarded++ }) { px, py, monitor, validForMs ->
             moveValidity = validForMs
             if (accepted) moved += Triple(px, py, monitor)
             accepted

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pointer_touch_hint">Коснитесь для щелчка. Удерживайте палец для перетаскивания.</string>
+    <string name="pointer_touch_held">Левая кнопка мыши удерживается</string>
+    <string name="pointer_touch_hold">Удерживать левую кнопку мыши</string>
+    <string name="pointer_touch_release">Отпустить левую кнопку мыши</string>
+</resources>

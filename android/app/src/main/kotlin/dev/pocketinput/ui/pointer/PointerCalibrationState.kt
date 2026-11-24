@@ -10,7 +10,7 @@ import kotlinx.coroutines.delay
 
 @Composable
 internal fun rememberPointerCalibration(geometry: PointerGeometry?): PointerCalibrationState {
-    val state = remember(geometry?.sessionId) { PointerCalibrationState() }
+    val state = remember(geometry?.sessionId) { PointerCalibrationState(geometry?.multiDisplay == true) }
     val proposal = state.proposal
     val accepted = geometry?.calibrationAccepted
     LaunchedEffect(proposal, accepted) {
@@ -27,15 +27,16 @@ internal fun rememberPointerCalibration(geometry: PointerGeometry?): PointerCali
 
 internal data class CalibratedPointer(val display: Int, val model: PointerCalibration)
 
-internal class PointerCalibrationState {
+internal class PointerCalibrationState(private val multiDisplay: Boolean = false) {
     data class Proposal(val calibration: CalibratedPointer, val afterAcceptance: Long)
 
-    private var committed by mutableStateOf<CalibratedPointer?>(null)
+    private var committed by mutableStateOf<Map<Int, PointerCalibration>>(emptyMap())
     var proposal by mutableStateOf<Proposal?>(null)
         private set
     var awaiting by mutableStateOf(false)
         private set
-    val calibration get() = committed.takeIf { proposal == null }
+    val calibrations get() = if (proposal == null) committed else emptyMap()
+    val calibration get() = calibrations.entries.lastOrNull()?.let { CalibratedPointer(it.key, it.value) }
 
     fun submit(display: Int, calibration: PointerCalibration, afterAcceptance: Long): Proposal =
         Proposal(CalibratedPointer(display, calibration), afterAcceptance).also {
@@ -46,7 +47,9 @@ internal class PointerCalibrationState {
     fun accept(count: Long) {
         val pending = proposal ?: return
         if (count > pending.afterAcceptance) {
-            committed = pending.calibration
+            val (display, model) = pending.calibration
+            val retained = if (multiDisplay) committed - display else emptyMap()
+            committed = retained + (display to model)
             proposal = null
             awaiting = false
         }
@@ -57,7 +60,7 @@ internal class PointerCalibrationState {
     }
 
     fun clear() {
-        committed = null
+        committed = emptyMap()
         proposal = null
         awaiting = false
     }
