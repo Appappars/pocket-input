@@ -31,6 +31,7 @@ def main():
         enable_dpi,
         kernel32,
     )
+    from .windows_snip import WindowsScreenSnip
 
     dpi = enable_dpi()
     backend = WindowsInput(dpi)
@@ -95,7 +96,8 @@ def main():
         from .update import Updater
 
         store = ConfigStore()
-        controller = Controller(store, backend, CalibrationMarker(), bluetooth.connect, Updater(store.path.parent))
+        controller = Controller(store, backend, CalibrationMarker(), bluetooth.connect, Updater(store.path.parent),
+                                screen_snip=WindowsScreenSnip())
         tray.run(controller, store)
         return 0
     except Exception:

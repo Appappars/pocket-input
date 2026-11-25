@@ -9,7 +9,9 @@ from collections import OrderedDict
 from dataclasses import dataclass
 from enum import IntEnum
 
-MAJOR, MINOR = 1, 6
+MAJOR, MINOR = 1, 7
+SNIP_MINOR = 7
+SNIP_CHUNK_BYTES = 238
 PRACTICE_MODE = 5
 AUTH_MAGIC = 0xA5
 CAP_INPUT, CAP_TEXT, CAP_POINTER, CAP_STATUS = 1, 2, 4, 8
@@ -44,6 +46,11 @@ class Kind(IntEnum):
     POINTER_STATUS = 0x26
     DISPLAY_ORIGIN = 0x27
     DISPLAY_LAYOUT = 0x28
+    SNIP_REQUEST = 0x29
+    SNIP_CANCEL = 0x2A
+    SNIP_STATUS = 0x2B
+    SNIP_BEGIN = 0x2C
+    SNIP_CHUNK = 0x2D
 
 
 class PointerState(IntEnum):
@@ -63,11 +70,18 @@ class Error(IntEnum):
     BUSY = 6
 
 
-LENGTHS = dict(zip(Kind, (2, 2, 4, 4, 2, 3, 6, 6, 2, 2, 5, 3, 5, 2, 3, 3, 6, 2, 3, 6, 2, 2, 6, 6), strict=True))
+LENGTHS = dict(zip(Kind, (2, 2, 4, 4, 2, 3, 6, 6, 2, 2, 5, 3, 5, 2, 3, 3, 6, 2, 3, 6, 2, 2, 6, 6,
+                          2, 2, 3, 6, 0), strict=True))
 MOTION = {Kind.MOVE, Kind.MOVE16, Kind.ABS}
 RELIABLE = {Kind.BUTTON, Kind.KEY, Kind.TEXT, Kind.MODS, Kind.CAL_BEGIN,
             Kind.CAL_CORNER, Kind.CAL_END, Kind.RECENTER, Kind.CAL_RESTORE}
 POINTER = {Kind.ABS, Kind.CAL_BEGIN, Kind.CAL_CORNER, Kind.CAL_END, Kind.RECENTER, Kind.CAL_RESTORE}
+
+
+def _frame_size_allowed(kind, size):
+    if kind == Kind.SNIP_CHUNK:
+        return 3 <= size <= 2 + SNIP_CHUNK_BYTES
+    return 2 <= size <= 6
 
 
 class ProtocolError(Exception):
@@ -84,15 +98,18 @@ class Frame:
     data: bytes
 
     def encode(self) -> bytes:
-        if not 2 <= len(self.data) <= 6:
+        if not _frame_size_allowed(self.kind, len(self.data)):
             raise ProtocolError(Error.LENGTH)
         return bytes((MAJOR, self.kind, len(self.data), self.seq)) + self.data
 
     def validate(self) -> None:
+        if self.kind == Kind.SNIP_CHUNK and _frame_size_allowed(self.kind, len(self.data)):
+            return
         length = LENGTHS.get(self.kind)
         if length is None:
             raise ProtocolError(Error.TYPE, self.kind)
-        if len(self.data) != length and not (self.kind == Kind.WHEEL and len(self.data) == 3):
+        if (not _frame_size_allowed(self.kind, len(self.data))
+                or (len(self.data) != length and not (self.kind == Kind.WHEEL and len(self.data) == 3))):
             raise ProtocolError(Error.LENGTH, self.kind)
 
 
@@ -132,7 +149,7 @@ class Reader:
         version, kind, size, seq = self.buffer[:4]
         if version != MAJOR:
             raise ProtocolError(Error.VERSION, version)
-        if not 2 <= size <= 6:
+        if not _frame_size_allowed(kind, size):
             raise ProtocolError(Error.LENGTH, kind)
         return Frame(kind, seq, self.exact(4 + size)[4:])
 
@@ -183,6 +200,15 @@ class Writer:
         self.stream.write(Frame(kind, self.seq, data).encode())
         self.seq = (self.seq + 1) & 0xFF
 
+    def send_batch(self, kind, payloads) -> None:
+        batch = bytearray()
+        seq = self.seq
+        for payload in payloads:
+            batch.extend(Frame(kind, seq, payload).encode())
+            seq = (seq + 1) & 0xFF
+        getattr(self.stream, "write_bulk", self.stream.write)(batch)
+        self.seq = seq
+
 
 def auth_tag(key: bytes, role: bytes, mode: str, windows_nonce: bytes, android_nonce: bytes) -> bytes:
     transport = {"rfcomm": b"\x01", "ble": b"\x02"}[mode]
@@ -195,7 +221,7 @@ def auth_record(stage: int, nonce: bytes, tag: bytes = bytes(8)) -> bytes:
 
 
 def authenticate(stream, reader: Reader, writer: Writer, key: bytes, caps: int,
-                 incoming: Sequencer) -> tuple[int, int]:
+                 incoming: Sequencer, *, max_minor=MINOR) -> tuple[int, int]:
     deadline = time.monotonic() + 5
     nonce = secrets.token_bytes(16)
     stream.write(auth_record(0, nonce))
@@ -214,7 +240,7 @@ def authenticate(stream, reader: Reader, writer: Writer, key: bytes, caps: int,
         raise ProtocolError(Error.AUTH)
     if hello.kind != Kind.HELLO or hello.data[0] != MAJOR or hello.seq != 0:
         raise ProtocolError(Error.VERSION)
-    minor = min(MINOR, hello.data[1])
+    minor = min(max_minor, hello.data[1])
     if minor == 0:
         raise ProtocolError(Error.VERSION)
     incoming.accept(hello)

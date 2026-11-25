@@ -32,6 +32,7 @@ def show_pairing(dialog, controller, translate):
     choices = []
     attempt = None
     image = None
+    poll_id = None
 
     header = ttk.Frame(panel)
     header.grid(row=0, column=0, sticky="ew")
@@ -109,6 +110,8 @@ def show_pairing(dialog, controller, translate):
         ))
 
     def poll():
+        nonlocal poll_id
+        poll_id = None
         state, remaining = controller.pairing_status(attempt)
         if state == "pending":
             minutes, seconds = divmod(math.ceil(remaining), 60)
@@ -117,7 +120,7 @@ def show_pairing(dialog, controller, translate):
             )
             if status.get() != message:
                 status.set(message)
-            dialog.after(250, poll)
+            poll_id = dialog.after(250, poll)
             return
         erase_code()
         phone.state(["!disabled"])
@@ -167,6 +170,10 @@ def show_pairing(dialog, controller, translate):
     def cancel():
         dialog.destroy()
 
+    def cancel_poll(event):
+        if event.widget is dialog and poll_id is not None:
+            dialog.after_cancel(poll_id)
+
     draw = ttk.Button(actions, text=translate("Show QR code"), command=show_code)
     draw.pack(side="left", padx=(0, 6))
     draw.state(["disabled"])
@@ -201,6 +208,7 @@ def show_pairing(dialog, controller, translate):
         update_actions()
 
     phone.bind("<<ComboboxSelected>>", select_phone)
+    dialog.bind("<Destroy>", cancel_poll, add="+")
     dialog.bind("<Escape>", lambda _: cancel())
     dialog.protocol("WM_DELETE_WINDOW", cancel)
     try:
@@ -208,5 +216,6 @@ def show_pairing(dialog, controller, translate):
         (draw if phone.current() >= 0 else phone).focus_set()
         dialog.wait_window()
     finally:
+        poll = None  # Release the recursive callback and its Tk objects on the owning thread.
         if attempt is not None:
             controller.cancel_pairing(attempt)

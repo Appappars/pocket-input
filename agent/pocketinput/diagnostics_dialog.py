@@ -133,6 +133,9 @@ def show_diagnostics(dialog, *, translate, overview, open_pairing,
     dialog.bind("<Escape>", lambda _event: dialog.destroy())
     dialog.bind("<Control-Shift-C>", copy_summary)
     reload_log()
-    refresh_status()
-    copy.focus_set()
-    dialog.wait_window()
+    try:
+        refresh_status()
+        copy.focus_set()
+        dialog.wait_window()
+    finally:
+        refresh_status = None  # Release the recursive callback and its Tk objects on the owning thread.

@@ -21,10 +21,12 @@ from .protocol import (
     CAP_POINTER_SPATIAL,
     CAP_STATUS,
     CAP_TEXT,
+    MINOR,
     MOTION,
     POINTER,
     PRACTICE_MODE,
     RELIABLE,
+    SNIP_MINOR,
     Error,
     Kind,
     PointerState,
@@ -34,11 +36,13 @@ from .protocol import (
     Writer,
     authenticate,
 )
+from .screen_snip import SnipTransfer
 
 LOG = logging.getLogger(__name__)
 BACKPRESSURE = 32
 POINTER_RECEIPT_INTERVAL_S = 0.5
-ALLOWED = RELIABLE | MOTION | {Kind.WHEEL, Kind.NOOP, Kind.HEARTBEAT, Kind.ACK, Kind.ERROR}
+SNIP_COMMANDS = {Kind.SNIP_REQUEST, Kind.SNIP_CANCEL}
+ALLOWED = RELIABLE | MOTION | SNIP_COMMANDS | {Kind.WHEEL, Kind.NOOP, Kind.HEARTBEAT, Kind.ACK, Kind.ERROR}
 
 
 @dataclass
@@ -242,9 +246,12 @@ def send_geometry(writer, monitors, minor):
         writer.send(Kind.GEOMETRY, struct.pack("<HHBB", monitor.width, monitor.height, index, flags))
 
 
-def session(stream, device, controller, *, confirm_pairing=None, pairing_cancelled=None):
+def session(stream, device, controller, *, confirm_pairing=None, pairing_cancelled=None, screen_snip=None):
     def cancelled():
         return controller.cancelled() or (pairing_cancelled is not None and pairing_cancelled())
+
+    def snip_permitted():
+        return not cancelled() and not controller.lock_reason() and controller.backend.interactive()
 
     reader, writer = Reader(stream, cancelled), Writer(stream)
     incoming = Sequencer()
@@ -252,7 +259,8 @@ def session(stream, device, controller, *, confirm_pairing=None, pairing_cancell
     available = CAP_INPUT | CAP_TEXT | CAP_STATUS
     if monitors:
         available |= CAP_POINTER | CAP_POINTER_FEEDBACK | CAP_POINTER_LIVE | CAP_POINTER_SPATIAL | CAP_POINTER_OPTICAL
-    caps, minor = authenticate(stream, reader, writer, device.key, available, incoming)
+    max_minor = MINOR if monitors and screen_snip is not None else SNIP_MINOR - 1
+    caps, minor = authenticate(stream, reader, writer, device.key, available, incoming, max_minor=max_minor)
     if not caps & CAP_INPUT:
         raise ProtocolError(Error.VERSION)
     input_monitors = monitors if caps & CAP_POINTER else []
@@ -274,6 +282,8 @@ def session(stream, device, controller, *, confirm_pairing=None, pairing_cancell
         pairing_cancelled = None
     controller.authenticated(device.name, stream.mode)
     lane = controller.lane
+    snip = SnipTransfer(screen_snip, monitors, snip_permitted) if minor >= SNIP_MINOR else None
+    read_ready = getattr(stream, "read_ready", None)
     state = None
     cleanup_deadline = None
     now = time.monotonic()
@@ -374,12 +384,18 @@ def session(stream, device, controller, *, confirm_pairing=None, pairing_cancell
                 uptime = 1 + (int((now - started) * 1000) % 65535)
                 writer.send(Kind.HEARTBEAT, struct.pack("<HB", uptime, 255))
                 ping = now + 1
+            if snip is not None:
+                snip.pump(writer, now)
+                if snip.sending and read_ready is not None and not read_ready():
+                    continue
             try:
                 frame = reader.frame()
             except TimeoutError:
                 continue
             frame.validate()
             if frame.kind not in ALLOWED:
+                raise ProtocolError(Error.TYPE, frame.kind)
+            if frame.kind in SNIP_COMMANDS and snip is None:
                 raise ProtocolError(Error.TYPE, frame.kind)
             if frame.kind in POINTER and not caps & CAP_POINTER:
                 raise ProtocolError(Error.TYPE, frame.kind)
@@ -402,6 +418,16 @@ def session(stream, device, controller, *, confirm_pairing=None, pairing_cancell
                 continue
             if frame.kind == Kind.ERROR:
                 raise ProtocolError(Error.BUSY, frame.data[0])
+            if frame.kind in SNIP_COMMANDS:
+                identity, = struct.unpack("<H", frame.data)
+                if not identity:
+                    raise ProtocolError(Error.LENGTH, frame.kind)
+                if frame.kind == Kind.SNIP_REQUEST:
+                    snip.request(writer, identity, active=state == 0 and lane.enabled())
+                    last_input = last_rx
+                else:
+                    snip.cancel(identity)
+                continue
             if state != 0 or controller.lock_reason():
                 # A frame may be in flight when the status is published; ignore it.
                 continue
@@ -420,4 +446,6 @@ def session(stream, device, controller, *, confirm_pairing=None, pairing_cancell
             raise ProtocolError(Error.INJECT) from None
         raise
     finally:
+        if snip is not None:
+            snip.close()
         lane.disable()

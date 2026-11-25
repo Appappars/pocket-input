@@ -17,11 +17,12 @@ AUTH_ERRORS = {Error.AUTH, Error.VERSION}
 
 
 class Controller:
-    def __init__(self, store, backend, marker, connect, updater=None):
+    def __init__(self, store, backend, marker, connect, updater=None, *, screen_snip=None):
         self.store = store
         self.backend = backend
         self.marker = marker
         self.connect = connect
+        self.screen_snip = screen_snip
         self.settings = Settings()
         self.updater = updater
         self._update_lock = threading.Lock()
@@ -247,7 +248,8 @@ class Controller:
                 if not self.cancelled():
                     confirm = None if pairing is None else partial(self._confirm_pairing, pairing)
                     cancelled = None if pairing is None else partial(self._pairing_cancelled, pairing)
-                    session(stream, device, self, confirm_pairing=confirm, pairing_cancelled=cancelled)
+                    session(stream, device, self, confirm_pairing=confirm, pairing_cancelled=cancelled,
+                            screen_snip=self.screen_snip)
             except ProtocolError as error:
                 protocol_failed = error.code in AUTH_ERRORS
                 if error.code == Error.VERSION:

@@ -21,6 +21,7 @@ SERVICE_UUID = "30b802f1-ee7a-4d5c-8b8f-ab600a5b9181"
 BLE_RX_UUID = "30b802f2-ee7a-4d5c-8b8f-ab600a5b9181"
 BLE_TX_UUID = "30b802f3-ee7a-4d5c-8b8f-ab600a5b9181"
 READ_TIMEOUT = 0.04
+BULK_WRITE_TIMEOUT = 0.18
 CONNECT_TIMEOUT = 5.0
 BLE_WRITE_TIMEOUT = 1.5
 BLE_PORTION = 20
@@ -119,9 +120,21 @@ class _RfcommStream:
     def read(self, max_bytes: int) -> bytes:
         return self._client.recv(max_bytes)
 
+    def read_ready(self) -> bool:
+        readable, _, _ = select.select([self._client], [], [], 0)
+        return bool(readable)
+
     def write(self, data: bytes) -> None:
         with self._write_lock:
             self._client.sendall(data)
+
+    def write_bulk(self, data: bytes) -> None:
+        with self._write_lock:
+            self._client.settimeout(BULK_WRITE_TIMEOUT)
+            try:
+                self._client.sendall(data)
+            finally:
+                self._client.settimeout(READ_TIMEOUT)
 
     def close(self) -> None:
         with suppress(OSError):

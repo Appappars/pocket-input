@@ -52,8 +52,8 @@ def test_partial_stream_keeps_bytes_after_timeout():
     assert reader.frame() == frame
 
 
-@pytest.mark.parametrize(("peer_minor", "common_minor"), [(1, 1), (2, 2), (3, 3), (4, 4), (5, 5), (6, 6), (7, 6)])
-def test_auth_verifies_both_proofs_before_negotiated_hello(peer_minor, common_minor):
+@pytest.mark.parametrize(("peer_minor", "max_minor", "common_minor"), [(i, 7, i) for i in range(1, 8)] + [(7, 6, 6)])
+def test_auth_verifies_both_proofs_before_negotiated_hello(peer_minor, max_minor, common_minor):
     key = bytes(range(16))
     android = bytes(range(16, 32))
     windows = None
@@ -70,7 +70,8 @@ def test_auth_verifies_both_proofs_before_negotiated_hello(peer_minor, common_mi
         return ()
 
     stream = ScriptedStream(transform=peer)
-    assert authenticate(stream, Reader(stream), Writer(stream), key, CAP_INPUT, Sequencer()) == (CAP_INPUT, common_minor)
+    assert authenticate(stream, Reader(stream), Writer(stream), key, CAP_INPUT, Sequencer(),
+                        max_minor=max_minor) == (CAP_INPUT, common_minor)
     assert len(stream.written) == 3
     assert stream.written[-1] == Frame(Kind.HELLO, 0, bytes((1, common_minor, CAP_INPUT))).encode()
 

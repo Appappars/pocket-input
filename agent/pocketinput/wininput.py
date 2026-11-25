@@ -145,6 +145,8 @@ GLOBAL_UNLOCK = api(kernel32, "GlobalUnlock", wt.BOOL, wt.HGLOBAL)
 GLOBAL_SIZE = api(kernel32, "GlobalSize", ct.c_size_t, wt.HGLOBAL)
 MEMORY_FORMATS = {1, 4, 5, 6, 7, 8, 10, 12, 13, 15, 16, 17}
 MAX_CLIPBOARD_BYTES = 32 * 1024 * 1024
+CLIPBOARD_WRITE_LOCK = threading.Lock()
+CLIPBOARD_EXCLUDE_FORMAT = "ExcludeClipboardContentFromMonitorProcessing"
 
 
 def allocate(value):
@@ -207,7 +209,7 @@ class ClipboardTransaction:
         temporary = allocate(text.encode("utf-16-le") + b"\0\0")
         exclusion = None
         try:
-            history_format = REGISTER_FORMAT("ExcludeClipboardContentFromMonitorProcessing")
+            history_format = REGISTER_FORMAT(CLIPBOARD_EXCLUDE_FORMAT)
             if not history_format:
                 raise InjectionFailure
             exclusion = allocate(b"\0\0\0\0")
@@ -274,22 +276,23 @@ class ClipboardJob:
         threading.Thread(target=self.run, args=(text, focus, permitted), name="clipboard", daemon=True).start()
 
     def run(self, text, focus, permitted):
-        transaction = None
-        try:
-            transaction = ClipboardTransaction()
-            transaction.install(text, focus, lambda: not self.continue_restore.is_set() and permitted())
-            self.ready.set()
-            self.continue_restore.wait(0.5)
-            if self.sent:
-                time.sleep(0.120)
-        except (InjectionFailure, OSError):
-            self.failed = True
-        finally:
-            self.ready.set()
-            if transaction:
-                while not transaction.restore():
-                    time.sleep(0.05)
-            self.done.set()
+        with CLIPBOARD_WRITE_LOCK:
+            transaction = None
+            try:
+                transaction = ClipboardTransaction()
+                transaction.install(text, focus, lambda: not self.continue_restore.is_set() and permitted())
+                self.ready.set()
+                self.continue_restore.wait(0.5)
+                if self.sent:
+                    time.sleep(0.120)
+            except (InjectionFailure, OSError):
+                self.failed = True
+            finally:
+                self.ready.set()
+                if transaction:
+                    while not transaction.restore():
+                        time.sleep(0.05)
+                self.done.set()
 
 
 SHOW = api(user32, "ShowWindow", wt.BOOL, wt.HWND, ct.c_int)
