@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="workspace_trackpad">Тачпад</string>
+    <string name="workspace_route_status">%1$s · %2$s</string>
+    <string name="workspace_pointer_agent_required">Нужен агент Windows</string>
+    <string name="workspace_pointer_hid_connected">Bluetooth HID останется подключённым, пока вы не выберете агент Windows в разделе «Подключение».</string>
+    <string name="workspace_pointer_agent_detail">Подключите компьютер через агент Windows, чтобы пользоваться указкой.</string>
+    <string name="workspace_open_connection">К подключению</string>
+    <string name="workspace_not_connected">Нет связи с компьютером</string>
+    <string name="workspace_pad_swipe">Проведите по тачпаду</string>
+    <string name="workspace_pad_tap">Касание — левый клик</string>
+    <string name="workspace_pad_held">Левая кнопка зажата</string>
+    <string name="workspace_pad_latch">Зажать левую</string>
+    <string name="workspace_pad_release">Отпустить</string>
+    <string name="workspace_pad_left_click">Левый клик</string>
+    <string name="workspace_pad_right_click">Правый клик</string>
+    <string name="workspace_pad_move_left">Переместить курсор влево</string>
+    <string name="workspace_pad_move_right">Переместить курсор вправо</string>
+    <string name="workspace_pad_move_up">Переместить курсор вверх</string>
+    <string name="workspace_pad_move_down">Переместить курсор вниз</string>
+    <string name="workspace_pad_scroll_up">Прокрутить вверх</string>
+    <string name="workspace_pad_scroll_down">Прокрутить вниз</string>
+</resources>

@@ -2,37 +2,25 @@ package dev.pocketinput.ui.keyboard
 
 import android.view.inputmethod.InputMethodManager
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -42,30 +30,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import dev.pocketinput.R
@@ -115,7 +95,7 @@ internal fun KeyboardScreen(
     var panel by remember(transport, sessionId, editRevision, editorRevision) {
         mutableStateOf<KeyboardPanel?>(null)
     }
-    var openIme by remember(transport, sessionId) { mutableStateOf(editorActive) }
+    var openIme by remember(transport, sessionId) { mutableStateOf(editorActive && pointerContent != null) }
 
     val context = LocalContext.current
     val focus = remember { FocusRequester() }
@@ -218,6 +198,11 @@ internal fun KeyboardScreen(
         if (isCurrentEditor()) panel = target
     }
 
+    fun sendCommand(usage: Int) {
+        panel = null
+        if (submitKeys(listOf(usage to 0))) resetEditor()
+    }
+
     fun prepareForPointerInput() {
         if (field.text.isNotEmpty() || field.composition != null) resetEditor()
     }
@@ -240,6 +225,7 @@ internal fun KeyboardScreen(
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val compact = maxHeight < (if (pointerContent != null) 380.dp else 216.dp) ||
             maxWidth < 304.dp || density.fontScale > 1.25f
+        val showMiniPad = maxHeight >= (136.dp * density.fontScale.coerceAtLeast(1f))
         Column(
             modifier = Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 10.dp),
@@ -289,17 +275,23 @@ internal fun KeyboardScreen(
             if (editorActive && visiblePanel == null) {
                 if (!compact) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (!transport.unicode || showImePicker) {
+                        if (pointerContent == null) {
+                            InputAction("Esc", { sendCommand(Usages.ESC) }, Modifier.weight(1f))
+                            InputAction("Tab", { sendCommand(Usages.TAB) }, Modifier.weight(1f))
+                        } else {
                             val layoutLabel = if (transport.unicode) stringResource(R.string.kb_android_keyboard)
                             else stringResource(R.string.kb_pc_layout, if (russianLayout) "RU" else "EN")
                             InputAction(layoutLabel, { openPanel(KeyboardPanel.LAYOUT) }, Modifier.weight(1.05f))
+                            InputAction(
+                                stringResource(R.string.kb_symbols),
+                                { openPanel(KeyboardPanel.SYMBOLS) },
+                                Modifier.weight(0.8f),
+                            )
                         }
                         InputAction(
-                            stringResource(R.string.kb_symbols),
-                            { openPanel(KeyboardPanel.SYMBOLS) },
-                            Modifier.weight(0.8f),
+                            keysLabel, { openPanel(KeyboardPanel.KEYS) }, Modifier.weight(1.25f),
+                            icon = R.drawable.pi_keyboard,
                         )
-                        InputAction(keysLabel, { openPanel(KeyboardPanel.KEYS) }, Modifier.weight(1.25f))
                     }
                 }
                 if (inputStatus != null) {
@@ -315,7 +307,7 @@ internal fun KeyboardScreen(
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     pointerContent(::prepareForPointerInput, visiblePanel == null)
                 }
-            } else if (visiblePanel == null) {
+            } else if (visiblePanel == null && showMiniPad) {
                 TrackpadSurface(
                     transport = transport,
                     settings = settings,
@@ -328,7 +320,7 @@ internal fun KeyboardScreen(
         }
 
         if (visiblePanel != null) {
-            val inset = if (maxHeight < 260.dp) 0.dp else with(density) { editorHeightPx.toDp() } + 10.dp
+            val inset = if (maxHeight < 160.dp) 0.dp else with(density) { editorHeightPx.toDp() } + 8.dp
             val closeLabel = stringResource(R.string.kb_close_panel)
             Box(modifier = Modifier.matchParentSize().padding(top = inset)) {
                 Box(
@@ -342,10 +334,7 @@ internal fun KeyboardScreen(
                     russianLayout = russianLayout,
                     compact = compact,
                     onClose = { panel = null },
-                    onKey = { usage ->
-                        panel = null
-                        if (submitKeys(listOf(usage to 0))) resetEditor()
-                    },
+                    onKey = ::sendCommand,
                     onSymbol = { symbol ->
                         panel = null
                         insertAtSelection(symbol.toString())
@@ -368,85 +357,6 @@ internal fun KeyboardScreen(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun CompactEditor(
-    value: TextFieldValue,
-    onValueChange: (TextFieldValue) -> Unit,
-    onValueApplied: () -> Unit,
-    onEnter: () -> Unit,
-    focused: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(12.dp)
-    val accessibleName = stringResource(R.string.kb_editor)
-    BasicTextField(
-        value = value,
-        onValueChange = onValueChange,
-        modifier = modifier.semantics { contentDescription = accessibleName },
-        singleLine = true,
-        textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface, fontSize = 19.sp),
-        cursorBrush = SolidColor(colors.primary),
-        keyboardOptions = KeyboardOptions(
-            capitalization = KeyboardCapitalization.None,
-            autoCorrectEnabled = false,
-            imeAction = ImeAction.Send,
-        ),
-        keyboardActions = KeyboardActions(onSend = { onEnter() }),
-        decorationBox = { innerTextField ->
-            // CoreTextField has installed the displayed value in its edit buffer.
-            SideEffect(onValueApplied)
-            Row(
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                    .clip(shape)
-                    .background(colors.surface)
-                    .border(1.dp, if (focused) colors.primary else colors.outlineVariant, shape)
-                    .padding(horizontal = 14.dp, vertical = 9.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(R.string.kb_editor_prefix),
-                    color = colors.onSurfaceVariant,
-                    style = MaterialTheme.typography.labelMedium,
-                    modifier = Modifier.clearAndSetSemantics {},
-                )
-                VerticalDivider(Modifier.height(24.dp), color = colors.outlineVariant)
-                Box(modifier = Modifier.weight(1f)) {
-                    if (value.text.isEmpty()) {
-                        Text(
-                            text = stringResource(R.string.kb_editor_placeholder),
-                            color = colors.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodyLarge,
-                            maxLines = 1,
-                            modifier = Modifier.clearAndSetSemantics {},
-                        )
-                    }
-                    innerTextField()
-                }
-            }
-        },
-    )
-}
-
-@Composable
-private fun InputAction(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val colors = MaterialTheme.colorScheme
-    OutlinedButton(
-        onClick = onClick,
-        modifier = modifier.heightIn(min = 48.dp),
-        shape = RoundedCornerShape(10.dp),
-        border = BorderStroke(1.dp, colors.outlineVariant),
-        colors = ButtonDefaults.outlinedButtonColors(
-            containerColor = colors.surface,
-            contentColor = colors.onSurface,
-        ),
-        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-    ) {
-        Text(label, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
     }
 }
 

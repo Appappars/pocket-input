@@ -11,8 +11,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -25,8 +28,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
@@ -87,22 +92,33 @@ internal fun TrackpadScreen(
     }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val showHoldHint = maxHeight >= 220.dp
-        val holdHint = if (lmbLatched || gestureHold) R.string.board_trackpad_edge else R.string.board_trackpad_hold
+        val compact = maxHeight < 210.dp
+        val showTitle = maxHeight >= 360.dp
+        val holdHint = if (lmbLatched || gestureHold) R.string.workspace_pad_held else R.string.workspace_pad_tap
 
         Column(Modifier.fillMaxSize()) {
+            if (showTitle) {
+                Text(
+                    stringResource(R.string.workspace_trackpad),
+                    modifier = Modifier.semantics { heading() },
+                    style = MaterialTheme.typography.titleLarge,
+                )
+                Spacer(Modifier.height(10.dp))
+            }
             TrackpadSurface(
                 transport = transport,
                 settings = settings,
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 leftLatched = lmbLatched,
+                leftHeld = lmbLatched || gestureHold,
                 onLeftHold = { updateHold(gesture = it) },
                 onLeftHoldCancelled = {
                     gestureHold = false
                     lmbLatched
                 },
-                label = stringResource(R.string.board_trackpad_label),
-                hint = if (showHoldHint) stringResource(holdHint) else null,
+                label = stringResource(R.string.workspace_pad_swipe),
+                hint = stringResource(holdHint),
+                icon = R.drawable.pi_hand,
             )
 
             Spacer(Modifier.height(8.dp))
@@ -111,7 +127,9 @@ internal fun TrackpadScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 BoardMouseButton(
-                    label = stringResource(if (lmbLatched) R.string.btn_lmb_latched else R.string.btn_lmb),
+                    label = stringResource(if (lmbLatched) R.string.workspace_pad_release else R.string.workspace_pad_latch),
+                    icon = R.drawable.pi_left,
+                    compact = compact,
                     enabled = connected,
                     active = lmbLatched,
                     modifier = Modifier.weight(1f).semantics {
@@ -125,7 +143,9 @@ internal fun TrackpadScreen(
                     },
                 )
                 BoardMouseButton(
-                    label = stringResource(R.string.btn_rmb),
+                    label = stringResource(R.string.workspace_pad_right_click),
+                    icon = R.drawable.pi_right,
+                    compact = compact,
                     enabled = connected,
                     modifier = Modifier.weight(1f),
                     onClick = {
@@ -143,6 +163,8 @@ internal fun TrackpadScreen(
 @Composable
 private fun BoardMouseButton(
     label: String,
+    icon: Int,
+    compact: Boolean,
     enabled: Boolean,
     modifier: Modifier,
     active: Boolean = false,
@@ -151,7 +173,7 @@ private fun BoardMouseButton(
     val colors = MaterialTheme.colorScheme
     OutlinedButton(
         onClick = onClick,
-        modifier = modifier.heightIn(min = 54.dp),
+        modifier = modifier.heightIn(min = if (compact) 48.dp else 54.dp),
         enabled = enabled,
         shape = RoundedCornerShape(12.dp),
         border = BorderStroke(
@@ -159,7 +181,7 @@ private fun BoardMouseButton(
             when {
                 !enabled -> colors.onSurface.copy(alpha = 0.12f)
                 active -> colors.primary
-                else -> colors.outline
+                else -> colors.outlineVariant
             },
         ),
         colors = ButtonDefaults.outlinedButtonColors(
@@ -168,6 +190,8 @@ private fun BoardMouseButton(
         ),
         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
     ) {
+        Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(19.dp))
+        Spacer(Modifier.width(6.dp))
         Text(label, textAlign = TextAlign.Center)
     }
 }

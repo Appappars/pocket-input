@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pointer_absolute_mode">On screen</string>
+    <string name="pointer_absolute_needs_classic">Connect the Windows agent over Bluetooth Classic for on-screen aiming.</string>
+    <string name="pointer_aiming">Aiming</string>
+    <string name="pointer_session_monitor">Calibration for this session</string>
+    <string name="pointer_calibration_title">Calibration</string>
+    <string name="pointer_waiting_windows">Waiting for Windows</string>
+    <string name="pointer_return_to_pointer">Back to Pointer</string>
+    <string name="pointer_capture_fix">Record</string>
+    <string name="pointer_calibration_diagram">Diagram</string>
+    <string name="pointer_show_readings">Show angle and aim readings</string>
+    <string name="pointer_hide_readings">Hide readings</string>
+    <string name="pointer_diagram_accepted">Monitor diagram. Readings recorded %1$d.</string>
+    <string name="pointer_diagram_target">Monitor diagram with an active target. Readings recorded %1$d.</string>
+</resources>

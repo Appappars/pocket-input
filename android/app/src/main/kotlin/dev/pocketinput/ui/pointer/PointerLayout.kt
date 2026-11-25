@@ -16,9 +16,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 @Composable
-internal fun PointerLayout(content: @Composable () -> Unit) {
+internal fun PointerLayout(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 8.dp),
+        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
         content = { content() },
     )
@@ -27,15 +27,20 @@ internal fun PointerLayout(content: @Composable () -> Unit) {
 @Composable
 internal fun PointerCaptureLayout(
     step: Int,
+    header: @Composable () -> Unit,
     guide: @Composable () -> Unit,
-    instrument: @Composable (Dp) -> Unit,
+    instrument: @Composable (Dp, Boolean) -> Unit,
     feedback: @Composable () -> Unit,
     secondaryActions: @Composable () -> Unit,
     primaryAction: @Composable () -> Unit,
 ) {
     val scroll = rememberScrollState()
     LaunchedEffect(step) { scroll.scrollTo(0) }
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        header()
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
             val plotHeight = (maxHeight * 0.52f).coerceIn(152.dp, 340.dp)
             val instrumentFirst = maxHeight < 330.dp || LocalDensity.current.fontScale >= 1.35f
@@ -44,8 +49,8 @@ internal fun PointerCaptureLayout(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 if (!instrumentFirst) guide()
+                instrument(plotHeight, instrumentFirst)
                 feedback()
-                instrument(plotHeight)
                 if (instrumentFirst) guide()
                 secondaryActions()
             }

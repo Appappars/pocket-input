@@ -18,7 +18,8 @@
     <string name="pointer_center_step">5 из 5 · Центр</string>
     <string name="pointer_aim_recenter">Наведите верхний торец телефона на центральную метку Windows.</string>
     <string name="pointer_finishing">Ожидаем завершения калибровки в Windows…</string>
-    <string name="pointer_finish_timeout">Windows не подтвердила калибровку. Проверьте соединение с агентом и попробуйте снова.</string>
+    <string name="pointer_finish_timeout">Windows не подтвердила калибровку. Чтобы продолжить, переподключите агента.</string>
+    <string name="pointer_reconnect_agent">Переподключить агента</string>
     <string name="pointer_calibrate">Начать калибровку</string>
     <string name="pointer_recalibrate">Повторить калибровку</string>
     <string name="pointer_recenter">Выровнять указку</string>

@@ -1,224 +1,161 @@
 package dev.pocketinput.ui.settings
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.pocketinput.R
+import dev.pocketinput.data.PointerScrollSide
 import dev.pocketinput.data.SettingsState
+import dev.pocketinput.ui.ScreenHeading
 import kotlin.math.roundToInt
 
-/**
- * Экран настроек (spec 4.8): чувствительность 0.2–4.0, скорость скролла 0.2–3.0,
- * вибро-отклик, тема. Изменение применяется сразу через [onChange].
- */
+private enum class SettingsGroup(val title: Int, val icon: Int) {
+    TOUCH(R.string.pref_touch, R.drawable.pi_pad),
+    POINTER(R.string.settings_pointer_placement, R.drawable.pi_pointer),
+    FEEDBACK(R.string.pref_feedback, R.drawable.pi_hand),
+    APPEARANCE(R.string.pref_appearance, R.drawable.pi_settings),
+}
+
 @Composable
-fun SettingsScreen(
-    state: SettingsState,
-    onChange: (SettingsState) -> Unit,
-    onBack: () -> Unit,
-) {
-    Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.background,
-    ) {
-        Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                OutlinedButton(onClick = onBack) {
-                    Text(stringResource(R.string.back))
-                }
-                Text(
-                    text = stringResource(R.string.settings_title),
-                    style = MaterialTheme.typography.titleLarge,
-                    textAlign = TextAlign.End,
-                    modifier = Modifier.weight(1f).padding(end = 4.dp),
-                )
-            }
-
-            Spacer(Modifier.height(16.dp))
-
+fun SettingsScreen(state: SettingsState, onChange: (SettingsState) -> Unit, onBack: () -> Unit) {
+    var group by rememberSaveable { mutableStateOf<SettingsGroup?>(null) }
+    val selected = group
+    BackHandler(enabled = selected != null) { group = null }
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        ScreenHeading(stringResource(selected?.title ?: R.string.settings_title), onBack = {
+            if (selected == null) onBack() else group = null
+        })
+        key(selected) {
             Column(
-                modifier = Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
+                Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                // Чувствительность: 0.2–4.0, шаг 0.1 (38 интервалов → 37 промежуточных точек).
-                SettingSlider(
-                    label = stringResource(R.string.settings_sensitivity),
-                    value = state.sensitivity,
-                    range = SettingsState.SENSITIVITY_MIN..SettingsState.SENSITIVITY_MAX,
-                    steps = 37,
-                    onValueChange = {
-                        onChange(state.copy(sensitivity = SettingsState.clampSensitivity(roundTenth(it))))
-                    },
-                )
-
-                Spacer(Modifier.height(8.dp))
-
-                // Скорость скролла: 0.2–3.0, шаг 0.1 (28 интервалов → 27 промежуточных точек).
-                SettingSlider(
-                    label = stringResource(R.string.settings_scroll),
-                    value = state.scrollGain,
-                    range = SettingsState.SCROLL_MIN..SettingsState.SCROLL_MAX,
-                    steps = 27,
-                    onValueChange = {
-                        onChange(state.copy(scrollGain = SettingsState.clampScrollGain(roundTenth(it))))
-                    },
-                )
-
-                Spacer(Modifier.height(16.dp))
-                HorizontalDivider()
-                Spacer(Modifier.height(8.dp))
-
-                PointerPlacementSettings(state, onChange)
-
-                Spacer(Modifier.height(16.dp))
-                HorizontalDivider()
-                Spacer(Modifier.height(8.dp))
-
-                Text(
-                    text = stringResource(R.string.settings_gestures),
-                    style = MaterialTheme.typography.titleSmall,
-                )
-                Spacer(Modifier.height(8.dp))
-
-                SettingIntSlider(
-                    label = stringResource(R.string.settings_tap_hold),
-                    value = state.tapAndHoldMs,
-                    range = SettingsState.TAP_HOLD_MIN_MS..SettingsState.TAP_HOLD_MAX_MS,
-                    step = 10,
-                    unit = "ms",
-                    onValueChange = {
-                        onChange(state.copy(tapAndHoldMs = SettingsState.clampTapAndHold(it)))
-                    },
-                )
-                SettingIntSlider(
-                    label = stringResource(R.string.settings_long_press),
-                    value = state.longPressMs,
-                    range = SettingsState.LONG_PRESS_MIN_MS..SettingsState.LONG_PRESS_MAX_MS,
-                    step = 50,
-                    unit = "ms",
-                    onValueChange = {
-                        onChange(state.copy(longPressMs = SettingsState.clampLongPress(it)))
-                    },
-                )
-                SettingIntSlider(
-                    label = stringResource(R.string.settings_tap_slop),
-                    value = state.tapSlopDp.roundToInt(),
-                    range = SettingsState.TAP_SLOP_MIN_DP.toInt()..SettingsState.TAP_SLOP_MAX_DP.toInt(),
-                    step = 1,
-                    unit = "dp",
-                    onValueChange = {
-                        onChange(state.copy(tapSlopDp = SettingsState.clampTapSlop(it.toFloat())))
-                    },
-                )
-
-                Spacer(Modifier.height(16.dp))
-                HorizontalDivider()
-                Spacer(Modifier.height(8.dp))
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .toggleable(
-                            value = state.vibration,
-                            role = Role.Switch,
-                            onValueChange = { onChange(state.copy(vibration = it)) },
+                when (selected) {
+                    null -> SettingsGroup.entries.forEach { item ->
+                        val summary = when (item) {
+                            SettingsGroup.TOUCH -> stringResource(R.string.pref_touch_summary, formatOneDecimal(state.sensitivity), formatOneDecimal(state.scrollGain))
+                            SettingsGroup.POINTER -> stringResource(
+                                R.string.pref_pointer_summary,
+                                stringResource(if (state.pointerScrollSide == PointerScrollSide.LEFT) R.string.settings_pointer_left else R.string.settings_pointer_right),
+                            )
+                            SettingsGroup.FEEDBACK -> stringResource(if (state.vibration) R.string.pref_haptics_on else R.string.pref_haptics_off)
+                            SettingsGroup.APPEARANCE -> stringResource(themeLabel(state.theme))
+                        }
+                        ListItem(
+                            headlineContent = { Text(stringResource(item.title)) },
+                            supportingContent = { Text(summary) },
+                            leadingContent = { Icon(painterResource(item.icon), null) },
+                            trailingContent = { Icon(painterResource(R.drawable.pi_chevron), null) },
+                            modifier = Modifier.fillMaxWidth().clickable { group = item },
                         )
-                        .padding(vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = stringResource(R.string.settings_vibration),
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
-                    Switch(
-                        checked = state.vibration,
-                        onCheckedChange = { onChange(state.copy(vibration = it)) },
-                    )
+                    }
+                    SettingsGroup.TOUCH -> TouchSettings(state, onChange)
+                    SettingsGroup.POINTER -> PointerPlacementSettings(state, onChange)
+                    SettingsGroup.FEEDBACK -> SettingSwitch(stringResource(R.string.settings_vibration), state.vibration) {
+                        onChange(state.copy(vibration = it))
+                    }
+                    SettingsGroup.APPEARANCE -> Column(Modifier.selectableGroup()) {
+                        SettingsState.THEMES.forEach { theme ->
+                            val active = state.theme == theme
+                            Row(
+                                Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                    .selectable(selected = active, role = Role.RadioButton, onClick = { onChange(state.copy(theme = theme)) }),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                RadioButton(active, onClick = null)
+                                Text(stringResource(themeLabel(theme)))
+                            }
+                        }
+                    }
                 }
-
-                Spacer(Modifier.height(8.dp))
-                HorizontalDivider()
-                Spacer(Modifier.height(8.dp))
-
-                // Направление скролла: владелец просил инверсию (18.11), поэтому дефолт — включена.
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .toggleable(
-                            value = state.invertScroll,
-                            role = Role.Switch,
-                            onValueChange = { onChange(state.copy(invertScroll = it)) },
-                        )
-                        .padding(vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = stringResource(R.string.settings_invert_scroll),
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
-                    Switch(
-                        checked = state.invertScroll,
-                        onCheckedChange = { onChange(state.copy(invertScroll = it)) },
-                    )
-                }
-
-                Spacer(Modifier.height(8.dp))
-                HorizontalDivider()
-                Spacer(Modifier.height(16.dp))
-
-                Text(
-                    text = stringResource(R.string.settings_theme),
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ThemeChip(
-                        label = stringResource(R.string.settings_theme_system),
-                        selected = state.theme == SettingsState.THEME_SYSTEM,
-                        onClick = { onChange(state.copy(theme = SettingsState.THEME_SYSTEM)) },
-                    )
-                    ThemeChip(
-                        label = stringResource(R.string.settings_theme_dark),
-                        selected = state.theme == SettingsState.THEME_DARK,
-                        onClick = { onChange(state.copy(theme = SettingsState.THEME_DARK)) },
-                    )
-                    ThemeChip(
-                        label = stringResource(R.string.settings_theme_light),
-                        selected = state.theme == SettingsState.THEME_LIGHT,
-                        onClick = { onChange(state.copy(theme = SettingsState.THEME_LIGHT)) },
-                    )
-                }
-
-                Spacer(Modifier.height(24.dp))
             }
         }
+    }
+}
+
+private fun themeLabel(theme: String) = when (theme) {
+    SettingsState.THEME_DARK -> R.string.settings_theme_dark
+    SettingsState.THEME_LIGHT -> R.string.settings_theme_light
+    else -> R.string.settings_theme_system
+}
+
+@Composable
+private fun TouchSettings(state: SettingsState, onChange: (SettingsState) -> Unit) {
+    var advanced by rememberSaveable { mutableStateOf(false) }
+    SettingSlider(stringResource(R.string.settings_sensitivity), state.sensitivity,
+        SettingsState.SENSITIVITY_MIN..SettingsState.SENSITIVITY_MAX, steps = 37) {
+        onChange(state.copy(sensitivity = SettingsState.clampSensitivity(roundTenth(it))))
+    }
+    SettingSlider(stringResource(R.string.settings_scroll), state.scrollGain,
+        SettingsState.SCROLL_MIN..SettingsState.SCROLL_MAX, steps = 27) {
+        onChange(state.copy(scrollGain = SettingsState.clampScrollGain(roundTenth(it))))
+    }
+    SettingSwitch(stringResource(R.string.settings_invert_scroll), state.invertScroll) {
+        onChange(state.copy(invertScroll = it))
+    }
+    HorizontalDivider()
+    TextButton(onClick = { advanced = !advanced }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+        Text(stringResource(R.string.pref_gesture_thresholds), Modifier.weight(1f))
+        Icon(painterResource(if (advanced) R.drawable.pi_down else R.drawable.pi_chevron), null)
+    }
+    if (advanced) {
+        SettingIntSlider(stringResource(R.string.settings_tap_hold), state.tapAndHoldMs,
+            SettingsState.TAP_HOLD_MIN_MS..SettingsState.TAP_HOLD_MAX_MS, 10, stringResource(R.string.pref_ms)) {
+            onChange(state.copy(tapAndHoldMs = SettingsState.clampTapAndHold(it)))
+        }
+        SettingIntSlider(stringResource(R.string.settings_long_press), state.longPressMs,
+            SettingsState.LONG_PRESS_MIN_MS..SettingsState.LONG_PRESS_MAX_MS, 50, stringResource(R.string.pref_ms)) {
+            onChange(state.copy(longPressMs = SettingsState.clampLongPress(it)))
+        }
+        SettingIntSlider(stringResource(R.string.settings_tap_slop), state.tapSlopDp.roundToInt(),
+            SettingsState.TAP_SLOP_MIN_DP.toInt()..SettingsState.TAP_SLOP_MAX_DP.toInt(), 1, "dp") {
+            onChange(state.copy(tapSlopDp = SettingsState.clampTapSlop(it.toFloat())))
+        }
+    }
+}
+
+@Composable
+private fun SettingSwitch(label: String, checked: Boolean, update: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 52.dp).toggleable(checked, role = Role.Switch, onValueChange = update),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        Switch(checked = checked, onCheckedChange = null)
     }
 }
 
@@ -236,8 +173,7 @@ private fun SettingSlider(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text(text = label, style = MaterialTheme.typography.bodyLarge)
-            // TODO(i18n): числовое значение с множителем, ресурса нет.
+            Text(text = label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
             Text(
                 text = "×" + formatOneDecimal(value),
                 style = MaterialTheme.typography.titleMedium,
@@ -300,16 +236,6 @@ private fun SettingIntSlider(
     }
 }
 
-@Composable
-private fun ThemeChip(label: String, selected: Boolean, onClick: () -> Unit) {
-    FilterChip(
-        selected = selected,
-        onClick = onClick,
-        label = { Text(label) },
-    )
-}
-
-/** Округление до десятых без локали: "1.0", "2.4". */
 private fun roundTenth(value: Float): Float = (value * 10f).roundToInt() / 10f
 
 private fun formatOneDecimal(value: Float): String {

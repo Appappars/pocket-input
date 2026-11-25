@@ -29,6 +29,7 @@ import dev.pocketinput.R
 import dev.pocketinput.agent.AgentWire
 import dev.pocketinput.service.RoutedInput
 import dev.pocketinput.hid.LinkState
+import dev.pocketinput.ui.ScreenHeading
 import java.util.Date
 
 private enum class ProbeResult { IDLE, PENDING, SENT, FAILED }
@@ -50,9 +51,11 @@ internal fun DiagnosticsScreen(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(stringResource(R.string.link_diagnostics), style = MaterialTheme.typography.headlineSmall)
+        ScreenHeading(stringResource(R.string.link_diagnostics), onBack = onBack)
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(stringResource(snapshot.state.label()), style = MaterialTheme.typography.titleMedium)
+            val stateLabel = if (snapshot.isInputBlocked) R.string.agent_input_blocked else snapshot.state.label()
+            Text(stringResource(stateLabel), style = MaterialTheme.typography.titleMedium)
+            if (snapshot.isInputBlocked) Text(stringResource(R.string.agent_unlock_on_pc))
             snapshot.cause?.let { Text(stringResource(it.label())) }
             snapshot.peer?.let { Text(it) }
             when (snapshot.agentMedium) {
@@ -63,7 +66,7 @@ internal fun DiagnosticsScreen(
             snapshot.agentRttMs?.let { Text(stringResource(R.string.agent_rtt, it)) }
         }
 
-        if (snapshot.isConnected) {
+        if (snapshot.isConnected || snapshot.isInputBlocked) {
             if (snapshot.agentMedium != null) {
                 Text(stringResource(R.string.link_session_reports, snapshot.sentOk, snapshot.sendFailed))
             } else if (snapshot.sampleCount > 0) {
@@ -76,7 +79,7 @@ internal fun DiagnosticsScreen(
                 Text(stringResource(R.string.link_no_reports))
             }
 
-            if (snapshot.agentMedium == null) {
+            if (snapshot.agentMedium == null && snapshot.canSendInput) {
                 Button(
                     onClick = {
                         probe = ProbeResult.PENDING
@@ -132,9 +135,6 @@ internal fun DiagnosticsScreen(
             OutlinedButton(onClick = onStopSession, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.link_stop_session))
             }
-        }
-        OutlinedButton(onClick = onBack, modifier = Modifier.fillMaxWidth()) {
-            Text(stringResource(R.string.link_back_to_controls))
         }
     }
 }

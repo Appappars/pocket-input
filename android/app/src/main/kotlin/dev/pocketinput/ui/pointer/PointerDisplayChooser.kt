@@ -18,7 +18,7 @@ internal fun PointerDisplayChooser(displays: List<PointerDisplay>, selected: Poi
     var expanded by remember { mutableStateOf(false) }
     Box {
         OutlinedButton(onClick = { expanded = true }) {
-            Text(displayName(selected, displays.indexOf(selected)))
+            Text(pointerDisplayLabel(selected, displays))
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             displays.forEachIndexed { index, display ->
@@ -30,6 +30,10 @@ internal fun PointerDisplayChooser(displays: List<PointerDisplay>, selected: Poi
         }
     }
 }
+
+@Composable
+internal fun pointerDisplayLabel(display: PointerDisplay, displays: List<PointerDisplay>): String =
+    displayName(display, displays.indexOfFirst { it.id == display.id }.coerceAtLeast(0))
 
 @Composable
 private fun displayName(display: PointerDisplay, index: Int): String =

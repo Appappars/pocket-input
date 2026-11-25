@@ -18,7 +18,8 @@
     <string name="pointer_center_step">5 of 5 · Center</string>
     <string name="pointer_aim_recenter">Aim the top edge of your phone at the center mark on Windows.</string>
     <string name="pointer_finishing">Waiting for Windows to finish calibration…</string>
-    <string name="pointer_finish_timeout">Windows did not confirm calibration. Check the agent connection and try again.</string>
+    <string name="pointer_finish_timeout">Windows did not confirm calibration. Reconnect the agent to continue.</string>
+    <string name="pointer_reconnect_agent">Reconnect agent</string>
     <string name="pointer_calibrate">Start calibration</string>
     <string name="pointer_recalibrate">Calibrate again</string>
     <string name="pointer_recenter">Recenter</string>

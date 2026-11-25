@@ -3,9 +3,7 @@ package dev.pocketinput.ui.pointer
 import android.hardware.Sensor
 import android.hardware.SensorManager
 import android.os.SystemClock
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.Button
-import androidx.compose.material3.Text
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -14,11 +12,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import dev.pocketinput.R
 import dev.pocketinput.agent.AgentWire
 import dev.pocketinput.data.SettingsState
@@ -49,6 +44,7 @@ internal fun PointerControls(
     toggleDisplays: (Boolean) -> Unit,
     chooseDisplay: (Int) -> Unit,
     onOpenRelative: () -> Unit,
+    onCalibrationVisibilityChanged: (Boolean) -> Unit,
 ) {
     val models = calibrationState.calibrations
     val calibration = models[display.id]
@@ -56,8 +52,10 @@ internal fun PointerControls(
     val aimDisplays = calibrationState.aimDisplays(geometry.displays, display, dualAvailable && acrossDisplays)
     var run by remember { mutableStateOf<CalibrationRun?>(null) }
     var pending by remember { mutableStateOf<PendingCalibration?>(null) }
-    var practiceReport by remember { mutableStateOf<PracticeReport?>(null) }
-    val finishing = calibrationState.restoring || calibrationState.awaiting || pending != null
+    var showCompletion by remember { mutableStateOf(false) }
+    val practiceReport = remember { PointerPracticeReportState() }
+    val awaitingFinish = calibrationState.awaiting || pending?.confirmed(geometry.calibrationAccepted) == true
+    val finishing = calibrationState.restoring || awaitingFinish
     var notice by remember { mutableStateOf<PointerNotice?>(null) }
     var cornerIssue by remember(run?.started) { mutableStateOf<PointerCornerCapture.Issue?>(null) }
     var rejectedRay by remember(run?.started) { mutableStateOf<PointerRay?>(null) }
@@ -68,11 +66,20 @@ internal fun PointerControls(
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
     val samples = remember { PointerSamples() }
-    val tracking = remember(aimDisplays, smooth, run == null, finishing, resumed) {
+    fun inputSession(): Long = if (resumed && touchEnabled && run == null && pending == null &&
+        !calibrationState.restoring && calibrationState.proposal == null && !showSettings && !showCompletion
+    ) practiceReport.inputSession(geometry.sessionId) else 0L
+    val touchSession = inputSession()
+    val tracking = remember(aimDisplays, smooth, touchSession) {
         RotationPointerTracking(aimDisplays, smooth, preferredDisplayId = display.id)
     }
     var motionStatus by remember(tracking) { mutableStateOf(PointerStatus.VERIFYING) }
     fun discardAim() = transport.cancelAimInput(geometry.sessionId)
+    fun reportPractice(result: PointerPracticeResult?) = practiceReport.show(result) {
+        tracking.reset(::discardAim)
+        transport.cancelPointerWheel(geometry.sessionId)
+        transport.releaseAimHold(geometry.sessionId)
+    }
     val currentGeometry by rememberUpdatedState(geometry)
     var liveSample by remember(run?.started) { mutableStateOf<PointerSample?>(null) }
     val expected = run
@@ -92,7 +99,6 @@ internal fun PointerControls(
             evaluatePointerPractice(calibration, display, expected.practiceSamples)
         } else null
     }
-    val activeCalibration = calibration.takeIf { run == null && !finishing }
     val terminate by rememberUpdatedState {
         if (run != null) {
             run = null
@@ -104,7 +110,7 @@ internal fun PointerControls(
         onUnavailable = { notice = PointerNotice(R.string.pointer_sensor_unavailable) },
     ) { sample ->
         if (!sensorReady) sensorReady = true
-        if (activeCalibration != null && run == null && resumed) {
+        if (calibration != null && inputSession() != 0L) {
             tracking.offer(sample, ::discardAim, { exit, entry, freshness, complete ->
                 transport.aimHandoff(exit, entry, geometry.sessionId, freshness, complete)
             }) { x, y, monitor, freshness ->
@@ -150,6 +156,7 @@ internal fun PointerControls(
             delay(if (expected.isPractice) 135_000 else 90_000)
             terminate()
             notice = PointerNotice(R.string.pointer_calibration_timeout)
+            showCompletion = !expected.isPractice
         }
     }
     LaunchedEffect(expected?.marker, target?.revision) {
@@ -157,17 +164,20 @@ internal fun PointerControls(
             delay(8_000)
             terminate()
             notice = PointerNotice(R.string.pointer_marker_timeout)
+            showCompletion = !expected.isPractice
         }
     }
     LaunchedEffect(geometry.calibrationAccepted, calibrationState.awaiting, pending) {
         val waiting = pending ?: return@LaunchedEffect
-        if (geometry.calibrationAccepted > waiting.proposal.afterAcceptance) {
+        if (waiting.confirmed(geometry.calibrationAccepted)) {
             notice = waiting.notice
-            if (waiting.practice != null) practiceReport = PracticeReport(waiting.practice)
+            if (waiting.practice != null) {
+                showCompletion = false
+                reportPractice(waiting.practice)
+            }
             pending = null
         } else if (!calibrationState.awaiting) {
-            pending = null
-            notice = null
+            notice = PointerNotice(R.string.pointer_finish_timeout)
         }
     }
 
@@ -178,6 +188,7 @@ internal fun PointerControls(
             focus.clearFocus()
             keyboard?.hide()
             showSettings = false
+            showCompletion = false
             notice = null
             run = CalibrationRun(mode, anchor?.revision ?: 0, SystemClock.elapsedRealtimeNanos())
         } else {
@@ -195,6 +206,7 @@ internal fun PointerControls(
             notice = PointerNotice(R.string.pointer_agent_unavailable)
             return
         }
+        showCompletion = run?.isPractice != true || next != null
         run = null
         notice = feedback
         if (next != null) {
@@ -207,7 +219,7 @@ internal fun PointerControls(
         if (!resumed || expected?.practiceComplete != true || run !== expected) return
         if (practice == null) {
             finish(2, 0, null, PointerNotice(R.string.pointer_practice_invalid))
-            if (run == null) practiceReport = PracticeReport(null)
+            if (run == null) reportPractice(null)
             return
         }
         finish(
@@ -312,11 +324,34 @@ internal fun PointerControls(
         else -> idleRotationPointerStatus(calibration != null, sensorReady && resumed, motionStatus)
     }
     val ready = sensorReady && resumed
-    val feedback = notice.takeUnless { finishing || status == PointerStatus.SENSOR_UNAVAILABLE }
+    val feedback = notice.takeUnless { finishing || status == PointerStatus.SENSOR_UNAVAILABLE || it?.text == status.detail }
+    val reconnect: (() -> Unit)? = if (calibrationState.needsReconnect(geometry.calibrationAccepted)) {
+        { reconnectPointerCalibration(transport, geometry.sessionId, calibrationState) }
+    } else null
+    val displays = geometry.displays.filter { it.width > 1 && it.height > 1 }
+    val displayLabel = pointerDisplayLabel(display, displays)
+    val sessionOnly = calibration != null && (!calibrationState.absoluteHeading || calibrationState.isSessionOnly(display.id))
+    val wizardVisible = expected != null || showCompletion
+    val reportVisibility by rememberUpdatedState(onCalibrationVisibilityChanged)
+    if (wizardVisible) {
+        DisposableEffect(Unit) {
+            reportVisibility(true)
+            onDispose { reportVisibility(false) }
+        }
+    }
+
+    fun back() {
+        if (run == null) showCompletion = false
+        else if (onEnd(1, 0)) run = null
+        else notice = PointerNotice(R.string.pointer_agent_unavailable)
+    }
+
+    BackHandler(enabled = wizardVisible) { back() }
     when {
         expected != null -> PointerCalibrationView(
             run = expected,
             display = display,
+            displayLabel = displayLabel,
             liveSample = liveSample,
             target = target,
             center = center,
@@ -335,45 +370,48 @@ internal fun PointerControls(
             } else null,
             capture = ::capture,
             restart = { start(0) },
-            cancel = {
-                if (onEnd(1, 0)) run = null
-                else notice = PointerNotice(R.string.pointer_agent_unavailable)
-            },
+            cancel = ::back,
         )
-        calibration == null || finishing || calibrationState.restoreFailed -> PointerSetupView(
-            status, feedback, calibrationState.saveFailed, finishing, geometry.displays, display, chooseDisplay,
-            ready, { start(0) }, calibrationState::retryRestore, onOpenCamera, onOpenOptical, onOpenRelative,
+        showCompletion -> PointerCalibrationCompletion(
+            displayLabel, awaitingFinish, notice, calibrationState.saveFailed, reconnect, ::back,
         )
         else -> {
-            val touchSession = geometry.sessionId.takeIf { resumed && touchEnabled && !showSettings } ?: 0
+            val canUsePad = calibration != null && !finishing && !calibrationState.restoreFailed
+            val setupAction: @Composable () -> Unit = {
+                PointerSetupAction(status, ready, finishing, reconnect, calibrationState::retryRestore) { start(0) }
+            }
             RotationPointerWorkspace(
-                status, showSettings, { showSettings = it },
-                pad = { RotationPointerPad(transport, settings, tracking, touchSession, onFocusChangingInput, it) },
-            ) {
-                RelativePointerAction(onOpenRelative)
-                status.detail?.let { Text(stringResource(it)) }
-                if (feedback != null) PointerNoticeText(feedback)
-                if (calibrationState.saveFailed) Text(stringResource(R.string.pointer_save_failed))
-                if (calibrationState.isSessionOnly(display.id)) Text(stringResource(R.string.pointer_calibration_session_only))
-                SavedPointerCalibrationAction(calibrationState) {
-                    showSettings = false
-                    calibrationState.reapplySaved()
-                }
-                if (geometry.displays.size > 1) PointerDisplayChooser(geometry.displays, display, chooseDisplay)
-                if (geometry.aimPractice) {
-                    Button(onClick = { start(AgentWire.PRACTICE_MODE) }, enabled = ready, modifier = Modifier.fillMaxWidth()) {
-                        Text(stringResource(R.string.pointer_practice_title))
+                status = status,
+                relative = false,
+                onModeChange = { if (it) onOpenRelative() },
+                showSettings = showSettings,
+                onShowSettings = { showSettings = it },
+                displayLabel = displayLabel,
+                sessionOnly = sessionOnly,
+                pad = { modifier ->
+                    if (canUsePad) {
+                        RotationPointerPad(transport, settings, tracking, touchSession, ::inputSession, onFocusChangingInput, modifier)
+                    } else {
+                        PointerSetupPane(modifier, status, ready, feedback, calibrationState.saveFailed, setupAction)
                     }
+                },
+            ) {
+                RotationPointerOptions(
+                    status, feedback, calibrationState, sessionOnly, displays, display,
+                    chooseDisplay, closeSettings = { showSettings = false },
+                    onOpenCamera = onOpenCamera,
+                    onOpenOptical = onOpenOptical,
+                ) {
+                    if (canUsePad) {
+                        RotationPointerSettings(
+                            ready, dualAvailable, geometry.multiDisplay && displays.size > 1,
+                            acrossDisplays, toggleDisplays, smooth, { smooth = it }, { start(1) }, { start(0) },
+                            practice = { start(AgentWire.PRACTICE_MODE) }.takeIf { geometry.aimPractice },
+                        )
+                    } else setupAction()
                 }
-                RotationPointerSettings(
-                    ready, dualAvailable, geometry.multiDisplay && geometry.displays.size > 1,
-                    acrossDisplays, toggleDisplays, smooth, { smooth = it }, { start(1) }, { start(0) },
-                )
-                PointerCameraActions(onOpenCamera, onOpenOptical)
             }
         }
     }
-    practiceReport?.let { report -> PointerPracticeReport(report.result) { practiceReport = null } }
+    PointerPracticeReport(practiceReport)
 }
-
-private data class PracticeReport(val result: PointerPracticeResult?)

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pref_touch">Сенсорная панель</string>
+    <string name="pref_feedback">Отклик</string>
+    <string name="pref_appearance">Оформление</string>
+    <string name="pref_touch_summary">Курсор %1$s× · Прокрутка %2$s×</string>
+    <string name="pref_pointer_summary">Полоса прокрутки · %1$s</string>
+    <string name="pref_haptics_on">Вибрация включена</string>
+    <string name="pref_haptics_off">Вибрация выключена</string>
+    <string name="pref_gesture_thresholds">Пороги жестов</string>
+    <string name="pref_ms">мс</string>
+    <string name="connect_pair_another">Связать другой компьютер</string>
+    <string name="connection_method">Способ подключения</string>
+</resources>

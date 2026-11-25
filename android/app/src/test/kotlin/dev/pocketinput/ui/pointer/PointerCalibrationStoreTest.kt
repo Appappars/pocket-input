@@ -2,6 +2,7 @@ package dev.pocketinput.ui.pointer
 
 import java.util.Base64
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -74,6 +75,20 @@ class PointerCalibrationStoreTest {
         for (invalid in listOf(record.dropLast(8), corrupt, invalidRecord, "not base64!", "A".repeat(64_001))) {
             assertTrue(PointerCalibrationCodec.decode(invalid, layout, displays).isEmpty())
         }
+    }
+
+    @Test
+    fun timedOutReplacementCanReconnectUntilTheAgentAcknowledgesIt() {
+        val state = PointerCalibrationState(multiDisplay = true, absoluteHeading = true)
+        assertTrue(state.beginRestore())
+        state.completeRestore(models)
+        val proposal = state.submit(right.id, fit(right), afterAcceptance = 1)
+        assertFalse(state.needsReconnect(currentAcceptance = 1))
+        state.timeout(proposal)
+        assertTrue(state.needsReconnect(currentAcceptance = 1))
+        assertFalse(state.needsReconnect(currentAcceptance = 2))
+        assertTrue(state.accept(2))
+        assertFalse(state.needsReconnect(currentAcceptance = 2))
     }
 
     private fun fit(display: PointerDisplay): PointerCalibration {

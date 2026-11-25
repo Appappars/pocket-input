@@ -3,6 +3,7 @@ package dev.pocketinput.ui.pointer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
@@ -25,16 +26,18 @@ internal fun RotationPointerPad(
     settings: SettingsState,
     tracking: RotationPointerTracking,
     sessionId: Long,
+    currentSessionId: () -> Long,
     onFocusChangingInput: () -> Unit,
     modifier: Modifier,
 ) {
+    fun inputSession(): Long = sessionId.takeIf { it == currentSessionId() } ?: 0L
     PointerPadWithScrollStrip(
         sessionId, settings,
-        onScroll = { transport.pointerWheel(0, it, false, sessionId, validForMs = 120) },
+        onScroll = { transport.pointerWheel(0, it, false, inputSession(), validForMs = 120) },
         onCancel = { transport.cancelPointerWheel(sessionId) },
         modifier,
     ) {
-        RotationClickSurface(transport, settings, tracking, sessionId, onFocusChangingInput, it)
+        RotationClickSurface(transport, settings, tracking, sessionId, ::inputSession, onFocusChangingInput, it)
     }
 }
 
@@ -44,35 +47,38 @@ private fun RotationClickSurface(
     settings: SettingsState,
     tracking: RotationPointerTracking,
     sessionId: Long,
+    inputSession: () -> Long,
     onFocusChangingInput: () -> Unit,
     modifier: Modifier,
 ) {
     PointerTouchSurface(
         settings = settings,
         sessionId = sessionId,
-        showHint = false,
         onTap = { button ->
             tracking.atCurrentAim { x, y, display, freshness ->
-                transport.aimedClick(x, y, display, sessionId, freshness, button)
+                transport.aimedClick(x, y, display, inputSession(), freshness, button)
             }.also { if (it) onFocusChangingInput() }
         },
         onHold = { pressed, delivered ->
             if (pressed) tracking.atCurrentAim { x, y, display, freshness ->
-                transport.aimHold(x, y, display, sessionId, freshness, delivered)
+                transport.aimHold(x, y, display, inputSession(), freshness, delivered)
             }.also { if (it) onFocusChangingInput() } else transport.releaseAimHold(sessionId)
         },
         onCancelHold = {
             transport.cancelAimInput(sessionId)
             transport.releaseAimHold(sessionId)
         },
-        onWheel = { horizontal, vertical -> transport.pointerWheel(horizontal, vertical, false, sessionId) },
+        onWheel = { horizontal, vertical -> transport.pointerWheel(horizontal, vertical, false, inputSession()) },
         onZoom = { units ->
-            if (tracking.clickPosition() != null) transport.pointerWheel(0, units, true, sessionId)
+            if (tracking.clickPosition() != null) transport.pointerWheel(0, units, true, inputSession())
         },
         onCancelScroll = { transport.cancelPointerWheel(sessionId) },
-        onSwipe = {
-            onFocusChangingInput()
-            transport.trackpadSwipe(it, sessionId)
+        onSwipe = { direction ->
+            val current = inputSession()
+            if (current != 0L) {
+                onFocusChangingInput()
+                transport.trackpadSwipe(direction, current)
+            }
         },
         modifier = modifier,
     )
@@ -89,7 +95,13 @@ internal fun RotationPointerSettings(
     toggleSmoothing: (Boolean) -> Unit,
     recenter: () -> Unit,
     calibrate: () -> Unit,
+    practice: (() -> Unit)?,
 ) {
+    if (practice != null) {
+        Button(onClick = practice, enabled = ready, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.pointer_practice_title))
+        }
+    }
     if (dualAvailable) {
         PointerSwitch(R.string.pointer_all_displays, acrossDisplays, toggleDisplays)
     } else if (multiDisplay) {

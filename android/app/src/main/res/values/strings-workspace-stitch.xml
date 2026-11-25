@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="workspace_trackpad">Trackpad</string>
+    <string name="workspace_route_status">%1$s · %2$s</string>
+    <string name="workspace_pointer_agent_required">Windows agent required</string>
+    <string name="workspace_pointer_hid_connected">Bluetooth HID stays connected until you select the Windows agent in Connection.</string>
+    <string name="workspace_pointer_agent_detail">Connect through the Windows agent to use the pointer.</string>
+    <string name="workspace_open_connection">Open connection</string>
+    <string name="workspace_not_connected">No connection to the PC</string>
+    <string name="workspace_pad_swipe">Swipe to move the cursor</string>
+    <string name="workspace_pad_tap">Tap for a left click</string>
+    <string name="workspace_pad_held">Left button held</string>
+    <string name="workspace_pad_latch">Hold left button</string>
+    <string name="workspace_pad_release">Release</string>
+    <string name="workspace_pad_left_click">Left click</string>
+    <string name="workspace_pad_right_click">Right click</string>
+    <string name="workspace_pad_move_left">Move cursor left</string>
+    <string name="workspace_pad_move_right">Move cursor right</string>
+    <string name="workspace_pad_move_up">Move cursor up</string>
+    <string name="workspace_pad_move_down">Move cursor down</string>
+    <string name="workspace_pad_scroll_up">Scroll up</string>
+    <string name="workspace_pad_scroll_down">Scroll down</string>
+</resources>

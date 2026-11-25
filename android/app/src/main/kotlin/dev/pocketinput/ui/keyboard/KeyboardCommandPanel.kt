@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -24,9 +25,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -79,15 +79,15 @@ internal fun KeyboardCommandPanel(
                 Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                 IconButton(
                     onClick = onClose,
-                    modifier = Modifier.size(48.dp).semantics { contentDescription = closeLabel },
+                    modifier = Modifier.size(48.dp),
                 ) {
-                    Text("×", style = MaterialTheme.typography.titleLarge, modifier = Modifier.clearAndSetSemantics {})
+                    Icon(painterResource(R.drawable.pi_close), closeLabel, Modifier.size(18.dp))
                 }
             }
             if (panel == KeyboardPanel.KEYS) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CommandKey("Tab", { onKey(Usages.TAB) }, Modifier.weight(1f))
                     CommandKey("Esc", { onKey(Usages.ESC) }, Modifier.weight(1f))
+                    CommandKey("Tab", { onKey(Usages.TAB) }, Modifier.weight(1f))
                 }
                 PanelLabel(stringResource(R.string.kb_symbols))
             }
@@ -116,7 +116,7 @@ internal fun KeyboardCommandPanel(
                 }
                 PanelLabel(stringResource(R.string.kb_layout_check))
             }
-            if (compact && panel == KeyboardPanel.KEYS) {
+            if (panel == KeyboardPanel.KEYS) {
                 CommandKey(stringResource(R.string.kb_all_symbols), onAllSymbols, Modifier.fillMaxWidth())
             }
             if (onChooseIme != null && (panel == KeyboardPanel.LAYOUT || compact && panel == KeyboardPanel.KEYS)) {

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pointer_absolute_mode">По экрану</string>
+    <string name="pointer_absolute_needs_classic">Для наведения по экрану подключите Агент Windows через классический Bluetooth.</string>
+    <string name="pointer_aiming">Наведение</string>
+    <string name="pointer_session_monitor">Калибровка на этот сеанс</string>
+    <string name="pointer_calibration_title">Калибровка</string>
+    <string name="pointer_waiting_windows">Ожидаем ответ Windows</string>
+    <string name="pointer_return_to_pointer">К указке</string>
+    <string name="pointer_capture_fix">Зафиксировать</string>
+    <string name="pointer_calibration_diagram">Схема</string>
+    <string name="pointer_show_readings">Показать показания указки</string>
+    <string name="pointer_hide_readings">Скрыть показания</string>
+    <string name="pointer_diagram_accepted">Схема монитора. Зафиксировано замеров %1$d.</string>
+    <string name="pointer_diagram_target">Схема монитора с активной меткой. Зафиксировано замеров %1$d.</string>
+</resources>

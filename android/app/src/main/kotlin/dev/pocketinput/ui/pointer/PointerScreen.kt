@@ -1,6 +1,7 @@
 package dev.pocketinput.ui.pointer
 
 import android.hardware.SensorManager
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -11,6 +12,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
@@ -38,6 +40,7 @@ internal fun PointerScreen(
     onFocusChangingInput: () -> Unit,
     touchEnabled: Boolean,
     onOpenRelative: () -> Unit,
+    onCalibrationVisibilityChanged: (Boolean) -> Unit,
 ) {
     val context = LocalContext.current
     val manager = remember(context) { context.getSystemService(SensorManager::class.java) }
@@ -57,22 +60,39 @@ internal fun PointerScreen(
 
     Surface {
         when {
-            geometry == null || display == null -> PointerLayout {
-                PointerStatusCard(unavailableStatus)
-                OutlinedButton(onClick = onConnect) { Text(stringResource(R.string.connect_title)) }
-                RelativePointerAction(onOpenRelative)
+            geometry == null || display == null || manager == null || rotation == null -> {
+                val hasDisplay = geometry != null && display != null
+                val status = if (hasDisplay) PointerStatus.SENSOR_UNAVAILABLE else unavailableStatus
+                var showSettings by remember { mutableStateOf(false) }
+                RotationPointerWorkspace(
+                    status = status,
+                    relative = false,
+                    onModeChange = { if (it) onOpenRelative() },
+                    showSettings = showSettings,
+                    onShowSettings = { showSettings = it },
+                    displayLabel = display?.let { pointerDisplayLabel(it, displays) },
+                    pad = { modifier ->
+                        PointerLayout(modifier) {
+                            status.detail?.let { Text(stringResource(it)) }
+                            if (!hasDisplay) OutlinedButton(onClick = onConnect, modifier = Modifier.fillMaxWidth()) {
+                                Text(stringResource(R.string.connect_title))
+                            }
+                        }
+                    },
+                ) {
+                    status.detail?.let { Text(stringResource(it)) }
+                    SavedPointerCalibrationAction(calibrationState, calibrationState::reapplySaved)
+                    PointerCameraActions(onOpenCamera, onOpenOptical)
+                }
             }
-            manager == null || rotation == null -> PointerLayout {
-                PointerStatusCard(PointerStatus.SENSOR_UNAVAILABLE)
-                RelativePointerAction(onOpenRelative)
-            }
-            else -> key(geometry.sessionId, display) {
+            else -> key(transport, geometry.sessionId, display) {
                 PointerControls(
                     transport, settings, geometry, display, anchor, manager, rotation, resumed, calibrationState,
                     onBegin, onCorner, onEnd, onRecenter,
                     onOpenCamera, onOpenOptical, onFocusChangingInput, touchEnabled,
                     acrossDisplays, { acrossDisplays = it },
                     chooseDisplay = { selection = it }, onOpenRelative = onOpenRelative,
+                    onCalibrationVisibilityChanged = onCalibrationVisibilityChanged,
                 )
             }
         }

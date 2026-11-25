@@ -171,7 +171,7 @@ internal fun PointerTouchSurface(
                 }
             },
         shape = MaterialTheme.shapes.large,
-        color = if (held) colors.primaryContainer else colors.surfaceVariant,
+        color = if (held) colors.primaryContainer else colors.surfaceContainerLowest,
         contentColor = if (held) colors.onPrimaryContainer else colors.onSurfaceVariant,
         border = BorderStroke(if (held || focused) 2.dp else 1.dp, if (held || focused) colors.primary else colors.outline),
     ) {

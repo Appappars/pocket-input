@@ -1,11 +1,16 @@
 package dev.pocketinput.ui.trackpad
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -25,18 +30,29 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import dev.pocketinput.R
 import dev.pocketinput.data.SettingsState
 import dev.pocketinput.service.RoutedInput
 import dev.pocketinput.hid.LinkState
 
 private const val BUTTON_LEFT = 1
 private const val BUTTON_RIGHT = 2
+private const val CURSOR_STEP = 24
 
 @Composable
 internal fun TrackpadSurface(
@@ -44,11 +60,13 @@ internal fun TrackpadSurface(
     settings: SettingsState,
     modifier: Modifier = Modifier,
     leftLatched: Boolean = false,
+    leftHeld: Boolean = leftLatched,
     onLeftHold: ((Boolean) -> Unit)? = null,
     onLeftHoldCancelled: (() -> Boolean)? = null,
     onFocusChangingInput: () -> Unit = {},
     label: String? = null,
     hint: String? = null,
+    @DrawableRes icon: Int = R.drawable.pi_pad,
 ) {
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current.density
@@ -74,9 +92,47 @@ internal fun TrackpadSurface(
 
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(16.dp)
-    val edgeColor = if (leftLatched) colors.primary else colors.outline
+    val edgeColor = if (leftHeld) colors.primary else colors.outline
     fun vibrate() {
         if (settings.vibration) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+    }
+
+    fun accessibleAction(label: String, action: () -> Unit) = CustomAccessibilityAction(label) {
+        val current = transport.link
+        if (sessionId == 0L || current.sessionId != sessionId || current.state != LinkState.CONNECTED ||
+            !lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) ||
+            current.agentBlocked?.let { it != 0 } == true
+        ) {
+            false
+        } else {
+            action()
+            true
+        }
+    }
+
+    val surfaceLabel = label ?: stringResource(R.string.workspace_trackpad)
+    val heldLabel = stringResource(R.string.workspace_pad_held)
+    val actions = if (sessionId != 0L) buildList {
+        if (!leftLatched) {
+            add(accessibleAction(stringResource(R.string.workspace_pad_left_click)) {
+                onFocusChange()
+                transport.tap(BUTTON_LEFT)
+                vibrate()
+            })
+        }
+        add(accessibleAction(stringResource(R.string.workspace_pad_right_click)) {
+            onFocusChange()
+            transport.tap(BUTTON_RIGHT)
+            vibrate()
+        })
+        add(accessibleAction(stringResource(R.string.workspace_pad_move_left)) { transport.sendMotion(-CURSOR_STEP, 0) })
+        add(accessibleAction(stringResource(R.string.workspace_pad_move_right)) { transport.sendMotion(CURSOR_STEP, 0) })
+        add(accessibleAction(stringResource(R.string.workspace_pad_move_up)) { transport.sendMotion(0, -CURSOR_STEP) })
+        add(accessibleAction(stringResource(R.string.workspace_pad_move_down)) { transport.sendMotion(0, CURSOR_STEP) })
+        add(accessibleAction(stringResource(R.string.workspace_pad_scroll_up)) { transport.scroll(0, 1) })
+        add(accessibleAction(stringResource(R.string.workspace_pad_scroll_down)) { transport.scroll(0, -1) })
+    } else {
+        emptyList()
     }
 
     fun hold(active: Boolean) {
@@ -93,9 +149,15 @@ internal fun TrackpadSurface(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(color = colors.surfaceVariant, shape = shape)
+            .background(color = colors.surfaceContainerLowest, shape = shape)
             .border(1.dp, edgeColor, shape)
             .drawBehind { drawTrackpadCorners(edgeColor) }
+            .semantics {
+                contentDescription = surfaceLabel
+                customActions = actions
+                if (leftHeld) stateDescription = heldLabel
+                if (sessionId == 0L) disabled()
+            }
             .onSizeChanged { padSize = it }
             .trackpadPointerInput(
                 settings, density, sessionId, owner = transport,
@@ -106,7 +168,8 @@ internal fun TrackpadSurface(
                 val sameSession = current.sessionId == sessionId && current.state == LinkState.CONNECTED
                 val finishingGesture = action == TrackpadAction.Button.RELEASE_LEFT ||
                     action == TrackpadAction.Button.CANCEL_DRAG || action == TrackpadAction.CancelScroll
-                if (sameSession && (resumed || finishingGesture)) {
+                val active = resumed && current.agentBlocked?.let { it != 0 } != true
+                if (sameSession && (active || finishingGesture)) {
                     when (action) {
                         TrackpadAction.Button.LEFT_CLICK -> if (!isLatched) {
                             onFocusChange()
@@ -141,23 +204,35 @@ internal fun TrackpadSurface(
                 }
             },
     ) {
-        if (label != null && maxHeight >= 72.dp) {
-            Text(
-                text = label,
-                color = colors.onSurfaceVariant,
-                style = MaterialTheme.typography.labelMedium,
-                modifier = Modifier.padding(start = 32.dp, top = 16.dp, end = 32.dp),
-            )
-        }
-        if (hint != null && maxHeight >= 112.dp) {
-            Text(
-                text = hint,
-                color = colors.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.align(Alignment.BottomCenter)
-                    .padding(start = 30.dp, end = 30.dp, bottom = 20.dp),
-            )
+        val surfaceHeight = maxHeight
+        if (surfaceHeight >= 56.dp) {
+            Column(
+                modifier = Modifier.align(Alignment.Center).padding(horizontal = 16.dp)
+                    .clearAndSetSemantics {},
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                if (surfaceHeight >= 106.dp) {
+                    Icon(
+                        painterResource(icon), null, Modifier.size(28.dp),
+                        tint = if (leftHeld) colors.primary else colors.onSurfaceVariant,
+                    )
+                }
+                Text(
+                    text = if (leftHeld && surfaceHeight < 90.dp) heldLabel else surfaceLabel,
+                    color = colors.onSurface,
+                    style = MaterialTheme.typography.bodyMedium,
+                    textAlign = TextAlign.Center,
+                )
+                if (hint != null && surfaceHeight >= 90.dp) {
+                    Text(
+                        text = hint,
+                        color = if (leftHeld) colors.primary else colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
         }
     }
 }

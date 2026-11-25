@@ -1,18 +1,20 @@
 package dev.pocketinput.ui.connect
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.res.painterResource
+import dev.pocketinput.ui.ScreenHeading
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -27,7 +29,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -39,12 +40,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
@@ -59,6 +54,7 @@ import dev.pocketinput.hid.LinkState
 import dev.pocketinput.service.ControlRoute
 import dev.pocketinput.ui.link.label
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ConnectScreen(
     link: LinkSnapshot,
@@ -77,10 +73,12 @@ internal fun ConnectScreen(
     onCancelPairing: () -> Unit,
     onEnableBle: (() -> Unit)?,
     autoOpenControls: Boolean,
+    onDiagnostics: (() -> Unit)? = null,
+    onSettings: (() -> Unit)? = null,
 ) {
     var pairingEntryOpen by remember(route) { mutableStateOf(false) }
-    LaunchedEffect(link.sessionId, pairingEntryOpen, pairingInProgress) {
-        if (autoOpenControls && link.isConnected && !pairingEntryOpen && !pairingInProgress) onConnected()
+    LaunchedEffect(autoOpenControls, link.sessionId, link.agentBlocked, pairingEntryOpen, pairingInProgress) {
+        if (autoOpenControls && link.canSendInput && !pairingEntryOpen && !pairingInProgress) onConnected()
     }
 
     val colors = MaterialTheme.colorScheme
@@ -90,7 +88,7 @@ internal fun ConnectScreen(
         (cause == LinkCause.HOST_DISCONNECTED || cause == LinkCause.HOST_UNAVAILABLE)
     val stateLabel = stringResource(
         when {
-            link.agentBlocked != null && link.agentBlocked != 0 -> R.string.agent_input_blocked
+            link.isInputBlocked -> R.string.agent_input_blocked
             pcUnavailable -> R.string.board_connection_pc_unavailable
             else -> link.state.label()
         },
@@ -104,13 +102,12 @@ internal fun ConnectScreen(
         LinkState.STOPPED -> colors.outline
         else -> colors.error
     }
-    val fontScale = LocalDensity.current.fontScale
+    var showPairing by remember(route) { mutableStateOf(false) }
 
-    BoxWithConstraints(
+    Box(
         modifier = Modifier.fillMaxSize().background(colors.background),
         contentAlignment = Alignment.TopCenter,
     ) {
-        val headerGap = if (pcUnavailable && maxHeight >= 700.dp && fontScale <= 1.2f) 64.dp else 8.dp
         Column(
             modifier = Modifier
                 .widthIn(max = 520.dp)
@@ -120,12 +117,13 @@ internal fun ConnectScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = stringResource(R.string.connect_title),
-                    modifier = Modifier.semantics { heading() },
-                    color = colors.onBackground,
-                    style = typography.headlineMedium,
-                )
+                ScreenHeading(stringResource(R.string.connect_title), onBack = onBack) {
+                    if (onSettings != null) {
+                        IconButton(onClick = onSettings) {
+                            Icon(painterResource(R.drawable.pi_settings), stringResource(R.string.settings_title))
+                        }
+                    }
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {
                         liveRegion = LiveRegionMode.Polite
@@ -142,7 +140,8 @@ internal fun ConnectScreen(
                 }
             }
             if (route != null) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.connection_method), style = typography.titleSmall)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
                         selected = route == ControlRoute.HID,
                         onClick = { onSelectRoute(ControlRoute.HID) },
@@ -155,128 +154,132 @@ internal fun ConnectScreen(
                     )
                 }
             }
-            if (route == ControlRoute.AGENT) {
-                AgentPairingActions(
-                    inProgress = pairingInProgress,
-                    onBegin = onPairAgent,
-                    onCancel = onCancelPairing,
-                    onEntryOpen = { pairingEntryOpen = it },
-                )
-            }
-            Spacer(Modifier.height(headerGap))
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
-                color = colors.surface,
-                contentColor = colors.onSurface,
-                border = BorderStroke(1.dp, colors.outlineVariant),
-            ) {
-                Column {
-                    Box(Modifier.fillMaxWidth().height(5.dp).background(accent))
-                    Column(
-                        modifier = Modifier.padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        BluetoothMark(accent)
-                        if (cause != null || link.state == LinkState.NO_ADAPTER) {
-                            Text(
-                                text = when {
-                                    pcUnavailable && cause == LinkCause.HOST_UNAVAILABLE ->
-                                        stringResource(R.string.board_connection_pc_not_responding)
-                                    cause != null -> stringResource(cause.label())
-                                    else -> stateLabel
-                                },
-                                modifier = Modifier.semantics {
-                                    heading()
-                                    if (cause != null) liveRegion = LiveRegionMode.Polite
-                                },
-                                style = typography.titleLarge,
-                            )
-                        }
-                        when (link.state) {
-                            LinkState.NEEDS_PERMISSION -> {
+            val awaitingPairing = link.state == LinkState.STOPPED && route == ControlRoute.AGENT && !hasAgentKey && cause == null
+            if (!awaitingPairing) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(18.dp),
+                    color = colors.surface,
+                    contentColor = colors.onSurface,
+                    border = BorderStroke(1.dp, colors.outlineVariant),
+                ) {
+                    Column {
+                        Column(
+                            modifier = Modifier.padding(20.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            if (cause != null || link.state == LinkState.NO_ADAPTER) {
                                 Text(
-                                    stringResource(R.string.link_permission_explanation),
-                                    color = colors.onSurfaceVariant,
-                                    style = typography.bodyMedium,
-                                )
-                                ConnectAction(
-                                    if (permissionSettingsRequired) R.string.link_app_settings
-                                    else R.string.link_allow_bluetooth,
-                                    onRequestPermission,
+                                    text = when {
+                                        pcUnavailable && cause == LinkCause.HOST_UNAVAILABLE ->
+                                            stringResource(R.string.board_connection_pc_not_responding)
+                                        cause != null -> stringResource(cause.label())
+                                        else -> stateLabel
+                                    },
+                                    modifier = Modifier.semantics {
+                                        heading()
+                                        if (cause != null) liveRegion = LiveRegionMode.Polite
+                                    },
+                                    style = typography.titleLarge,
                                 )
                             }
-
-                            LinkState.STOPPED -> {
-                                if (route != ControlRoute.AGENT || hasAgentKey) {
-                                    ConnectAction(R.string.link_start_session, onRetry)
-                                }
-                            }
-
-                            LinkState.BLUETOOTH_OFF ->
-                                ConnectAction(R.string.link_open_bluetooth, onOpenBluetoothSettings)
-
-                            LinkState.INIT, LinkState.CONNECTING, LinkState.RECOVERING -> {
-                                if (link.attemptsRemaining > 0 && link.state == LinkState.RECOVERING) {
+                            when (link.state) {
+                                LinkState.NEEDS_PERMISSION -> {
                                     Text(
-                                        stringResource(R.string.link_attempts_left, link.attemptsRemaining),
-                                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                        stringResource(R.string.link_permission_explanation),
                                         color = colors.onSurfaceVariant,
                                         style = typography.bodyMedium,
                                     )
-                                }
-                                CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
-                            }
-
-                            LinkState.REGISTERED -> {
-                                val guidance = when {
-                                    link.agentBlocked != null && link.agentBlocked != 0 -> R.string.agent_unlock_on_pc
-                                    route == ControlRoute.AGENT -> R.string.agent_connect_on_windows
-                                    pcUnavailable -> R.string.board_connection_check_pc
-                                    else -> R.string.link_pair_on_windows
-                                }
-                                Text(
-                                    stringResource(guidance),
-                                    color = colors.onSurfaceVariant,
-                                    style = typography.bodyMedium,
-                                )
-                                if (pcUnavailable) {
-                                    HorizontalDivider(color = colors.outlineVariant)
-                                    ConnectAction(R.string.board_connection_retry, onRetry)
                                     ConnectAction(
-                                        R.string.board_connection_bluetooth_settings,
-                                        onOpenBluetoothSettings,
-                                        primary = false,
+                                        if (permissionSettingsRequired) R.string.link_app_settings
+                                        else R.string.link_allow_bluetooth,
+                                        onRequestPermission,
                                     )
-                                    Text(
-                                        stringResource(R.string.board_connection_resume),
-                                        color = colors.onSurfaceVariant,
-                                        style = typography.bodySmall,
-                                    )
-                                } else {
-                                    ConnectAction(R.string.link_open_bluetooth, onOpenBluetoothSettings)
-                                    if (cause != null) ConnectAction(R.string.link_retry, onRetry, primary = false)
                                 }
-                            }
 
-                            LinkState.NO_PROFILE, LinkState.FAILED -> ConnectAction(R.string.link_retry, onRetry)
-                            LinkState.CONNECTED -> ConnectAction(R.string.link_open_controls, onConnected)
-                            LinkState.NO_ADAPTER -> Unit
+                                LinkState.STOPPED -> {
+                                    if (route != ControlRoute.AGENT || hasAgentKey) {
+                                        ConnectAction(R.string.link_start_session, onRetry)
+                                    }
+                                }
+
+                                LinkState.BLUETOOTH_OFF ->
+                                    ConnectAction(R.string.link_open_bluetooth, onOpenBluetoothSettings)
+
+                                LinkState.INIT, LinkState.CONNECTING, LinkState.RECOVERING -> {
+                                    if (link.attemptsRemaining > 0 && link.state == LinkState.RECOVERING) {
+                                        Text(
+                                            stringResource(R.string.link_attempts_left, link.attemptsRemaining),
+                                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                            color = colors.onSurfaceVariant,
+                                            style = typography.bodyMedium,
+                                        )
+                                    }
+                                    CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+                                }
+
+                                LinkState.REGISTERED -> {
+                                    val guidance = when {
+                                        link.isInputBlocked -> R.string.agent_unlock_on_pc
+                                        route == ControlRoute.AGENT -> R.string.agent_connect_on_windows
+                                        pcUnavailable -> R.string.board_connection_check_pc
+                                        else -> R.string.link_pair_on_windows
+                                    }
+                                    Text(
+                                        stringResource(guidance),
+                                        color = colors.onSurfaceVariant,
+                                        style = typography.bodyMedium,
+                                    )
+                                    if (pcUnavailable) {
+                                        HorizontalDivider(color = colors.outlineVariant)
+                                        ConnectAction(R.string.board_connection_retry, onRetry)
+                                        ConnectAction(
+                                            R.string.board_connection_bluetooth_settings,
+                                            onOpenBluetoothSettings,
+                                            primary = false,
+                                        )
+                                        Text(
+                                            stringResource(R.string.board_connection_resume),
+                                            color = colors.onSurfaceVariant,
+                                            style = typography.bodySmall,
+                                        )
+                                    } else if (!link.isInputBlocked) {
+                                        ConnectAction(R.string.link_open_bluetooth, onOpenBluetoothSettings)
+                                        if (cause != null) ConnectAction(R.string.link_retry, onRetry, primary = false)
+                                    }
+                                }
+
+                                LinkState.NO_PROFILE, LinkState.FAILED -> ConnectAction(R.string.link_retry, onRetry)
+                                LinkState.CONNECTED -> {
+                                    if (link.isInputBlocked) {
+                                        Text(stringResource(R.string.agent_unlock_on_pc), color = colors.onSurfaceVariant)
+                                    } else {
+                                        ConnectAction(R.string.link_open_controls, onConnected)
+                                    }
+                                }
+                                LinkState.NO_ADAPTER -> Unit
+                            }
                         }
                     }
                 }
             }
-            if (route == ControlRoute.AGENT && onEnableBle != null) {
-                ConnectAction(R.string.agent_enable_ble, onEnableBle, primary = false)
-            }
-            if (onBack != null) {
-                OutlinedButton(
-                    onClick = onBack,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                    shape = RoundedCornerShape(12.dp),
-                ) {
-                    Text(stringResource(R.string.back), textAlign = TextAlign.Center)
+            if (route == ControlRoute.AGENT) {
+                if ((!link.isConnected && !link.isInputBlocked) || pairingEntryOpen || pairingInProgress || showPairing) {
+                    AgentPairingActions(
+                        inProgress = pairingInProgress,
+                        onBegin = onPairAgent,
+                        onCancel = onCancelPairing,
+                        onEntryOpen = { pairingEntryOpen = it },
+                    )
+                } else {
+                    TextButton(onClick = { showPairing = true }) {
+                        Text(stringResource(R.string.connect_pair_another))
+                    }
                 }
+                if (onEnableBle != null) ConnectAction(R.string.agent_enable_ble, onEnableBle, primary = false)
+            }
+            if (onDiagnostics != null) {
+                ConnectAction(R.string.link_diagnostics, onDiagnostics, primary = false)
             }
             if (onStopSession != null) {
                 TextButton(onClick = onStopSession, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
@@ -299,24 +302,5 @@ private fun ConnectAction(@StringRes label: Int, onClick: () -> Unit, primary: B
         FilledTonalButton(onClick, Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = shape) {
             Text(text, textAlign = TextAlign.Center)
         }
-    }
-}
-
-@Composable
-private fun BluetoothMark(color: Color) {
-    Canvas(Modifier.size(13.dp, 20.dp)) {
-        val inset = 1.dp.toPx()
-        val centerX = size.width / 2f
-        val upperY = size.height * 0.27f
-        val lowerY = size.height * 0.73f
-        val path = Path().apply {
-            moveTo(inset, lowerY)
-            lineTo(size.width - inset, upperY)
-            lineTo(centerX, inset)
-            lineTo(centerX, size.height - inset)
-            lineTo(size.width - inset, lowerY)
-            lineTo(inset, upperY)
-        }
-        drawPath(path, color, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
 }

@@ -1,13 +1,9 @@
 package dev.pocketinput
 
-import android.Manifest
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
-import android.content.pm.PackageManager
-import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
 import android.provider.Settings
@@ -28,7 +24,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import dev.pocketinput.agent.AgentTransport
@@ -98,7 +93,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private val requestNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
-        refreshNotificationPermission()
+        showNotificationPermission = needsNotificationPermission()
         service?.refreshNotification()
     }
 
@@ -112,15 +107,18 @@ class MainActivity : ComponentActivity() {
             var controlScreenName by rememberSaveable { mutableStateOf(Screen.KEYBOARD.name) }
             var lastNonPointerName by rememberSaveable { mutableStateOf(Screen.KEYBOARD.name) }
             var showPointerKeyboard by rememberSaveable { mutableStateOf(false) }
-            var connectionFromDiagnostics by rememberSaveable { mutableStateOf(false) }
             var connectionFromWorkspace by rememberSaveable { mutableStateOf(false) }
+            var settingsFromConnection by rememberSaveable { mutableStateOf(false) }
+            var holdConnectionOpen by rememberSaveable { mutableStateOf(false) }
+            var lastPeer by rememberSaveable { mutableStateOf<String?>(null) }
+            var lastPeerRoute by rememberSaveable { mutableStateOf<String?>(null) }
+            var calibrationVisible by remember { mutableStateOf(false) }
             val ime = LocalSoftwareKeyboardController.current
             val transport = service?.transport
-            val pointerAvailable = transport?.route == ControlRoute.AGENT
+            val route = transport?.route
             val lastNonPointer = Screen.valueOf(lastNonPointerName)
-            fun available(screen: Screen) = if (!pointerAvailable && screen == Screen.POINTER) lastNonPointer else screen
-            val screen = available(Screen.valueOf(screenName))
-            val controlScreen = available(Screen.valueOf(controlScreenName))
+            val screen = Screen.valueOf(screenName)
+            val controlScreen = Screen.valueOf(controlScreenName)
             val pointerGeometry = transport?.geometry
             val pointerCalibration = rememberPointerCalibration(pointerGeometry, transport, screen == Screen.POINTER)
             val link = when {
@@ -130,10 +128,20 @@ class MainActivity : ComponentActivity() {
                 servicePaused -> LinkSnapshot(state = LinkState.STOPPED)
                 else -> LinkSnapshot(state = LinkState.INIT)
             }
-            val connected = link.isConnected && link.sessionId != 0L
+            val connected = link.canSendInput
             val agentPairing = transport?.agentPairingInProgress == true
-            val controls = screen == Screen.TRACKPAD || screen == Screen.KEYBOARD
-            val showConnection = screen == Screen.CONNECT || transport == null || (controls && !connected)
+            val needsTransport = screen == Screen.DIAGNOSTICS ||
+                screen == Screen.SPATIAL_POINTER || screen == Screen.OPTICAL_POINTER
+            val showConnection = screen == Screen.CONNECT || (needsTransport && transport == null)
+            val rememberedPeer = lastPeer.takeIf { route?.name == lastPeerRoute }
+            val workspaceLink = if (link.peer.isNullOrBlank()) link.copy(peer = rememberedPeer) else link
+
+            LaunchedEffect(connected, route, link.peer) {
+                if (connected && route != null && !link.peer.isNullOrBlank()) {
+                    lastPeer = link.peer
+                    lastPeerRoute = route.name
+                }
+            }
 
             fun apply(next: SettingsState) {
                 settings = next
@@ -142,23 +150,36 @@ class MainActivity : ComponentActivity() {
 
             fun goTo(target: Screen) {
                 if (target == screen) return
-                if (screen == Screen.KEYBOARD || screen == Screen.POINTER) ime?.hide()
-                if (screen == Screen.POINTER) showPointerKeyboard = false
+                ime?.hide()
+                if (screen == Screen.POINTER) {
+                    showPointerKeyboard = false
+                    calibrationVisible = false
+                }
                 if (target.mode != null) {
                     controlScreenName = target.name
                     if (target != Screen.POINTER) lastNonPointerName = target.name
                 }
-                connectionFromDiagnostics = target == Screen.CONNECT && screen == Screen.DIAGNOSTICS
-                connectionFromWorkspace = target == Screen.CONNECT && screen != Screen.DIAGNOSTICS
+                if (target == Screen.CONNECT && screen.mode != null) {
+                    connectionFromWorkspace = true
+                    holdConnectionOpen = true
+                }
+                if (target == Screen.DIAGNOSTICS) holdConnectionOpen = true
+                if (target == Screen.SETTINGS) {
+                    settingsFromConnection = showConnection
+                    if (settingsFromConnection) holdConnectionOpen = true
+                }
                 screenName = target.name
             }
 
-            LaunchedEffect(showConnection) {
-                if (showConnection) ime?.hide()
+            LaunchedEffect(connected) {
+                if (!connected) {
+                    showPointerKeyboard = false
+                    ime?.hide()
+                }
             }
 
             BackHandler(
-                enabled = (showConnection && (agentPairing || connectionFromDiagnostics || (connectionFromWorkspace && connected))) ||
+                enabled = (showConnection && (agentPairing || connectionFromWorkspace)) ||
                     (!showConnection && screen != Screen.TRACKPAD),
             ) {
                 if (showConnection && agentPairing) {
@@ -172,7 +193,9 @@ class MainActivity : ComponentActivity() {
                 }
                 goTo(
                     when {
-                        showConnection && connectionFromDiagnostics -> Screen.DIAGNOSTICS
+                        showConnection -> controlScreen
+                        screen == Screen.DIAGNOSTICS -> Screen.CONNECT
+                        screen == Screen.SETTINGS && settingsFromConnection -> Screen.CONNECT
                         screen == Screen.KEYBOARD -> Screen.TRACKPAD
                         screen == Screen.POINTER -> lastNonPointer
                         else -> controlScreen
@@ -194,17 +217,13 @@ class MainActivity : ComponentActivity() {
                 Surface(modifier = Modifier.fillMaxSize(), color = background) {
                     if (showConnection) {
                         ConnectScreen(
-                            link = link,
+                            link = workspaceLink,
                             permissionSettingsRequired = permissionSettingsRequired,
-                            onRequestPermission = ::requestBluetoothPermission,
+                            onRequestPermission = { requestBluetoothAccess(permissionSettingsRequired, requestBluetooth) },
                             onOpenBluetoothSettings = { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) },
                             onRetry = ::retryConnection,
                             onConnected = { if (connected) goTo(controlScreen) },
-                            onBack = when {
-                                connectionFromDiagnostics -> ({ goTo(Screen.DIAGNOSTICS) })
-                                connectionFromWorkspace && connected -> ({ goTo(controlScreen) })
-                                else -> null
-                            },
+                            onBack = if (connectionFromWorkspace) ({ goTo(controlScreen) }) else null,
                             onStopSession = if (transport != null &&
                                 link.state != LinkState.STOPPED && link.state != LinkState.NEEDS_PERMISSION &&
                                 link.cause != LinkCause.SERVICE_FAILED
@@ -212,8 +231,9 @@ class MainActivity : ComponentActivity() {
                             route = transport?.route,
                             onSelectRoute = { next ->
                                 if (transport != null && transport.route != next) {
-                                    connectionFromDiagnostics = false
-                                    connectionFromWorkspace = false
+                                    holdConnectionOpen = false
+                                    lastPeer = null
+                                    lastPeerRoute = null
                                     transport.select(next)
                                     if (servicePaused || !permissionGranted) retryConnection()
                                 }
@@ -227,19 +247,21 @@ class MainActivity : ComponentActivity() {
                                 } else false
                             },
                             onCancelPairing = { transport?.cancelAgentPairing() },
-                            onEnableBle = if (advertisePermission) null else ::enableBleFallback,
-                            autoOpenControls = !connectionFromDiagnostics && !connectionFromWorkspace,
+                            onEnableBle = if (advertisePermission) null else ({ requestBleAdvertising(requestAdvertise) }),
+                            autoOpenControls = !holdConnectionOpen,
+                            onDiagnostics = if (transport != null) ({ goTo(Screen.DIAGNOSTICS) }) else null,
+                            onSettings = { goTo(Screen.SETTINGS) },
                         )
                     } else {
                         when (screen) {
                             Screen.KEYBOARD, Screen.TRACKPAD, Screen.POINTER -> ControlWorkspace(
-                                link = link,
+                                link = workspaceLink,
+                                route = route,
                                 mode = checkNotNull(screen.mode),
-                                pointerAvailable = pointerAvailable,
                                 onSelectMode = { mode -> goTo(Screen.entries.single { it.mode == mode }) },
                                 onOpenSettings = { goTo(Screen.SETTINGS) },
-                                onOpenDiagnostics = { goTo(Screen.DIAGNOSTICS) },
                                 onOpenConnection = { goTo(Screen.CONNECT) },
+                                calibrationVisible = calibrationVisible,
                                 pointerKeyboard = showPointerKeyboard,
                                 pointerKeyboardCorner = settings.pointerKeyboardCorner,
                                 onTogglePointerKeyboard = {
@@ -248,35 +270,48 @@ class MainActivity : ComponentActivity() {
                                 },
                             ) {
                                 WorkspaceContent(
-                                    checkNotNull(screen.mode), transport, settings, pointerCalibration, showPointerKeyboard,
+                                    mode = checkNotNull(screen.mode),
+                                    transport = transport,
+                                    link = workspaceLink,
+                                    settings = settings,
+                                    calibration = pointerCalibration,
+                                    showPointerKeyboard = showPointerKeyboard,
                                     onLayoutChange = { layout -> apply(settings.copy(layout = layout)) },
                                     onRelativePointerChange = { enabled -> apply(settings.copy(relativePointer = enabled)) },
                                     onOpenCamera = { goTo(Screen.SPATIAL_POINTER) },
                                     onOpenOptical = { goTo(Screen.OPTICAL_POINTER) },
                                     onConnect = { goTo(Screen.CONNECT) },
+                                    onRetry = ::retryConnection,
+                                    onCalibrationVisibilityChanged = { showing ->
+                                        calibrationVisible = showing
+                                        if (showing) {
+                                            showPointerKeyboard = false
+                                            ime?.hide()
+                                        }
+                                    },
                                 )
                             }
 
                             Screen.SPATIAL_POINTER -> SpatialPointerRoute(
-                                transport, pointerGeometry, onCalibrated = pointerCalibration::clear,
+                                checkNotNull(transport), pointerGeometry, onCalibrated = pointerCalibration::clear,
                                 onOpenOptical = ({ goTo(Screen.OPTICAL_POINTER) }).takeIf { pointerGeometry?.opticalReference == true },
                                 onClose = { goTo(Screen.POINTER) },
                             )
 
-                            Screen.OPTICAL_POINTER -> OpticalPointerRoute(transport, pointerGeometry) { goTo(Screen.POINTER) }
+                            Screen.OPTICAL_POINTER -> OpticalPointerRoute(checkNotNull(transport), pointerGeometry) { goTo(Screen.POINTER) }
 
                             Screen.DIAGNOSTICS -> DiagnosticsScreen(
-                                transport = transport,
-                                onBack = { goTo(controlScreen) },
+                                transport = checkNotNull(transport),
+                                onBack = { goTo(Screen.CONNECT) },
                                 onOpenConnection = { goTo(Screen.CONNECT) },
                                 onStopSession = { service?.stopSession() },
-                                onEnableNotifications = if (showNotificationPermission) ::enableNotifications else null,
+                                onEnableNotifications = if (showNotificationPermission) ({ requestNotificationAccess(requestNotifications) }) else null,
                             )
 
                             Screen.SETTINGS -> SettingsScreen(
                                 state = settings,
                                 onChange = { next -> apply(next) },
-                                onBack = { goTo(controlScreen) },
+                                onBack = { goTo(if (settingsFromConnection) Screen.CONNECT else controlScreen) },
                             )
 
                             Screen.CONNECT -> Unit
@@ -302,7 +337,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         val wasGranted = permissionGranted
         refreshPermission()
-        refreshNotificationPermission()
+        showNotificationPermission = needsNotificationPermission()
         advertisePermission = AgentTransport.hasAdvertisePermission(this)
         if (permissionGranted && !wasGranted && !servicePaused) startServiceAndBind()
         service?.transport?.refreshBluetooth()
@@ -323,55 +358,9 @@ class MainActivity : ComponentActivity() {
     private fun refreshPermission() {
         val allowedBefore = permissionGranted
         permissionGranted = HidTransport.hasBluetoothPermission(this)
-        permissionSettingsRequired = !permissionGranted &&
-            getPreferences(Context.MODE_PRIVATE).getBoolean(PERMISSION_REQUESTED_KEY, false) &&
-            !ActivityCompat.shouldShowRequestPermissionRationale(this, Manifest.permission.BLUETOOTH_CONNECT)
+        permissionSettingsRequired = !permissionGranted && requiresBluetoothSettings()
         if (permissionGranted && !allowedBefore && service == null) {
             serviceStartFailed = false
-        }
-    }
-
-    private fun requestBluetoothPermission() {
-        if (permissionSettingsRequired) {
-            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))
-            startActivity(intent)
-        } else {
-            getPreferences(Context.MODE_PRIVATE).edit().putBoolean(PERMISSION_REQUESTED_KEY, true).apply()
-            requestBluetooth.launch(Manifest.permission.BLUETOOTH_CONNECT)
-        }
-    }
-
-    private fun enableBleFallback() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
-        val permission = Manifest.permission.BLUETOOTH_ADVERTISE
-        val preferences = getPreferences(Context.MODE_PRIVATE)
-        if (preferences.getBoolean(ADVERTISE_REQUESTED_KEY, false) &&
-            !ActivityCompat.shouldShowRequestPermissionRationale(this, permission)
-        ) {
-            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
-        } else {
-            preferences.edit().putBoolean(ADVERTISE_REQUESTED_KEY, true).apply()
-            requestAdvertise.launch(permission)
-        }
-    }
-
-    private fun refreshNotificationPermission() {
-        showNotificationPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
-            PackageManager.PERMISSION_GRANTED
-    }
-
-    private fun enableNotifications() {
-        val permission = Manifest.permission.POST_NOTIFICATIONS
-        val preferences = getPreferences(Context.MODE_PRIVATE)
-        if (preferences.getBoolean(NOTIFICATION_REQUESTED_KEY, false) &&
-            !ActivityCompat.shouldShowRequestPermissionRationale(this, permission)
-        ) {
-            startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                .putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
-        } else {
-            preferences.edit().putBoolean(NOTIFICATION_REQUESTED_KEY, true).apply()
-            requestNotifications.launch(permission)
         }
     }
 
@@ -410,9 +399,4 @@ class MainActivity : ComponentActivity() {
 
     private fun serviceIntent() = Intent(this, PocketInputService::class.java)
 
-    private companion object {
-        const val PERMISSION_REQUESTED_KEY = "bluetooth_permission_requested"
-        const val NOTIFICATION_REQUESTED_KEY = "notification_permission_requested"
-        const val ADVERTISE_REQUESTED_KEY = "advertise_permission_requested"
-    }
 }

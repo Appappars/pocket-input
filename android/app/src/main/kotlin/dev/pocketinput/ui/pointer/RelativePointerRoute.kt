@@ -4,7 +4,6 @@ import android.hardware.SensorManager
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -33,10 +32,14 @@ internal fun RelativePointerRoute(
     touchEnabled: Boolean,
     onFocusChangingInput: () -> Unit,
     onConnect: () -> Unit,
+    absoluteEnabled: Boolean,
+    onOpenCamera: (() -> Unit)?,
+    onOpenOptical: (() -> Unit)?,
     onCalibratedMode: () -> Unit,
 ) {
     val link = transport.link
-    val available = transport.route == ControlRoute.AGENT && link.isConnected && (link.agentBlocked ?: 0) == 0
+    val available = transport.route == ControlRoute.AGENT && link.isConnected && link.sessionId != 0L &&
+        (link.agentBlocked ?: 0) == 0
     val sessionId = link.sessionId.takeIf { available } ?: 0L
     val calibrating = transport.geometry?.feedback == PointerFeedback.CALIBRATING
     val context = LocalContext.current
@@ -44,9 +47,9 @@ internal fun RelativePointerRoute(
     val rotation = remember(manager) { manager.pointerRotation(false) ?: manager.pointerRotation(true) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var resumed by remember(lifecycle) { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
-    var paused by remember(sessionId) { mutableStateOf(true) }
-    var held by remember(sessionId) { mutableStateOf(false) }
-    var sensorReady by remember(sessionId) { mutableStateOf(false) }
+    var paused by remember(transport, sessionId) { mutableStateOf(true) }
+    var held by remember(transport, sessionId) { mutableStateOf(false) }
+    var sensorReady by remember(transport, sessionId) { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     val motion = remember(sessionId, settings.sensitivity) { PointerRelativeMotion(settings.sensitivity) }
     val samples = remember(sessionId) { PointerSamples() }
@@ -107,6 +110,9 @@ internal fun RelativePointerRoute(
 
     RotationPointerWorkspace(
         status = status,
+        relative = true,
+        absoluteEnabled = absoluteEnabled,
+        onModeChange = { if (!it) onCalibratedMode() },
         showSettings = showSettings,
         onShowSettings = {
             stopMotion()
@@ -132,11 +138,16 @@ internal fun RelativePointerRoute(
         },
     ) {
         Text(stringResource(R.string.pointer_relative_hint))
-        SavedPointerCalibrationAction(calibration) {
-            calibration.reapplySaved()
-            onCalibratedMode()
+        if (absoluteEnabled) {
+            SavedPointerCalibrationAction(calibration) {
+                calibration.reapplySaved()
+                onCalibratedMode()
+            }
+        } else {
+            Text(stringResource(R.string.pointer_absolute_needs_classic))
         }
-        TextButton(onClick = onCalibratedMode) { Text(stringResource(R.string.pointer_calibrated_mode)) }
+        status.detail?.takeUnless { it == R.string.pointer_relative_hint }?.let { Text(stringResource(it)) }
+        PointerCameraActions(onOpenCamera, onOpenOptical)
         if (sessionId == 0L) {
             OutlinedButton(onClick = onConnect, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.connect_title))
@@ -166,7 +177,6 @@ private fun RelativePointerPad(
         PointerTouchSurface(
             settings = settings,
             sessionId = sessionId,
-            showHint = false,
             onTap = { button ->
                 transport.relativePointerTap(button, sessionId).also { if (it) onFocusChangingInput() }
             },

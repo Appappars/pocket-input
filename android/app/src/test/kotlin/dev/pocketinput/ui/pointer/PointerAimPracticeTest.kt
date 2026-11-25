@@ -15,6 +15,24 @@ class PointerAimPracticeTest {
     private val desktop = PointerDisplay(1920, 1080, 0, true, 0, 0)
 
     @Test
+    fun practiceReportBlocksLiveInputBeforeDiscardingTheQueuedMotion() {
+        val report = PointerPracticeReportState()
+        val sessionId = -12L
+        var discarded = false
+        assertEquals(sessionId, report.inputSession(sessionId))
+
+        report.show(null) {
+            assertEquals(0L, report.inputSession(sessionId))
+            discarded = true
+        }
+        assertTrue(discarded)
+        assertEquals(0L, report.inputSession(sessionId))
+
+        report.dismiss()
+        assertEquals(sessionId, report.inputSession(sessionId))
+    }
+
+    @Test
     fun refinementUsesTheObservedTargetsAndSurvivesRestartOnPortraitDisplay() {
         val display = PointerDisplay(600, 1600, 2, false, -600, -450)
         val base = baseCalibration(display)

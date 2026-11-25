@@ -1,7 +1,6 @@
 package dev.pocketinput.ui.pointer
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -9,6 +8,7 @@ import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -19,15 +19,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -93,21 +91,12 @@ internal fun RelativePauseButton(
         val ink = if (!enabled) colors.onSurfaceVariant.copy(alpha = 0.5f)
         else if (paused || held) colors.onPrimaryContainer else colors.onSurface
         Box(contentAlignment = Alignment.Center) {
-            Canvas(Modifier.size(20.dp)) {
-                if (paused) {
-                    val play = Path().apply {
-                        moveTo(size.width * 0.28f, size.height * 0.12f)
-                        lineTo(size.width * 0.84f, size.height * 0.5f)
-                        lineTo(size.width * 0.28f, size.height * 0.88f)
-                        close()
-                    }
-                    drawPath(play, ink)
-                } else {
-                    val bar = Size(size.width * 0.18f, size.height * 0.7f)
-                    drawRect(ink, Offset(size.width * 0.24f, size.height * 0.15f), bar)
-                    drawRect(ink, Offset(size.width * 0.58f, size.height * 0.15f), bar)
-                }
-            }
+            Icon(
+                painterResource(if (paused) R.drawable.pi_play else R.drawable.pi_pause),
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
+                tint = ink,
+            )
         }
     }
 }

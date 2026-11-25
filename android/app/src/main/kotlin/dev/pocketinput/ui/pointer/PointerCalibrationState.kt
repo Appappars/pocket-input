@@ -77,7 +77,16 @@ internal data class PendingCalibration(
     val proposal: PointerCalibrationState.Proposal,
     val notice: PointerNotice,
     val practice: PointerPracticeResult? = null,
-)
+) {
+    fun confirmed(count: Long) = count > proposal.afterAcceptance
+}
+
+internal fun reconnectPointerCalibration(
+    transport: RoutedInput, sessionId: Long, calibration: PointerCalibrationState,
+) {
+    val current = transport.geometry?.takeIf { it.sessionId == sessionId } ?: return
+    if (calibration.needsReconnect(current.calibrationAccepted)) transport.retry()
+}
 
 internal class PointerCalibrationState(
     private val multiDisplay: Boolean = false,
@@ -208,6 +217,9 @@ internal class PointerCalibrationState(
     fun timeout(pending: Proposal) {
         if (proposal === pending) awaiting = false
     }
+
+    fun needsReconnect(currentAcceptance: Long): Boolean =
+        !awaiting && proposal?.let { currentAcceptance <= it.afterAcceptance } == true
 
     fun clear() {
         committed = emptyMap()

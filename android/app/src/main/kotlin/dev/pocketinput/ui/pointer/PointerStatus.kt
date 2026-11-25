@@ -1,19 +1,5 @@
 package dev.pocketinput.ui.pointer
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import dev.pocketinput.R
 import dev.pocketinput.agent.AgentWire
 import dev.pocketinput.hid.LinkCause
@@ -85,23 +71,5 @@ internal fun trackingStatus(
         geometry.feedback == PointerFeedback.MOVEMENT_APPLIED && aim == PointerAim.QUEUED -> PointerStatus.WORKING
         geometry.feedback == null && aim == PointerAim.QUEUED -> PointerStatus.SENDING
         else -> PointerStatus.VERIFYING
-    }
-}
-
-@Composable
-internal fun PointerStatusCard(status: PointerStatus) {
-    val colors = MaterialTheme.colorScheme
-    val working = status == PointerStatus.WORKING || status == PointerStatus.WORKING_EDGE ||
-        status == PointerStatus.WORKING_OUTSIDE
-    Surface(
-        shape = MaterialTheme.shapes.medium,
-        color = if (working) colors.primaryContainer else colors.surfaceContainerHigh,
-        contentColor = if (working) colors.onPrimaryContainer else colors.onSurface,
-        modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
-    ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(stringResource(status.title), style = MaterialTheme.typography.titleMedium)
-            status.detail?.let { Text(stringResource(it), style = MaterialTheme.typography.bodyMedium) }
-        }
     }
 }

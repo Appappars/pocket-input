@@ -12,6 +12,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -19,29 +22,24 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.pocketinput.R
-import dev.pocketinput.agent.AgentWire
 
 @Composable
-internal fun PointerPracticeInstructions(captured: Int, targetReady: Boolean, sensorReady: Boolean, headingWaiting: Boolean) {
-    Column(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
-        Text(
-            stringResource(R.string.pointer_practice_step, captured + 1, AgentWire.PRACTICE_TARGETS),
-            modifier = Modifier.semantics { heading() },
-            style = MaterialTheme.typography.titleMedium,
-        )
-        val instruction = when {
-            !targetReady -> R.string.pointer_waiting_marker
-            !sensorReady -> R.string.pointer_sensor_waiting
-            headingWaiting -> R.string.pointer_heading_waiting
-            else -> R.string.pointer_practice_aim
-        }
-        Text(stringResource(instruction), style = MaterialTheme.typography.bodyMedium)
+internal fun PointerPracticeInstructions(targetReady: Boolean, sensorReady: Boolean, headingWaiting: Boolean) {
+    val instruction = when {
+        !targetReady -> R.string.pointer_waiting_marker
+        !sensorReady -> R.string.pointer_sensor_waiting
+        headingWaiting -> R.string.pointer_heading_waiting
+        else -> R.string.pointer_practice_aim
     }
+    Text(
+        stringResource(instruction),
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        style = MaterialTheme.typography.bodyMedium,
+    )
 }
 
 @Composable
@@ -94,10 +92,29 @@ internal fun PointerPracticeBoard(
     }
 }
 
+internal class PointerPracticeReportState {
+    data class Report(val result: PointerPracticeResult?)
+
+    var report by mutableStateOf<Report?>(null)
+        private set
+
+    fun inputSession(sessionId: Long): Long = if (report == null) sessionId else 0L
+
+    fun show(result: PointerPracticeResult?, cancelInput: () -> Unit) {
+        report = Report(result)
+        cancelInput()
+    }
+
+    fun dismiss() {
+        report = null
+    }
+}
+
 @Composable
-internal fun PointerPracticeReport(result: PointerPracticeResult?, onDismiss: () -> Unit) {
+internal fun PointerPracticeReport(state: PointerPracticeReportState) {
+    val result = (state.report ?: return).result
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = state::dismiss,
         title = { Text(stringResource(R.string.pointer_practice_result)) },
         text = {
             if (result == null) {
@@ -118,7 +135,7 @@ internal fun PointerPracticeReport(result: PointerPracticeResult?, onDismiss: ()
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.pointer_practice_done)) }
+            TextButton(onClick = state::dismiss) { Text(stringResource(R.string.pointer_practice_done)) }
         },
     )
 }

@@ -54,6 +54,8 @@ data class LinkSnapshot(
     val agentRttMs: Long? = null,
 ) {
     val isConnected: Boolean get() = state == LinkState.CONNECTED
+    val isInputBlocked: Boolean get() = (isConnected || state == LinkState.REGISTERED) && (agentBlocked ?: 0) != 0
+    val canSendInput: Boolean get() = isConnected && sessionId != 0L && !isInputBlocked
 }
 
 internal class LinkMeasurements {
