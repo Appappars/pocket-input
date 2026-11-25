@@ -13,11 +13,12 @@ android {
         minSdk = 28
         targetSdk = 34
         versionCode = 38
-        versionName = "0.5.14-agent-dev"
+        versionName = "0.5.14"
     }
 
     buildTypes {
         debug {
+            versionNameSuffix = "-agent-dev"
             isMinifyEnabled = false
         }
         release {
