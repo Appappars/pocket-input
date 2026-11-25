@@ -2,7 +2,6 @@ package dev.pocketinput.ui.pointer
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,8 +18,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.text
-import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.pocketinput.R
 
@@ -30,37 +28,27 @@ private const val LEVEL_ZONE_TENTHS = 5
 private val Int?.isLevel: Boolean get() = this != null && this in -LEVEL_ZONE_TENTHS..LEVEL_ZONE_TENTHS
 
 @Composable
-internal fun PointerLevel(reading: PointerLevelReading?, modifier: Modifier = Modifier) {
+internal fun PointerLevel(reading: PointerLevelReading?, plotHeight: Dp) {
     val colors = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
-    val label = stringResource(R.string.pointer_level_title)
     Surface(
-        modifier = modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
+        modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
         shape = MaterialTheme.shapes.large,
         color = colors.surfaceContainerHigh,
         contentColor = colors.onSurface,
     ) {
-        BoxWithConstraints {
-            val boundedHeight = constraints.hasBoundedHeight
-            val compact = boundedHeight && maxHeight < 220.dp
-            val compactLabel = if (compact) Modifier.semantics { text = AnnotatedString(label) } else Modifier
-            Column(
-                modifier = compactLabel.padding(horizontal = 16.dp, vertical = if (compact) 10.dp else 16.dp),
-                verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp),
-            ) {
-                if (!compact) Text(label, style = type.labelLarge, color = colors.onSurfaceVariant)
-                LevelPlot(reading, if (boundedHeight) Modifier.weight(1f) else Modifier.height(110.dp))
-                if (reading == null) {
-                    Text(stringResource(R.string.pointer_sensor_waiting), style = type.bodySmall)
-                } else {
-                    LevelReadings(reading)
-                }
-                Text(
-                    stringResource(R.string.pointer_level_pitch_hint),
-                    style = type.bodySmall,
-                    color = colors.onSurfaceVariant,
-                )
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            LevelPlot(reading, Modifier.height(plotHeight))
+            if (reading == null) {
+                Text(stringResource(R.string.pointer_sensor_waiting), style = type.bodySmall)
+            } else {
+                LevelReadings(reading)
             }
+            Text(
+                stringResource(R.string.pointer_level_pitch_hint),
+                style = type.bodySmall,
+                color = colors.onSurfaceVariant,
+            )
         }
     }
 }

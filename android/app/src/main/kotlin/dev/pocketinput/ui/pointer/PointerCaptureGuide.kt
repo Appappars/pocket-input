@@ -45,11 +45,16 @@ internal fun PointerMeasurementGuide(marker: Int, markerReady: Boolean, sensorRe
             marker == 5 -> R.string.pointer_aim_recenter
             else -> R.string.pointer_aim_center
         }
-        Text(
-            stringResource(instruction),
-            style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-        )
+        Column(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
+            if (marker == 4) {
+                Text(
+                    stringResource(R.string.pointer_center_step),
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.semantics { heading() },
+                )
+            }
+            Text(stringResource(instruction), style = MaterialTheme.typography.bodyMedium)
+        }
     }
 }
 

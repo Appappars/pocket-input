@@ -29,13 +29,16 @@ internal enum class PointerFeedback { NEEDS_CALIBRATION, CALIBRATING, READY, MOV
 
 internal enum class CenterCheck { ACCEPT, WARN, RETRY }
 
+internal const val CENTER_ACCEPT_PX = 5.0
+internal const val CENTER_WARN_PX = 40.0
+
 internal fun centerCheck(error: Double) = when (error) {
-    in 0.0..5.0 -> CenterCheck.ACCEPT
-    in 5.0..40.0 -> CenterCheck.WARN
+    in 0.0..CENTER_ACCEPT_PX -> CenterCheck.ACCEPT
+    in CENTER_ACCEPT_PX..CENTER_WARN_PX -> CenterCheck.WARN
     else -> CenterCheck.RETRY
 }
 
-internal data class PointerCenterTarget(val ray: PointerRay, val check: CenterCheck?)
+internal data class PointerCenterTarget(val offset: PointerPoint?, val check: CenterCheck?)
 
 internal data class PointerDisplay(
     val width: Int,

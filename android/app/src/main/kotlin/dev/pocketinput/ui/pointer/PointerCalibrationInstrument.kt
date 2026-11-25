@@ -1,7 +1,9 @@
 package dev.pocketinput.ui.pointer
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Text
@@ -12,23 +14,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import dev.pocketinput.R
 
-@Composable
-internal fun rememberCenterTarget(
+internal fun readCenterTarget(
     model: PointerCalibration?,
     anchor: PointerAnchor?,
     live: PointerSample?,
 ): PointerCenterTarget? {
     if (model == null || anchor == null) return null
-    val direction = remember(model, anchor) { model.directionTo(anchor.point) } ?: return null
-    val inRange = live?.let {
-        val error = model.project(it.ray)?.distanceTo(anchor.point) ?: Double.POSITIVE_INFINITY
-        centerCheck(error)
-    }
-    return PointerCenterTarget(direction, inRange)
+    val point = live?.ray?.let(model::project)?.takeIf { it.x.isFinite() && it.y.isFinite() }
+    val check = live?.let { centerCheck(point?.distanceTo(anchor.point) ?: Double.POSITIVE_INFINITY) }
+    return PointerCenterTarget(point?.minus(anchor.point), check)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PointerCalibrationInstrument(
     display: PointerDisplay,
@@ -38,19 +39,18 @@ internal fun PointerCalibrationInstrument(
     marker: Int,
     center: PointerCenterTarget?,
     opticalControl: Boolean,
-    modifier: Modifier,
+    plotHeight: Dp,
 ) {
     var showLevel by remember(marker == 4) { mutableStateOf(false) }
-    Column(modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth()) {
+    Column(Modifier.fillMaxWidth()) {
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(!showLevel, { showLevel = false }, { Text(stringResource(R.string.pointer_instrument_aim)) })
             FilterChip(showLevel, { showLevel = true }, { Text(stringResource(R.string.pointer_level_title)) })
         }
-        val content = Modifier.fillMaxWidth().weight(1f)
-        if (showLevel) {
-            PointerLevel(live?.levelReading(), content)
-        } else {
-            PointerCalibrationMap(display, accepted, live, rejected, marker, center, opticalControl, content)
+        when {
+            showLevel -> PointerLevel(live?.levelReading(), plotHeight)
+            center != null -> PointerCenterPlot(center, plotHeight)
+            else -> PointerCalibrationMap(display, accepted, live, rejected, marker, opticalControl, plotHeight)
         }
     }
 }

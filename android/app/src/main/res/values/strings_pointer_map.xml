@@ -6,11 +6,11 @@
     <string name="pointer_map_plot">Aim angle chart. Recorded corners: %1$d of 4.</string>
     <string name="pointer_map_legend">Number: recorded corner · Crosshair: current aim</string>
     <string name="pointer_map_legend_rejected">× Rejected · Crosshair: current aim</string>
-    <string name="pointer_map_center_legend">The crosshair shows where you are pointing.</string>
-    <string name="pointer_map_center_plot">Aim chart with four recorded corners and target 5.</string>
-    <string name="pointer_map_center_align">The crosshair is outside the target area.</string>
-    <string name="pointer_map_center_aligned">Ready to record.</string>
-    <string name="pointer_map_center_near">The crosshair is close to the target.</string>
+    <string name="pointer_map_center_plot">Monitor center target. The crosshair shows your current aim.</string>
+    <string name="pointer_map_center_align">Aim at the center.</string>
+    <string name="pointer_map_center_aligned">Centered. Ready to record.</string>
+    <string name="pointer_map_center_near">Near the center. Adjust your aim.</string>
+    <string name="pointer_map_center_unseen">Turn your phone towards the monitor.</string>
     <string name="pointer_map_overlap">Corner %1$d is close to corner %2$d.</string>
     <string name="pointer_map_degrees">%1$.1f°</string>
     <string name="pointer_map_orientation">Roll %1$s · Pitch %2$s</string>

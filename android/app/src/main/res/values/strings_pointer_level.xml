@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="pointer_level_title">Phone level</string>
+    <string name="pointer_level_title">Level</string>
     <string name="pointer_level_angle">%1$.1f°</string>
     <string name="pointer_level_roll_aligned">Side edges level</string>
     <string name="pointer_level_roll_left">Left edge higher</string>

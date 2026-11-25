@@ -1,9 +1,10 @@
 package dev.pocketinput.ui.pointer
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
@@ -18,10 +19,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.pocketinput.R
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PointerCalibrationView(
     run: CalibrationRun,
@@ -43,7 +44,8 @@ internal fun PointerCalibrationView(
     cancel: () -> Unit,
 ) {
     PointerCaptureLayout(
-        instructions = {
+        step = run.marker,
+        guide = {
             if (run.practiceComplete) {
                 val status = if (retryPractice == null) R.string.pointer_practice_applying
                 else R.string.pointer_practice_apply_failed
@@ -57,32 +59,39 @@ internal fun PointerCalibrationView(
             } else {
                 PointerMeasurementGuide(run.marker, target != null, sensorReady)
             }
+        },
+        feedback = {
             if (issue != null) CornerCaptureFeedback(issue)
             if (notice != null) PointerNoticeText(notice)
+        },
+        secondaryActions = {
             if (!run.practiceComplete || retryPractice != null) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                FlowRow(Modifier.fillMaxWidth()) {
                     TextButton(onClick = cancel) {
                         Text(stringResource(R.string.pointer_cancel))
                     }
                     if (acceptCenter != null) {
-                        TextButton(onClick = acceptCenter, modifier = Modifier.weight(1f)) {
-                            Text(stringResource(R.string.pointer_center_accept), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        TextButton(onClick = acceptCenter) {
+                            Text(stringResource(R.string.pointer_center_accept))
                         }
                     } else if (issue == PointerCornerCapture.Issue.InvalidShape ||
                         issue == PointerCornerCapture.Issue.NoHeight || run.marker == 4 && rejected != null
                     ) {
-                        TextButton(onClick = restart, modifier = Modifier.weight(1f)) {
-                            Text(stringResource(R.string.pointer_capture_restart), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        TextButton(onClick = restart) {
+                            Text(stringResource(R.string.pointer_capture_restart))
                         }
                     }
                 }
             }
         },
-        instrument = {
+        instrument = { plotHeight ->
             when {
-                run.isPractice -> PointerPracticeBoard(display, run.practiceSamples, target, practiceAim)
+                run.practiceComplete -> Unit
+                run.isPractice -> Box(Modifier.fillMaxWidth().height(plotHeight)) {
+                    PointerPracticeBoard(display, run.practiceSamples, target, practiceAim)
+                }
                 else -> PointerCalibrationInstrument(
-                    display, run.rays, liveSample, rejected, run.marker, center, opticalControl, Modifier.fillMaxSize(),
+                    display, run.rays, liveSample, rejected, run.marker, center, opticalControl, plotHeight,
                 )
             }
         },

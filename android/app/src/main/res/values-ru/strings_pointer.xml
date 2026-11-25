@@ -14,7 +14,8 @@
     <string name="pointer_edge_motion">Курсор движется вдоль края монитора.</string>
     <string name="pointer_aim_at_screen">Наведите указку на монитор перед щелчком.</string>
     <string name="pointer_waiting_marker">Ожидаем метку на мониторе…</string>
-    <string name="pointer_aim_center">Наведите верхний торец на центральную метку Windows. На сетке цель для перекрестия находится в центре кольца 5.</string>
+    <string name="pointer_aim_center">Наведите верхний торец телефона на метку в центре монитора.</string>
+    <string name="pointer_center_step">5 из 5 · Центр</string>
     <string name="pointer_aim_recenter">Наведите верхний торец телефона на центральную метку Windows.</string>
     <string name="pointer_finishing">Ожидаем завершения калибровки в Windows…</string>
     <string name="pointer_finish_timeout">Windows не подтвердила калибровку. Проверьте соединение с агентом и попробуйте снова.</string>
@@ -58,9 +59,9 @@
     <string name="pointer_marker_timeout">Windows не передала следующую метку. Попробуйте снова.</string>
     <string name="pointer_calibration_timeout">Время калибровки истекло. Начните заново.</string>
     <string name="pointer_sample_missing">Удерживайте телефон на метке и коснитесь кнопки ещё раз.</string>
-    <string name="pointer_center_retry">Промах по центру на %1$.1f пикс. Наведитесь на центральную метку Windows и повторите замер.</string>
-    <string name="pointer_center_warning">Промах по центру на %1$.1f пикс. Можно повторить замер или принять эту точность.</string>
-    <string name="pointer_center_accept">Продолжить с этим замером</string>
+    <string name="pointer_center_retry">Промах %1$.1f пикс.</string>
+    <string name="pointer_center_warning">Промах %1$.1f пикс. Можно принять замер.</string>
+    <string name="pointer_center_accept">Принять замер</string>
     <string name="pointer_center_invalid">Направьте верхний торец на центральную метку Windows и повторите замер.</string>
     <string name="pointer_shift_too_large">Смещение слишком велико для выравнивания. Повторите калибровку.</string>
     <string name="pointer_calibrated">Калибровка завершена.</string>

@@ -9,6 +9,33 @@ import org.junit.Test
 
 class PointerCalibrationMapTest {
     @Test
+    fun centerPlotUsesTheSamePixelErrorAndDirectionAsCenterCapture() {
+        val corners = listOf(
+            PointerPoint(24.0, 24.0), PointerPoint(2535.0, 24.0),
+            PointerPoint(2535.0, 1415.0), PointerPoint(24.0, 1415.0),
+        )
+        val model = checkNotNull(PointerCalibration.fit(corners.map {
+            PointerRay((it.x - 1280) / 3600, 1.0, (720 - it.y) / 3600)
+        }, corners))
+        val anchor = PointerAnchor(1280, 720, 0, 4)
+
+        for ((delta, check) in listOf(
+            PointerPoint(-2.0, -3.0) to CenterCheck.ACCEPT,
+            PointerPoint(8.0, -14.0) to CenterCheck.WARN,
+            PointerPoint(-74.0, 59.0) to CenterCheck.RETRY,
+        )) {
+            val direction = checkNotNull(model.directionTo(anchor.point + delta))
+            val target = checkNotNull(readCenterTarget(model, anchor, PointerSample(0, direction)))
+            assertEquals(0.0, delta.distanceTo(checkNotNull(target.offset)), 1e-6)
+            assertEquals(check, target.check)
+        }
+
+        assertEquals(PointerCenterTarget(null, null), readCenterTarget(model, anchor, null))
+        val away = PointerSample(0, PointerRay(0.0, -1.0, 0.0))
+        assertEquals(PointerCenterTarget(null, CenterCheck.RETRY), readCenterTarget(model, anchor, away))
+    }
+
+    @Test
     fun projectsSharedAnglesAcrossAzimuthSeam() {
         val frame = checkNotNull(PointerAngularFrame.from(ray(179.0, 0.0)))
         val seam = checkNotNull(frame.project(ray(-179.0, 0.0)))

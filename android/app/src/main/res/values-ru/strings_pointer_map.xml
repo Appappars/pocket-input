@@ -6,11 +6,11 @@
     <string name="pointer_map_plot">График углов наведения. Записано углов: %1$d из 4.</string>
     <string name="pointer_map_legend">Число — замер · Перекрестие — наведение</string>
     <string name="pointer_map_legend_rejected">× Отклонено · Перекрестие — наведение</string>
-    <string name="pointer_map_center_legend">Перекрестие показывает, куда направлен телефон.</string>
-    <string name="pointer_map_center_plot">График наведения с четырьмя замерами углов и целью 5.</string>
-    <string name="pointer_map_center_align">Перекрестие за пределами допуска.</string>
-    <string name="pointer_map_center_aligned">Можно зафиксировать наведение.</string>
-    <string name="pointer_map_center_near">Перекрестие близко к цели.</string>
+    <string name="pointer_map_center_plot">Мишень центра монитора. Перекрестие показывает текущее наведение.</string>
+    <string name="pointer_map_center_align">Наведитесь на центр.</string>
+    <string name="pointer_map_center_aligned">В центре. Можно замерить.</string>
+    <string name="pointer_map_center_near">Рядом с центром. Уточните наведение.</string>
+    <string name="pointer_map_center_unseen">Поверните телефон в сторону монитора.</string>
     <string name="pointer_map_overlap">Угол %1$d почти совпадает с углом %2$d.</string>
     <string name="pointer_map_degrees">%1$.1f°</string>
     <string name="pointer_map_orientation">Крен %1$s · Наклон %2$s</string>

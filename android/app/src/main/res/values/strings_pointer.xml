@@ -14,7 +14,8 @@
     <string name="pointer_edge_motion">The cursor can move along the edge of the monitor.</string>
     <string name="pointer_aim_at_screen">Aim at the monitor before clicking.</string>
     <string name="pointer_waiting_marker">Waiting for the mark on the monitor…</string>
-    <string name="pointer_aim_center">Aim the top edge at the Windows center mark. The center of ring 5 is the target for the crosshair.</string>
+    <string name="pointer_aim_center">Point the top edge of your phone at the mark in the center of the monitor.</string>
+    <string name="pointer_center_step">5 of 5 · Center</string>
     <string name="pointer_aim_recenter">Aim the top edge of your phone at the center mark on Windows.</string>
     <string name="pointer_finishing">Waiting for Windows to finish calibration…</string>
     <string name="pointer_finish_timeout">Windows did not confirm calibration. Check the agent connection and try again.</string>
@@ -58,9 +59,9 @@
     <string name="pointer_marker_timeout">Windows did not send the next mark. Try again.</string>
     <string name="pointer_calibration_timeout">Calibration timed out. Start again when ready.</string>
     <string name="pointer_sample_missing">Aim steadily at the mark and tap again.</string>
-    <string name="pointer_center_retry">The center was off by %1$.1f px. Aim at the Windows center mark and record it again.</string>
-    <string name="pointer_center_warning">The center was off by %1$.1f px. Record it again or accept this accuracy.</string>
-    <string name="pointer_center_accept">Continue with this reading</string>
+    <string name="pointer_center_retry">Missed by %1$.1f px.</string>
+    <string name="pointer_center_warning">Missed by %1$.1f px. You can accept the reading.</string>
+    <string name="pointer_center_accept">Accept reading</string>
     <string name="pointer_center_invalid">Aim the top edge at the Windows center mark and record it again.</string>
     <string name="pointer_shift_too_large">The pointer moved too far to recenter. Calibrate again.</string>
     <string name="pointer_calibrated">Calibration complete.</string>

@@ -2,7 +2,6 @@ package dev.pocketinput.ui.pointer
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -32,6 +31,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.pocketinput.R
@@ -83,9 +83,8 @@ internal fun PointerCalibrationMap(
     live: PointerSample?,
     rejected: PointerRay?,
     marker: Int,
-    center: PointerCenterTarget?,
     opticalControl: Boolean,
-    modifier: Modifier = Modifier,
+    plotHeight: Dp,
 ) {
     var initialDirection by remember(display.id) { mutableStateOf(live?.ray) }
     LaunchedEffect(live != null) {
@@ -96,58 +95,39 @@ internal fun PointerCalibrationMap(
     val measured = remember(frame, accepted) { accepted.map { frame?.project(it) } }
     val rejectedPoint = remember(frame, rejected) { rejected?.let { frame?.project(it) } }
     val current = live?.ray?.let { frame?.project(it) }
-    val goal = remember(frame, center?.ray) { center?.ray?.let { frame?.project(it) } }
     val overlap = if (marker in 0..3) overlappingPointerCorner(accepted, rejected ?: live?.ray) else null
     val colors = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
     Surface(
-        modifier = modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
         color = colors.surfaceContainerHigh,
         contentColor = colors.onSurface,
     ) {
-        BoxWithConstraints {
-            val boundedHeight = constraints.hasBoundedHeight
-            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    stringResource(R.string.pointer_map_title, display.width, display.height),
-                    modifier = Modifier.semantics { heading() },
-                    style = type.titleMedium,
-                )
-                val hint = when {
-                    goal != null -> R.string.pointer_map_center_legend
-                    marker == 4 -> null
-                    opticalControl -> R.string.pointer_map_optical_hint
-                    else -> R.string.pointer_map_angle_only
-                }
-                if (hint != null) Text(stringResource(hint), style = type.bodySmall, color = colors.onSurfaceVariant)
-                AngularPlot(
-                    measured, current, rejectedPoint, marker,
-                    goal, center?.check == CenterCheck.ACCEPT,
-                    if (boundedHeight) Modifier.weight(1f) else Modifier.height(130.dp),
-                )
-                val caption = when {
-                    goal != null -> stringResource(when (center?.check) {
-                        CenterCheck.ACCEPT -> R.string.pointer_map_center_aligned
-                        CenterCheck.WARN -> R.string.pointer_map_center_near
-                        CenterCheck.RETRY -> R.string.pointer_map_center_align
-                        null -> R.string.pointer_map_orientation_waiting
-                    })
-                    overlap != null -> stringResource(R.string.pointer_map_overlap, marker + 1, overlap + 1)
-                    rejectedPoint != null -> stringResource(R.string.pointer_map_legend_rejected)
-                    else -> stringResource(R.string.pointer_map_legend)
-                }
-                Text(
-                    caption,
-                    style = type.labelSmall,
-                    color = if (overlap != null) colors.error else colors.onSurfaceVariant,
-                    modifier = if (goal != null) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier,
-                )
-                Text(
-                    orientationText(live?.levelReading()),
-                    style = type.labelLarge.copy(fontFeatureSettings = "tnum"),
-                )
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                stringResource(R.string.pointer_map_title, display.width, display.height),
+                modifier = Modifier.semantics { heading() },
+                style = type.titleMedium,
+            )
+            AngularPlot(measured, current, rejectedPoint, marker, Modifier.height(plotHeight))
+            val caption = when {
+                overlap != null -> stringResource(R.string.pointer_map_overlap, marker + 1, overlap + 1)
+                rejectedPoint != null -> stringResource(R.string.pointer_map_legend_rejected)
+                else -> stringResource(R.string.pointer_map_legend)
             }
+            Text(
+                caption,
+                style = type.labelSmall,
+                color = if (overlap != null) colors.error else colors.onSurfaceVariant,
+                modifier = if (overlap != null) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier,
+            )
+            Text(
+                orientationText(live?.levelReading()),
+                style = type.labelLarge.copy(fontFeatureSettings = "tnum"),
+            )
+            val hint = if (opticalControl) R.string.pointer_map_optical_hint else R.string.pointer_map_angle_only
+            if (marker in 0..3) Text(stringResource(hint), style = type.bodySmall, color = colors.onSurfaceVariant)
         }
     }
 }
@@ -167,12 +147,9 @@ private fun AngularPlot(
     live: PointerPoint?,
     rejected: PointerPoint?,
     marker: Int,
-    goal: PointerPoint?,
-    onTarget: Boolean,
     modifier: Modifier,
 ) {
-    val description = if (goal == null) stringResource(R.string.pointer_map_plot, measured.count { it != null })
-        else stringResource(R.string.pointer_map_center_plot)
+    val description = stringResource(R.string.pointer_map_plot, measured.count { it != null })
     val colors = MaterialTheme.colorScheme
     val measurer = rememberTextMeasurer()
     val textStyle = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
@@ -218,16 +195,6 @@ private fun AngularPlot(
         }
         if (points.size == 4) drawLine(colors.primary, plot(points.last()), plot(points.first()), 2.dp.toPx())
 
-        val goalAt = goal?.let(::plot)
-        val goalInk = if (onTarget) colors.tertiary else colors.primary
-        if (goalAt != null) {
-            val radius = 14.dp.toPx()
-            if (onTarget) drawCircle(goalInk.copy(alpha = 0.16f), radius, goalAt)
-            drawCircle(colors.surfaceContainerHigh, radius, goalAt, style = Stroke(4.dp.toPx()))
-            drawCircle(goalInk, radius, goalAt, style = Stroke(2.dp.toPx()))
-            drawCircle(goalInk, 2.dp.toPx(), goalAt)
-        }
-
         val rejectedAt = rejected?.let(::plot)
         live?.let {
             val location = plot(it)
@@ -244,14 +211,6 @@ private fun AngularPlot(
             drawCircle(colors.primary, 9.dp.toPx(), location)
             markLabel((index + 1).toString(), location, colors.onPrimary)
         }
-        if (goalAt != null) {
-            val labelAt = goalAt + Offset(
-                (if (goalAt.x > center.x) -15 else 15).dp.toPx(),
-                (if (goalAt.y > center.y) -15 else 15).dp.toPx(),
-            )
-            drawCircle(goalInk, 8.dp.toPx(), labelAt)
-            markLabel("5", labelAt, if (onTarget) colors.onTertiary else colors.onPrimary)
-        }
         if (rejectedAt != null) {
             val towardLeft = rejectedAt.x > center.x
             val x = rejectedAt.x + (if (towardLeft) -23 else 23).dp.toPx()
@@ -263,14 +222,14 @@ private fun AngularPlot(
     }
 }
 
-private fun DrawScope.drawCrosshair(position: Offset, color: Color) {
+internal fun DrawScope.drawCrosshair(position: Offset, color: Color) {
     val tip = 12.dp.toPx()
     drawCircle(color, 6.dp.toPx(), position, style = Stroke(1.5.dp.toPx()))
     drawLine(color, position - Offset(tip, 0f), position + Offset(tip, 0f), 1.5.dp.toPx())
     drawLine(color, position - Offset(0f, tip), position + Offset(0f, tip), 1.5.dp.toPx())
 }
 
-private fun DrawScope.drawOutlierArrow(edge: Offset, actual: Offset, color: Color) {
+internal fun DrawScope.drawOutlierArrow(edge: Offset, actual: Offset, color: Color) {
     val delta = actual - edge
     val length = delta.getDistance()
     if (length < 0.5f) return

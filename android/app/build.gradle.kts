@@ -12,8 +12,8 @@ android {
         applicationId = "dev.pocketinput"
         minSdk = 28
         targetSdk = 34
-        versionCode = 36
-        versionName = "0.5.12-agent-dev"
+        versionCode = 37
+        versionName = "0.5.13-agent-dev"
     }
 
     buildTypes {

@@ -80,7 +80,7 @@ internal fun PointerControls(
         expected != null && it.revision > expected.afterRevision && it.flags == expected.marker &&
             it.display == display.id && it.x in 0 until display.width && it.y in 0 until display.height
     }
-    val center = rememberCenterTarget(expected?.solved, target, liveSample)
+    val center = readCenterTarget(expected?.solved, target, liveSample)
     val practiceNeedsHeading = calibrationState.needsReliableHeading(display.id)
     val practiceWaitingForHeading = expected?.isPractice == true && practiceNeedsHeading &&
         sensorReady && liveSample?.headingReady != true
