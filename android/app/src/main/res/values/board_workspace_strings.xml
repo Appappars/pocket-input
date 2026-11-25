@@ -6,6 +6,9 @@
     <string name="workspace_show_keyboard">Show keyboard</string>
     <string name="workspace_hide_keyboard">Hide keyboard</string>
     <string name="workspace_pc">PC</string>
+    <string name="workspace_snip">Screen snip</string>
+    <string name="workspace_snip_short">Snip</string>
+    <string name="workspace_snip_send_failed">Couldn’t send the snipping shortcut to Windows</string>
     <string name="workspace_connected">%1$s · connected</string>
     <string name="workspace_menu">Connection and settings</string>
     <string name="workspace_mini_pad">Mini trackpad</string>

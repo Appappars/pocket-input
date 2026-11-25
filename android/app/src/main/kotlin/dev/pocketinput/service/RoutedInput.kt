@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.pocketinput.agent.AgentTransport
@@ -11,6 +12,7 @@ import dev.pocketinput.agent.AgentWire
 import dev.pocketinput.agent.AgentWire.bytes
 import dev.pocketinput.hid.HidTransport
 import dev.pocketinput.hid.LinkSnapshot
+import dev.pocketinput.ui.keyboard.Mods
 import dev.pocketinput.ui.pointer.RotationAim
 import kotlin.math.roundToInt
 
@@ -34,6 +36,9 @@ internal class RoutedInput(context: Context, private val update: (LinkSnapshot) 
         private set
 
     var link by mutableStateOf(LinkSnapshot())
+        private set
+
+    var keyboardContextRevision by mutableLongStateOf(0L)
         private set
 
     val hasAgentKey get() = agent.hasKey
@@ -247,6 +252,19 @@ internal class RoutedInput(context: Context, private val update: (LinkSnapshot) 
         if (route == ControlRoute.HID) hid.cancelScroll() else activeAgent()?.cancelWheel()
     }
 
+    fun openWindowsSnipping(expectedSessionId: Long): Boolean {
+        if (!running || !inputEnabled || drainingHid || !link.canSendInput ||
+            link.sessionId != expectedSessionId
+        ) return false
+        val accepted = when (route) {
+            ControlRoute.HID -> hid.keyTap(WINDOWS_SNIPPING_USAGE, WINDOWS_SNIPPING_MODIFIERS, expectedSessionId)
+            ControlRoute.AGENT -> activeAgent(expectedSessionId)
+                ?.enqueue(windowsSnippingAgentCommands(), expectedSessionId) == true
+        }
+        if (accepted) keyboardContextRevision++
+        return accepted
+    }
+
     fun keyTap(usage: Int, mods: Int = 0, expectedSessionId: Long? = null): Boolean =
         if (route == ControlRoute.HID) hid.keyTap(usage, mods, expectedSessionId)
         else activeAgent(expectedSessionId)?.enqueue(listOf(key(usage, mods))) ?: false
@@ -369,6 +387,15 @@ internal class RoutedInput(context: Context, private val update: (LinkSnapshot) 
     }
 
     companion object {
+        const val WINDOWS_SNIPPING_USAGE = 0x16
+        const val WINDOWS_SNIPPING_MODIFIERS = Mods.LGUI or Mods.LSHIFT
+
+        fun windowsSnippingAgentCommands(): List<AgentWire.Command> {
+            val clearModifiers = AgentWire.Command(AgentWire.MODIFIERS, bytes(0, 255))
+            // Clear previously suppressed modifiers and release the ones left held by KEY.
+            return listOf(clearModifiers, key(WINDOWS_SNIPPING_USAGE, WINDOWS_SNIPPING_MODIFIERS), clearModifiers)
+        }
+
         fun key(usage: Int, modifiers: Int = 0) = AgentWire.Command(AgentWire.KEY, bytes(modifiers, usage, 0))
     }
 }

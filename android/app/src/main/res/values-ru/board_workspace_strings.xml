@@ -6,6 +6,9 @@
     <string name="workspace_show_keyboard">Показать клавиатуру</string>
     <string name="workspace_hide_keyboard">Скрыть клавиатуру</string>
     <string name="workspace_pc">ПК</string>
+    <string name="workspace_snip">Снимок области</string>
+    <string name="workspace_snip_short">Снимок</string>
+    <string name="workspace_snip_send_failed">Не удалось отправить команду для снимка экрана</string>
     <string name="workspace_connected">%1$s · подключено</string>
     <string name="workspace_menu">Подключение и настройки</string>
     <string name="workspace_mini_pad">Мини-тачпад</string>

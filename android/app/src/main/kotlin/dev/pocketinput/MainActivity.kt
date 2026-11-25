@@ -262,6 +262,7 @@ class MainActivity : ComponentActivity() {
                                 onSelectMode = { mode -> goTo(Screen.entries.single { it.mode == mode }) },
                                 onOpenSettings = { goTo(Screen.SETTINGS) },
                                 onOpenConnection = { goTo(Screen.CONNECT) },
+                                onOpenWindowsSnipping = { transport?.openWindowsSnipping(link.sessionId) == true },
                                 calibrationVisible = calibrationVisible,
                                 pointerKeyboard = showPointerKeyboard,
                                 pointerKeyboardCorner = settings.pointerKeyboardCorner,

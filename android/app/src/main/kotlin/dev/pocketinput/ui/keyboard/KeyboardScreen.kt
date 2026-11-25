@@ -79,20 +79,21 @@ internal fun KeyboardScreen(
     val sessionId = if (showEditor && resumed && connected) link.sessionId else 0L
     val editorActive = sessionId != 0L
     val editRevision = link.keyboardRevision
-    var revision by remember(transport, sessionId, editRevision) { mutableIntStateOf(0) }
+    val contextRevision = transport.keyboardContextRevision
+    var revision by remember(transport, sessionId, editRevision, contextRevision) { mutableIntStateOf(0) }
     val editorRevision = revision
-    var field by remember(transport, sessionId, editRevision, editorRevision) {
+    var field by remember(transport, sessionId, editRevision, contextRevision, editorRevision) {
         mutableStateOf(TextFieldValue())
     }
-    var queuedText by remember(transport, sessionId, editRevision, editorRevision) { mutableStateOf("") }
-    val imeText = remember(transport, sessionId, editRevision, editorRevision) { ImeTextRebase() }
+    var queuedText by remember(transport, sessionId, editRevision, contextRevision, editorRevision) { mutableStateOf("") }
+    val imeText = remember(transport, sessionId, editRevision, contextRevision, editorRevision) { ImeTextRebase() }
     var trimRevision by remember(imeText) { mutableIntStateOf(0) }
     var russianLayout by remember(transport, sessionId) {
         mutableStateOf(settings.layout.equals("ru", ignoreCase = true))
     }
-    var skipped by remember(transport, sessionId, editRevision) { mutableIntStateOf(0) }
-    var queueRejected by remember(transport, sessionId, editRevision) { mutableStateOf(false) }
-    var panel by remember(transport, sessionId, editRevision, editorRevision) {
+    var skipped by remember(transport, sessionId, editRevision, contextRevision) { mutableIntStateOf(0) }
+    var queueRejected by remember(transport, sessionId, editRevision, contextRevision) { mutableStateOf(false) }
+    var panel by remember(transport, sessionId, editRevision, contextRevision, editorRevision) {
         mutableStateOf<KeyboardPanel?>(null)
     }
     var openIme by remember(transport, sessionId) { mutableStateOf(editorActive && pointerContent != null) }
@@ -117,7 +118,8 @@ internal fun KeyboardScreen(
         val current = transport.link
         return editorActive && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
             current.state == LinkState.CONNECTED && current.sessionId == sessionId &&
-            current.keyboardRevision == editRevision && revision == editorRevision
+            current.keyboardRevision == editRevision && transport.keyboardContextRevision == contextRevision &&
+            revision == editorRevision
     }
 
     fun submitKeys(keys: List<Pair<Int, Int>>): Boolean {
@@ -230,7 +232,7 @@ internal fun KeyboardScreen(
             modifier = Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 10.dp),
         ) {
-            if (editorActive) key(transport, sessionId, editRevision, editorRevision) {
+            if (editorActive) key(transport, sessionId, editRevision, contextRevision, editorRevision) {
                 var editorFocused by remember { mutableStateOf(false) }
                 val renderedTrimRevision = trimRevision
                 Row(

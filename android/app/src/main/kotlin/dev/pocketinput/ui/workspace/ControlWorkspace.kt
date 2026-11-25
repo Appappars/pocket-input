@@ -1,5 +1,6 @@
 package dev.pocketinput.ui.workspace
 
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,6 +20,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -28,12 +31,14 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -63,6 +68,7 @@ internal fun ControlWorkspace(
     onSelectMode: (WorkspaceMode) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenConnection: () -> Unit,
+    onOpenWindowsSnipping: () -> Boolean,
     calibrationVisible: Boolean,
     pointerKeyboard: Boolean,
     pointerKeyboardCorner: PointerKeyboardCorner,
@@ -81,6 +87,7 @@ internal fun ControlWorkspace(
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize().imePadding()) {
         val compact = maxHeight < 350.dp
+        val narrow = maxWidth < 360.dp || (fontScale > 1.25f && maxWidth < 420.dp)
         val textScale = fontScale.coerceAtMost(1.5f)
         val keyboardSpace = imeVisible &&
             maxHeight < ((if (showKeyboardDock) 236.dp else 174.dp) * textScale)
@@ -91,7 +98,16 @@ internal fun ControlWorkspace(
         // A single content slot keeps the active pointer route composed through calibration.
         Column(modifier = Modifier.fillMaxSize()) {
             if (showHeader) {
-                WorkspaceHeader(link, route, connected, compact, onOpenConnection, onOpenSettings)
+                WorkspaceHeader(
+                    link = link,
+                    route = route,
+                    connected = connected,
+                    compact = compact,
+                    narrow = narrow,
+                    onOpenConnection = onOpenConnection,
+                    onOpenSettings = onOpenSettings,
+                    onOpenWindowsSnipping = onOpenWindowsSnipping,
+                )
             }
             Column(
                 modifier = Modifier.fillMaxWidth().weight(1f).padding(
@@ -118,10 +134,13 @@ private fun WorkspaceHeader(
     route: ControlRoute?,
     connected: Boolean,
     compact: Boolean,
+    narrow: Boolean,
     onOpenConnection: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenWindowsSnipping: () -> Boolean,
 ) {
     val colors = MaterialTheme.colorScheme
+    val context = LocalContext.current
     val linkState = stringResource(if (link.isInputBlocked) R.string.agent_input_blocked else link.state.label())
     val routeLabel = when (route) {
         ControlRoute.HID -> stringResource(R.string.agent_route_hid)
@@ -152,13 +171,15 @@ private fun WorkspaceHeader(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
-                    modifier = Modifier.size(if (compact) 32.dp else 36.dp)
-                        .background(colors.surfaceContainer, iconShape)
-                        .border(1.dp, colors.outlineVariant, iconShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(painterResource(R.drawable.pi_monitor), null, Modifier.size(18.dp), tint = colors.primary)
+                if (!narrow) {
+                    Box(
+                        modifier = Modifier.size(if (compact) 32.dp else 36.dp)
+                            .background(colors.surfaceContainer, iconShape)
+                            .border(1.dp, colors.outlineVariant, iconShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(painterResource(R.drawable.pi_monitor), null, Modifier.size(18.dp), tint = colors.primary)
+                    }
                 }
                 Column(Modifier.weight(1f)) {
                     Text(
@@ -185,11 +206,29 @@ private fun WorkspaceHeader(
                         )
                     }
                 }
-                Icon(
-                    painterResource(R.drawable.pi_chevron),
-                    null,
-                    Modifier.size(12.dp),
-                    tint = colors.onSurfaceVariant,
+                if (!narrow) {
+                    Icon(
+                        painterResource(R.drawable.pi_chevron),
+                        null,
+                        Modifier.size(12.dp),
+                        tint = colors.onSurfaceVariant,
+                    )
+                }
+            }
+            TextButton(
+                onClick = {
+                    if (!onOpenWindowsSnipping()) {
+                        Toast.makeText(context, R.string.workspace_snip_send_failed, Toast.LENGTH_SHORT).show()
+                    }
+                },
+                enabled = link.canSendInput,
+                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+            ) {
+                Text(
+                    stringResource(if (narrow) R.string.workspace_snip_short else R.string.workspace_snip),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             IconButton(onClick = onOpenSettings, modifier = Modifier.size(48.dp)) {
