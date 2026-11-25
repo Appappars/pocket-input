@@ -4,15 +4,19 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pocketinput-agent"
-version = "0.1.15"
+version = "0.2.0"
 requires-python = ">=3.11"
 dependencies = [
     "bleak>=1.1,<4",
     "cryptography>=44,<50",
     "Pillow>=11,<13",
+    "PyAudioWPatch==0.2.12.9; sys_platform == 'win32'",
+    "audioop-lts>=0.2.2,<1; python_version >= '3.13'",
     "pystray==0.19.5",
     "PyYAML>=6.0.2,<7",
     "qrcode[pil]>=8.2,<9",
+    "winrt-Windows.ApplicationModel>=3.2.1; sys_platform == 'win32'",
+    "winrt-Windows.Media.Control>=3.2.1; sys_platform == 'win32'",
 ]
 
 [project.scripts]

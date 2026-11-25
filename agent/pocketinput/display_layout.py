@@ -2,6 +2,9 @@
 
 import hashlib
 import json
+import struct
+
+from .protocol import Kind
 from dataclasses import dataclass, field
 
 
@@ -25,3 +28,16 @@ def display_layout_digest(monitors: list[Monitor]) -> bytes | None:
         for item in monitors
     ]
     return hashlib.sha256(json.dumps(layout, separators=(",", ":")).encode("ascii")).digest()[:20]
+
+
+def send_geometry(writer, monitors, minor):
+    if minor >= 5:
+        digest = display_layout_digest(monitors) or bytes(20)
+        for part in range(4):
+            writer.send(Kind.DISPLAY_LAYOUT, bytes((part,)) + digest[part * 5: (part + 1) * 5])
+    for index, monitor in enumerate(monitors):
+        if minor >= 4:
+            writer.send(Kind.DISPLAY_ORIGIN, struct.pack("<BiB", index, monitor.left, 0))
+            writer.send(Kind.DISPLAY_ORIGIN, struct.pack("<BiB", index, monitor.top, 1))
+        flags = int(monitor.primary) | (2 if index == len(monitors) - 1 else 0)
+        writer.send(Kind.GEOMETRY, struct.pack("<HHBB", monitor.width, monitor.height, index, flags))

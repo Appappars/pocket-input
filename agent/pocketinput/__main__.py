@@ -40,16 +40,21 @@ def main():
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
         from pystray._win32 import Icon
 
+        import pyaudiowpatch
+        from winrt.windows.media.control import GlobalSystemMediaTransportControlsSessionManager
+        from .desktop_audio import MonoEncoder
         from . import bluetooth
         from .pairing import QR_PREFIX
         from .pairing_dialog import qr_image
 
+        MonoEncoder(1, 16000)
         qr_width = qr_image(QR_PREFIX + "0123456789abcdef" * 2).width
         result = (f"Pocket Input {__version__}; SendInput ABI {ct.sizeof(Input)} bytes; "
                   f"DPI aware {dpi}; monitors {len(backend.monitors())}; "
                   f"RFCOMM address ABI {len(bluetooth._rfcomm_address('12:34:56:78:90:AB'))} bytes; "
                   f"BLE {BleakClientWinRT.__name__}; signing {Ed25519PublicKey.__name__}; "
-                  f"tray {Icon.__module__}; pairing QR {qr_width}px")
+                  f"tray {Icon.__module__}; pairing QR {qr_width}px; "
+                  f"media {GlobalSystemMediaTransportControlsSessionManager.__name__}; audio {pyaudiowpatch.paInt16}")
         if options.diagnose_output:
             options.diagnose_output.write_text(result + "\n", encoding="utf-8")
         else:

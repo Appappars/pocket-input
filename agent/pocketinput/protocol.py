@@ -9,7 +9,8 @@ from collections import OrderedDict
 from dataclasses import dataclass
 from enum import IntEnum
 
-MAJOR, MINOR = 1, 7
+MAJOR, MINOR = 1, 8
+DESKTOP_TYPES = range(0x30, 0x43)
 SNIP_MINOR = 7
 SNIP_CHUNK_BYTES = 238
 PRACTICE_MODE = 5
@@ -79,6 +80,8 @@ POINTER = {Kind.ABS, Kind.CAL_BEGIN, Kind.CAL_CORNER, Kind.CAL_END, Kind.RECENTE
 
 
 def _frame_size_allowed(kind, size):
+    if kind in DESKTOP_TYPES:
+        return 2 <= size <= 240
     if kind == Kind.SNIP_CHUNK:
         return 3 <= size <= 2 + SNIP_CHUNK_BYTES
     return 2 <= size <= 6
@@ -103,7 +106,7 @@ class Frame:
         return bytes((MAJOR, self.kind, len(self.data), self.seq)) + self.data
 
     def validate(self) -> None:
-        if self.kind == Kind.SNIP_CHUNK and _frame_size_allowed(self.kind, len(self.data)):
+        if (self.kind in DESKTOP_TYPES or self.kind == Kind.SNIP_CHUNK) and _frame_size_allowed(self.kind, len(self.data)):
             return
         length = LENGTHS.get(self.kind)
         if length is None:

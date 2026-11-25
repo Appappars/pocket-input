@@ -8,11 +8,13 @@ from collections import deque
 from dataclasses import dataclass
 from queue import Empty, SimpleQueue
 
-from .display_layout import display_layout_digest
+from .desktop_services import DesktopServices
+from .display_layout import display_layout_digest, send_geometry
 from .injector import InjectionFailure
 from .input_session import OPTICAL_STEPS, InputSession
 from .pairing import PAIR_READY
 from .protocol import (
+    DESKTOP_TYPES,
     CAP_INPUT,
     CAP_POINTER,
     CAP_POINTER_FEEDBACK,
@@ -42,7 +44,7 @@ LOG = logging.getLogger(__name__)
 BACKPRESSURE = 32
 POINTER_RECEIPT_INTERVAL_S = 0.5
 SNIP_COMMANDS = {Kind.SNIP_REQUEST, Kind.SNIP_CANCEL}
-ALLOWED = RELIABLE | MOTION | SNIP_COMMANDS | {Kind.WHEEL, Kind.NOOP, Kind.HEARTBEAT, Kind.ACK, Kind.ERROR}
+ALLOWED = set(DESKTOP_TYPES) | RELIABLE | MOTION | SNIP_COMMANDS | {Kind.WHEEL, Kind.NOOP, Kind.HEARTBEAT, Kind.ACK, Kind.ERROR}
 
 
 @dataclass
@@ -127,6 +129,11 @@ class InputLane:
     def pointer_state(self):
         update = self.pointer_update
         return update.state if update is not None else None
+
+    def quiet_for_local_prompt(self):
+        with self.condition:
+            return (self.enabled() and not self.pending and not self.injector.held
+                    and not getattr(self.injector.backend, "clipboard", None))
 
     def cleanup_pending(self):
         with self.condition:
@@ -233,19 +240,6 @@ class InputLane:
             LOG.warning("clipboard_restore_blocked_at_shutdown")
 
 
-def send_geometry(writer, monitors, minor):
-    if minor >= 5:
-        digest = display_layout_digest(monitors) or bytes(20)
-        for part in range(4):
-            writer.send(Kind.DISPLAY_LAYOUT, bytes((part,)) + digest[part * 5: (part + 1) * 5])
-    for index, monitor in enumerate(monitors):
-        if minor >= 4:
-            writer.send(Kind.DISPLAY_ORIGIN, struct.pack("<BiB", index, monitor.left, 0))
-            writer.send(Kind.DISPLAY_ORIGIN, struct.pack("<BiB", index, monitor.top, 1))
-        flags = int(monitor.primary) | (2 if index == len(monitors) - 1 else 0)
-        writer.send(Kind.GEOMETRY, struct.pack("<HHBB", monitor.width, monitor.height, index, flags))
-
-
 def session(stream, device, controller, *, confirm_pairing=None, pairing_cancelled=None, screen_snip=None):
     def cancelled():
         return controller.cancelled() or (pairing_cancelled is not None and pairing_cancelled())
@@ -284,6 +278,7 @@ def session(stream, device, controller, *, confirm_pairing=None, pairing_cancell
     lane = controller.lane
     snip = SnipTransfer(screen_snip, monitors, snip_permitted) if minor >= SNIP_MINOR else None
     read_ready = getattr(stream, "read_ready", None)
+    desktop = None
     state = None
     cleanup_deadline = None
     now = time.monotonic()
@@ -369,6 +364,11 @@ def session(stream, device, controller, *, confirm_pairing=None, pairing_cancell
                     receipt_sent_at = reported_motion = None
                     cleanup_deadline = now + 0.2
                 if state != reason:
+                    if desktop is not None:
+                        desktop.close()
+                        desktop = None
+                    if reason == 0 and minor >= 8:
+                        desktop = DesktopServices(snip_permitted, lane.quiet_for_local_prompt)
                     state = reason
                     controller.link_state(reason)
                     if caps & CAP_STATUS:
@@ -384,9 +384,10 @@ def session(stream, device, controller, *, confirm_pairing=None, pairing_cancell
                 uptime = 1 + (int((now - started) * 1000) % 65535)
                 writer.send(Kind.HEARTBEAT, struct.pack("<HB", uptime, 255))
                 ping = now + 1
+            sent_extension = desktop.pump(writer) if desktop is not None else False
             if snip is not None:
                 snip.pump(writer, now)
-                if snip.sending and read_ready is not None and not read_ready():
+                if (snip.sending or sent_extension) and read_ready is not None and not read_ready():
                     continue
             try:
                 frame = reader.frame()
@@ -394,6 +395,8 @@ def session(stream, device, controller, *, confirm_pairing=None, pairing_cancell
                 continue
             frame.validate()
             if frame.kind not in ALLOWED:
+                raise ProtocolError(Error.TYPE, frame.kind)
+            if frame.kind in DESKTOP_TYPES and minor < 8:
                 raise ProtocolError(Error.TYPE, frame.kind)
             if frame.kind in SNIP_COMMANDS and snip is None:
                 raise ProtocolError(Error.TYPE, frame.kind)
@@ -423,13 +426,25 @@ def session(stream, device, controller, *, confirm_pairing=None, pairing_cancell
                 if not identity:
                     raise ProtocolError(Error.LENGTH, frame.kind)
                 if frame.kind == Kind.SNIP_REQUEST:
-                    snip.request(writer, identity, active=state == 0 and lane.enabled())
+                    snip.request(writer, identity, active=state == 0 and lane.enabled() and not (desktop and desktop.awaiting_local))
                     last_input = last_rx
                 else:
                     snip.cancel(identity)
                 continue
             if state != 0 or controller.lock_reason():
                 # A frame may be in flight when the status is published; ignore it.
+                continue
+            if frame.kind in DESKTOP_TYPES:
+                if desktop is not None:
+                    desktop.receive(frame.kind, frame.data)
+                    if frame.kind in range(0x30, 0x35) or frame.kind == 0x3C:
+                        last_input = last_rx
+                continue
+            if desktop is not None and desktop.awaiting_local:
+                if frame.kind in RELIABLE or frame.kind == Kind.WHEEL:
+                    payload = bytes((frame.seq, 0, 0))
+                    incoming.remember_ack(frame, payload)
+                    writer.send(Kind.ACK, payload)
                 continue
             if lane.submit(frame, settings):
                 controller.count("motion_dropped")
@@ -446,6 +461,8 @@ def session(stream, device, controller, *, confirm_pairing=None, pairing_cancell
             raise ProtocolError(Error.INJECT) from None
         raise
     finally:
+        if desktop is not None:
+            desktop.close()
         if snip is not None:
             snip.close()
         lane.disable()

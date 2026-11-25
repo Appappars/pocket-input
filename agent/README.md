@@ -22,7 +22,7 @@ From the repository root, use Windows Python 3.11 or later:
 python -m pip install -e './agent[dev]'
 python -m pytest agent/tests
 python -m pocketinput --diagnose
-python -m PyInstaller --onefile --windowed --name PocketInput-Agent --collect-submodules winrt --hidden-import pystray._win32 --collect-data pocketinput --recursive-copy-metadata pocketinput-agent agent/launch.py
+python -m PyInstaller --onefile --windowed --name PocketInput-Agent --collect-submodules winrt --collect-data winrt --hidden-import pystray._win32 --collect-data pocketinput --recursive-copy-metadata pocketinput-agent agent/launch.py
 ```
 
 A packaged smoke test can run without a tray, input or Bluetooth pairing:
