@@ -7,6 +7,7 @@ internal class RotationPointerTracking(
     smooth: Boolean,
     private val sampleClock: () -> Long = SystemClock::elapsedRealtimeNanos,
     private val receiptClock: () -> Long = System::nanoTime,
+    preferredDisplayId: Int? = null,
 ) {
     private val fullMapper = RotationAimMapper(displays, smooth)
     private val reducedMapper = displays.filterNot { it.needsReliableHeading }.let {
@@ -22,6 +23,7 @@ internal class RotationPointerTracking(
     private var lastAt: Long? = null
     private var outside = false
     private var current: PointerDisplay? = null
+    private var overlapDisplayId = preferredDisplayId
     private var exit: RotationAim? = null
     private var crossing: Crossing? = null
     var atEdge = false
@@ -50,7 +52,7 @@ internal class RotationPointerTracking(
         if (mapper !== availableMapper || previous != null && at - previous > FRESH_AIM_NS) reset(discard)
         mapper = availableMapper
         lastAt = at
-        val target = availableMapper.target(sample.ray, at, sample.angularSpeed)
+        val target = availableMapper.target(sample.ray, at, sample.angularSpeed, current?.id ?: overlapDisplayId)
         if (target == null) {
             reset(discard)
             outside = true
@@ -107,6 +109,7 @@ internal class RotationPointerTracking(
             discard()
             motion = PointerMotion(retryStable = true, clock = receiptClock)
             enteredAt = null
+            current?.let { overlapDisplayId = it.id }
             current = null
             atEdge = false
         }

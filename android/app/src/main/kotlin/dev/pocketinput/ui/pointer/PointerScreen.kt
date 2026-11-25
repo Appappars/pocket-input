@@ -51,7 +51,7 @@ internal fun PointerScreen(
     }
     val displays = geometry?.displays.orEmpty().filter { it.width > 1 && it.height > 1 }
     var selection by remember(geometry?.sessionId) { mutableStateOf<Int?>(null) }
-    val selected = selection ?: calibrationState.calibration?.display
+    val selected = selection ?: calibrationState.committedDisplayId
     val display = displays.firstOrNull { it.id == selected } ?: displays.firstOrNull { it.primary } ?: displays.firstOrNull()
     var acrossDisplays by remember(geometry?.sessionId) { mutableStateOf(true) }
 

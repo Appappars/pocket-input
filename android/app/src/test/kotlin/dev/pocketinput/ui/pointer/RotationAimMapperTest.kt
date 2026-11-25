@@ -51,6 +51,16 @@ class RotationAimMapperTest {
     }
 
     @Test
+    fun preferenceDoesNotOverrideAHitOnOnlyOneScreen() {
+        val mapper = RotationAimMapper(listOf(left, right), smooth = false)
+
+        assertAim(
+            mapper.target(aim(-400.0, 35.0), 10_000_000, preferredDisplayId = right.display.id)!!,
+            left, 1120.0, 650.0, atEdge = false,
+        )
+    }
+
+    @Test
     fun keepsSeamJitterOnTheCurrentScreenAndSwitchesAtARealHit() {
         val mapper = RotationAimMapper(listOf(left, right), smooth = false)
         assertEquals(0, mapper.target(aim(-20.0, 0.0), 0)!!.display.id)

@@ -26,7 +26,7 @@ internal class RotationAimMapper(displays: List<RotationAimDisplay>, smooth: Boo
     private var heldX = false
     private var heldY = false
 
-    fun target(ray: PointerRay, atNanos: Long, angularSpeed: Double? = null): RotationAim? {
+    fun target(ray: PointerRay, atNanos: Long, angularSpeed: Double? = null, preferredDisplayId: Int? = null): RotationAim? {
         val raw = ray.unit()
         if (raw == null) {
             reset()
@@ -58,7 +58,7 @@ internal class RotationAimMapper(displays: List<RotationAimDisplay>, smooth: Boo
         }
         prepared = null
 
-        val selected = current ?: chooseInitial(candidates, direction)
+        val selected = current ?: chooseInitial(candidates, direction, preferredDisplayId)
         val screen = selected.screen
         val point = project(selected, direction, atNanos)
         val clamped = screen.clamp(point)
@@ -129,8 +129,9 @@ internal class RotationAimMapper(displays: List<RotationAimDisplay>, smooth: Boo
         lastAim = entry
     }
 
-    private fun chooseInitial(candidates: List<Candidate>, ray: PointerRay): Candidate {
+    private fun chooseInitial(candidates: List<Candidate>, ray: PointerRay, preferredDisplayId: Int?): Candidate {
         val inside = candidates.filterNot { it.screen.outside(it.point) }
+        inside.firstOrNull { it.screen.display.id == preferredDisplayId }?.let { return it }
         val eligible = inside.ifEmpty { candidates }
         if (eligible.size == 1) return eligible.single()
 

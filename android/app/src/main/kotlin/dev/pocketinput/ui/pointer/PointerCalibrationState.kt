@@ -109,7 +109,7 @@ internal class PointerCalibrationState(
     val canRestore get() = restoring && !restoreStarted
     val canReapplySaved get() = absoluteHeading && savedProfileAvailable && !restoring && proposal == null
     val calibrations get() = if (proposal == null) committed else emptyMap()
-    val calibration get() = calibrations.entries.lastOrNull()?.let { CalibratedPointer(it.key, it.value) }
+    val committedDisplayId get() = committed.keys.lastOrNull()
 
     fun needsReliableHeading(display: Int): Boolean = display in restoredDisplayIds
 
@@ -140,7 +140,7 @@ internal class PointerCalibrationState(
         val retained = if (multiDisplay) committed - display else emptyMap()
         committed = retained + (display to model)
         if (pending.reliableHeading) {
-            val saved = if (multiDisplay) persistableCalibrations else emptyMap()
+            val saved = if (multiDisplay) persistableCalibrations - display else emptyMap()
             persistableCalibrations = saved + (display to model)
         }
         if (!multiDisplay) restoredDisplayIds = restoredDisplayIds.intersect(committed.keys)

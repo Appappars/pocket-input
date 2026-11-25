@@ -32,6 +32,28 @@ class PointerCalibrationStoreTest {
     }
 
     @Test
+    fun restoringBothModelsPrefersTheMostRecentlyAlignedMonitor() {
+        val state = PointerCalibrationState(multiDisplay = true, absoluteHeading = true)
+        assertTrue(state.beginRestore())
+        state.completeRestore(models)
+        assertEquals(right.id, state.committedDisplayId)
+
+        val aligned = models.getValue(left.id).translated(PointerPoint(-20.0, 10.0))
+        state.submit(left.id, aligned, afterAcceptance = 1)
+        assertTrue(state.accept(2))
+        assertEquals(left.id, state.committedDisplayId)
+
+        val record = checkNotNull(PointerCalibrationCodec.encode(layout, state.persistableCalibrations))
+        val found = PointerCalibrationCodec.decode(record, layout, listOf(left, right))
+        val reconnected = PointerCalibrationState(multiDisplay = true, absoluteHeading = true)
+        assertTrue(reconnected.beginRestore())
+        reconnected.completeRestore(found)
+        assertEquals(left.id, reconnected.committedDisplayId)
+        assertEquals(aligned.snapshot.shift, found.getValue(left.id).snapshot.shift)
+        assertEquals(models.getValue(right.id).snapshot.shift, found.getValue(right.id).snapshot.shift)
+    }
+
+    @Test
     fun differentLayoutOrUnknownMonitorCannotRestoreAnyModels() {
         val record = checkNotNull(PointerCalibrationCodec.encode(layout, models))
         assertTrue(PointerCalibrationCodec.decode(record, "0".repeat(40), listOf(right, left)).isEmpty())

@@ -68,7 +68,9 @@ internal fun PointerControls(
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
     val samples = remember { PointerSamples() }
-    val tracking = remember(aimDisplays, smooth, run == null, finishing, resumed) { RotationPointerTracking(aimDisplays, smooth) }
+    val tracking = remember(aimDisplays, smooth, run == null, finishing, resumed) {
+        RotationPointerTracking(aimDisplays, smooth, preferredDisplayId = display.id)
+    }
     var motionStatus by remember(tracking) { mutableStateOf(PointerStatus.VERIFYING) }
     fun discardAim() = transport.cancelAimInput(geometry.sessionId)
     val currentGeometry by rememberUpdatedState(geometry)

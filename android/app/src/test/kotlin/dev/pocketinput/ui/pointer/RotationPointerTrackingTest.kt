@@ -2,6 +2,7 @@ package dev.pocketinput.ui.pointer
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RotationPointerTrackingTest {
@@ -11,6 +12,14 @@ class RotationPointerTrackingTest {
         corners.map { (x, y) -> rayAt(x, y) },
         corners.map { (x, y) -> PointerPoint(x.toDouble(), y.toDouble()) },
     ))
+    private val secondary = PointerDisplay(1280, 1024, 2, false, left = 1920, top = 0)
+    private val secondaryCalibration = checkNotNull(PointerCalibration.fit(
+        listOf(rayAt(810, 300), rayAt(1310, 300), rayAt(1310, 750), rayAt(810, 750)),
+        listOf(
+            PointerPoint(0.0, 0.0), PointerPoint(1279.0, 0.0),
+            PointerPoint(1279.0, 1023.0), PointerPoint(0.0, 1023.0),
+        ),
+    ))
     private var now = 1_000_000_000L
     private var deliveryLag = 0L
     private var discarded = 0
@@ -18,10 +27,29 @@ class RotationPointerTrackingTest {
     private val moved = mutableListOf<Triple<Int, Int, Int>>()
     private var tracking = newTracking(RotationAimDisplay(display, calibration))
 
-    private fun newTracking(vararg displays: RotationAimDisplay) = RotationPointerTracking(
+    private fun newTracking(vararg displays: RotationAimDisplay, preferredDisplayId: Int? = null) = RotationPointerTracking(
         displays.toList(), smooth = false,
         sampleClock = { now + deliveryLag }, receiptClock = { now + deliveryLag },
+        preferredDisplayId = preferredDisplayId,
     )
+
+    @Test
+    fun firstAimAfterAlignmentStaysOnTheSelectedSecondaryAndFollowsTheTurn() {
+        val desktopPrimary = display.copy(left = 0, top = 0)
+        val center = PointerPoint(640.0, 512.0)
+        val shift = checkNotNull(secondaryCalibration.correction(rayAt(1100, 485), center))
+        val aligned = RotationAimDisplay(secondary, secondaryCalibration.translated(shift))
+        tracking = newTracking(RotationAimDisplay(desktopPrimary, calibration), aligned, preferredDisplayId = secondary.id)
+
+        point(1100, 485)
+        point(1100, 485, afterMs = 40)
+        assertEquals(listOf(Triple(640, 512, 2)), moved)
+
+        point(1110, 496, afterMs = 20)
+        val (x, y, monitor) = moved.last()
+        assertEquals(2, monitor)
+        assertTrue(x > 640 && y > 512)
+    }
 
     @Test
     fun aNewCalibrationCanMoveBeforeTheCompassReportsReliableHeading() {
@@ -58,6 +86,44 @@ class RotationPointerTrackingTest {
         point(960, 540, afterMs = 40, headingReady = false)
         assertEquals(listOf(Triple(960, 540, 1)), moved)
         assertEquals(960 to 540, tracking.clickPosition(now))
+    }
+
+    @Test
+    fun restoringHeadingDoesNotStealAimFromTheActiveDisplayInTheOverlap() {
+        tracking = newTracking(
+            RotationAimDisplay(display.copy(id = 2, primary = false), calibration, needsReliableHeading = true),
+            RotationAimDisplay(display, calibration),
+            preferredDisplayId = 2,
+        )
+        point(960, 540, headingReady = false)
+        point(960, 540, afterMs = 40, headingReady = false)
+        point(960, 540, afterMs = 10)
+        point(970, 545, afterMs = 40)
+
+        assertEquals(listOf(Triple(960, 540, 1), Triple(970, 545, 1)), moved)
+    }
+
+    @Test
+    fun sensorGapDoesNotStealAimFromTheActiveDisplayInTheOverlap() {
+        tracking = newTracking(
+            RotationAimDisplay(display, calibration), RotationAimDisplay(secondary, secondaryCalibration),
+            preferredDisplayId = secondary.id,
+        )
+        point(700, 540)
+        point(700, 540, afterMs = 40)
+        point(1100, 540, afterMs = 20)
+        point(1100, 540, afterMs = 101)
+        point(1100, 540, afterMs = 40)
+
+        assertEquals(listOf(Triple(700, 540, 1), Triple(1100, 540, 1), Triple(1100, 540, 1)), moved)
+
+        tracking.reset { discarded++ }
+        assertNull(tracking.clickPosition(now))
+        point(1100, 540, afterMs = 220)
+        point(1100, 540, afterMs = 40)
+
+        assertEquals(4, moved.size)
+        assertEquals(Triple(1100, 540, 1), moved.last())
     }
 
     @Test

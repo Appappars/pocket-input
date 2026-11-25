@@ -23,6 +23,24 @@ class PointerCalibrationTest {
     }
 
     @Test
+    fun pendingAlignmentKeepsMonitorSelection() {
+        val state = PointerCalibrationState(multiDisplay = true, absoluteHeading = true)
+        val saved = mapOf(0 to fit(), 1 to fit(rotation = 0.5))
+        assertTrue(state.beginRestore())
+        state.completeRestore(saved)
+        assertEquals(1, state.committedDisplayId)
+
+        val aligned = saved.getValue(1).translated(PointerPoint(-20.0, 10.0))
+        state.submit(1, aligned, afterAcceptance = 5)
+        assertTrue(state.calibrations.isEmpty())
+        assertEquals(1, state.committedDisplayId)
+
+        assertTrue(state.accept(6))
+        assertEquals(1, state.committedDisplayId)
+        assertEquals(mapOf(0 to saved.getValue(0), 1 to aligned), state.calibrations)
+    }
+
+    @Test
     fun savedCalibrationWaitsForConfirmationAndCanRetryAfterFailureOrCameraUse() {
         val state = PointerCalibrationState(multiDisplay = true, absoluteHeading = true)
         val models = mapOf(0 to fit(), 1 to fit(rotation = 0.5))
@@ -380,19 +398,19 @@ class PointerCalibrationTest {
         val firstModel = fit()
         state.submit(0, firstModel, afterAcceptance = 0)
         state.accept(0)
-        assertNull(state.calibration)
+        assertTrue(state.calibrations.isEmpty())
         state.accept(1)
-        assertEquals(CalibratedPointer(0, firstModel), state.calibration)
+        assertEquals(mapOf(0 to firstModel), state.calibrations)
 
         val replacement = fit(rotation = PI / 2)
         val proposal = state.submit(1, replacement, afterAcceptance = 1)
         assertTrue(state.awaiting)
-        assertNull(state.calibration)
+        assertTrue(state.calibrations.isEmpty())
         state.timeout(proposal)
         assertFalse(state.awaiting)
-        assertNull(state.calibration)
+        assertTrue(state.calibrations.isEmpty())
         state.accept(2)
-        assertEquals(CalibratedPointer(1, replacement), state.calibration)
+        assertEquals(mapOf(1 to replacement), state.calibrations)
     }
 
     @Test

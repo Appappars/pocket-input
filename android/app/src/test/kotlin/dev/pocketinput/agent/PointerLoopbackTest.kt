@@ -280,7 +280,7 @@ class PointerLoopbackTest {
                 assertEquals(1L, accepted.calibrationAccepted)
                 state.accept(accepted.calibrationAccepted)
 
-                val calibrated = checkNotNull(state.calibration).model
+                val calibrated = state.calibrations.getValue(display.id)
                 val motion = PointerMotion()
                 val positions = listOf(PointerPoint(320.0, 240.0), PointerPoint(960.0, 240.0), PointerPoint(960.0, 720.0))
                 positions.forEachIndexed { index, point ->
