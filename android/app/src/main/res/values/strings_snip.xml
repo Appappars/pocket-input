@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="snip_title">Windows screenshot</string>
+    <string name="snip_waiting">Select an area on the Windows screen.</string>
+    <string name="snip_receiving">Receiving the screenshot…</string>
+    <string name="snip_cancel">Cancel</string>
+    <string name="snip_close">Close</string>
+    <string name="snip_save">Save</string>
+    <string name="snip_share">Share</string>
+    <string name="snip_saved">Screenshot saved</string>
+    <string name="snip_save_failed">Couldn’t save the screenshot</string>
+    <string name="snip_share_failed">Couldn’t open Android’s share menu</string>
+    <string name="snip_preview_failed">Couldn’t display the screenshot</string>
+    <string name="snip_busy">Windows already has a screenshot in progress.</string>
+    <string name="snip_unavailable">Windows couldn’t capture the selected area.</string>
+    <string name="snip_timeout">Windows didn’t return a screenshot in time.</string>
+    <string name="snip_invalid_image">Windows returned an invalid screenshot.</string>
+    <string name="snip_disconnected">The Windows connection closed before the screenshot arrived.</string>
+    <string name="snip_shortcut_only">The screenshot stays on Windows. Select “Windows agent” and choose “Reconnect” in the updated agent’s tray menu. Check for Bluetooth Classic in Diagnostics.</string>
+</resources>

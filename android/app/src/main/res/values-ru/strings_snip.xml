@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="snip_title">Снимок экрана Windows</string>
+    <string name="snip_waiting">Выберите область на экране Windows.</string>
+    <string name="snip_receiving">Получаем снимок…</string>
+    <string name="snip_cancel">Отменить</string>
+    <string name="snip_close">Закрыть</string>
+    <string name="snip_save">Сохранить</string>
+    <string name="snip_share">Отправить</string>
+    <string name="snip_saved">Снимок сохранён</string>
+    <string name="snip_save_failed">Не удалось сохранить снимок</string>
+    <string name="snip_share_failed">Не удалось открыть меню отправки Android</string>
+    <string name="snip_preview_failed">Не удалось показать снимок</string>
+    <string name="snip_busy">В Windows уже открыто выделение области.</string>
+    <string name="snip_unavailable">Windows не удалось сделать снимок выбранной области.</string>
+    <string name="snip_timeout">Windows не прислала снимок вовремя.</string>
+    <string name="snip_invalid_image">Windows прислала повреждённый снимок.</string>
+    <string name="snip_disconnected">Связь с Windows прервалась до получения снимка.</string>
+    <string name="snip_shortcut_only">Снимок останется в Windows. Выберите «Агент Windows» и нажмите «Переподключить» в меню обновлённого агента на ПК. Проверьте Bluetooth Classic в диагностике.</string>
+</resources>

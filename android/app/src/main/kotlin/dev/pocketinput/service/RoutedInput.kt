@@ -18,6 +18,7 @@ import kotlin.math.roundToInt
 
 
 internal enum class ControlRoute { HID, AGENT }
+internal enum class WindowsSnippingResult { REQUESTED, SHORTCUT_SENT, FAILED }
 
 internal class RoutedInput(context: Context, private val update: (LinkSnapshot) -> Unit) {
     private val preferences = context.getSharedPreferences("input_route", Context.MODE_PRIVATE)
@@ -43,6 +44,10 @@ internal class RoutedInput(context: Context, private val update: (LinkSnapshot) 
 
     val hasAgentKey get() = agent.hasKey
     val agentPairingInProgress get() = agent.pairingInProgress
+    val snipState get() = agent.snipState
+
+    fun cancelSnip(id: Long) = agent.cancelSnip(id)
+    fun dismissSnip(id: Long) = agent.dismissSnip(id)
     val unicode get() = route == ControlRoute.AGENT &&
         ((agent.snapshot?.capabilities ?: 0) and AgentWire.CAP_UNICODE != 0)
     val pointerAvailable get() = geometry != null
@@ -118,6 +123,7 @@ internal class RoutedInput(context: Context, private val update: (LinkSnapshot) 
         hid.close()
         agent.stop()
         agent.cancelPairing()
+        agent.clearSnips()
     }
 
     fun setInputEnabled(enabled: Boolean) {
@@ -252,17 +258,21 @@ internal class RoutedInput(context: Context, private val update: (LinkSnapshot) 
         if (route == ControlRoute.HID) hid.cancelScroll() else activeAgent()?.cancelWheel()
     }
 
-    fun openWindowsSnipping(expectedSessionId: Long): Boolean {
+    fun openWindowsSnipping(expectedSessionId: Long): WindowsSnippingResult {
         if (!running || !inputEnabled || drainingHid || !link.canSendInput ||
             link.sessionId != expectedSessionId
-        ) return false
+        ) return WindowsSnippingResult.FAILED
+        val connection = activeAgent(expectedSessionId)
+        if (connection?.supportsSnip == true) {
+            return if (connection.requestSnip(expectedSessionId)) WindowsSnippingResult.REQUESTED
+            else WindowsSnippingResult.FAILED
+        }
         val accepted = when (route) {
             ControlRoute.HID -> hid.keyTap(WINDOWS_SNIPPING_USAGE, WINDOWS_SNIPPING_MODIFIERS, expectedSessionId)
-            ControlRoute.AGENT -> activeAgent(expectedSessionId)
-                ?.enqueue(windowsSnippingAgentCommands(), expectedSessionId) == true
+            ControlRoute.AGENT -> connection?.enqueue(windowsSnippingAgentCommands(), expectedSessionId) == true
         }
         if (accepted) keyboardContextRevision++
-        return accepted
+        return if (accepted) WindowsSnippingResult.SHORTCUT_SENT else WindowsSnippingResult.FAILED
     }
 
     fun keyTap(usage: Int, mods: Int = 0, expectedSessionId: Long? = null): Boolean =

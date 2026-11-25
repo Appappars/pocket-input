@@ -41,6 +41,8 @@ import dev.pocketinput.ui.pointer.optical.OpticalPointerRoute
 import dev.pocketinput.ui.pointer.rememberPointerCalibration
 import dev.pocketinput.ui.pointer.spatial.SpatialPointerRoute
 import dev.pocketinput.ui.settings.SettingsScreen
+import dev.pocketinput.ui.snip.WindowsSnipOverlay
+import dev.pocketinput.ui.snip.WindowsSnipProgress
 import dev.pocketinput.ui.theme.PocketInputTheme
 import dev.pocketinput.ui.workspace.ControlWorkspace
 import dev.pocketinput.ui.workspace.WorkspaceContent
@@ -262,7 +264,8 @@ class MainActivity : ComponentActivity() {
                                 onSelectMode = { mode -> goTo(Screen.entries.single { it.mode == mode }) },
                                 onOpenSettings = { goTo(Screen.SETTINGS) },
                                 onOpenConnection = { goTo(Screen.CONNECT) },
-                                onOpenWindowsSnipping = { transport?.openWindowsSnipping(link.sessionId) == true },
+                                onOpenWindowsSnipping = { transport?.openWindowsSnipping(link.sessionId) },
+                                snipProgress = { WindowsSnipProgress(transport) },
                                 calibrationVisible = calibrationVisible,
                                 pointerKeyboard = showPointerKeyboard,
                                 pointerKeyboardCorner = settings.pointerKeyboardCorner,
@@ -319,6 +322,7 @@ class MainActivity : ComponentActivity() {
                             Screen.CONNECT -> Unit
                         }
                     }
+                    WindowsSnipOverlay(this@MainActivity, transport)
                 }
             }
         }

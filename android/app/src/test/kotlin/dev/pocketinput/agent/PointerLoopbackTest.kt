@@ -71,8 +71,8 @@ class PointerLoopbackTest {
         private val failure = LinkedBlockingQueue<AgentSession.Failure>()
         private val state = PointerCalibrationState()
 
-        fun withAgent(block: (AgentSession) -> Unit) =
-            AgentSession(channel, ByteArray(16) { it.toByte() }, { snapshots.add(it) }, { failure.add(it) }).use(block)
+        fun withAgent(snip: AgentSnipReceiver? = null, block: (AgentSession) -> Unit) =
+            AgentSession(channel, ByteArray(16) { it.toByte() }, { snapshots.add(it) }, { failure.add(it) }, snip = snip).use(block)
 
         fun restoreDisplays() {
             val key = ByteArray(16) { it.toByte() }

@@ -33,6 +33,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,6 +44,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -51,7 +56,9 @@ import dev.pocketinput.R
 import dev.pocketinput.data.PointerKeyboardCorner
 import dev.pocketinput.hid.LinkSnapshot
 import dev.pocketinput.service.ControlRoute
+import dev.pocketinput.service.WindowsSnippingResult
 import dev.pocketinput.ui.link.label
+import dev.pocketinput.ui.snip.SnipStatusRow
 
 internal enum class WorkspaceMode(val label: Int, val icon: Int) {
     INPUT(R.string.workspace_input, R.drawable.pi_keyboard),
@@ -68,7 +75,8 @@ internal fun ControlWorkspace(
     onSelectMode: (WorkspaceMode) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenConnection: () -> Unit,
-    onOpenWindowsSnipping: () -> Boolean,
+    onOpenWindowsSnipping: () -> WindowsSnippingResult?,
+    snipProgress: @Composable () -> Unit,
     calibrationVisible: Boolean,
     pointerKeyboard: Boolean,
     pointerKeyboardCorner: PointerKeyboardCorner,
@@ -84,6 +92,9 @@ internal fun ControlWorkspace(
         pointerKeyboardCorner == PointerKeyboardCorner.BOTTOM_LEFT
     val imeVisible = WindowInsets.isImeVisible
     val fontScale = LocalDensity.current.fontScale
+    val context = LocalContext.current
+    val ime = LocalSoftwareKeyboardController.current
+    var shortcutNotice by rememberSaveable { mutableStateOf(false) }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize().imePadding()) {
         val compact = maxHeight < 350.dp
@@ -106,8 +117,20 @@ internal fun ControlWorkspace(
                     narrow = narrow,
                     onOpenConnection = onOpenConnection,
                     onOpenSettings = onOpenSettings,
-                    onOpenWindowsSnipping = onOpenWindowsSnipping,
+                    onOpenWindowsSnipping = {
+                        ime?.hide()
+                        val result = onOpenWindowsSnipping()
+                        shortcutNotice = result == WindowsSnippingResult.SHORTCUT_SENT
+                        if (result == null || result == WindowsSnippingResult.FAILED) {
+                            Toast.makeText(context, R.string.workspace_snip_send_failed, Toast.LENGTH_SHORT).show()
+                        }
+                    },
                 )
+                if (shortcutNotice) {
+                    SnipStatusRow(R.string.snip_shortcut_only, R.string.snip_close) { shortcutNotice = false }
+                } else {
+                    snipProgress()
+                }
             }
             Column(
                 modifier = Modifier.fillMaxWidth().weight(1f).padding(
@@ -137,10 +160,9 @@ private fun WorkspaceHeader(
     narrow: Boolean,
     onOpenConnection: () -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenWindowsSnipping: () -> Boolean,
+    onOpenWindowsSnipping: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val context = LocalContext.current
     val linkState = stringResource(if (link.isInputBlocked) R.string.agent_input_blocked else link.state.label())
     val routeLabel = when (route) {
         ControlRoute.HID -> stringResource(R.string.agent_route_hid)
@@ -216,11 +238,7 @@ private fun WorkspaceHeader(
                 }
             }
             TextButton(
-                onClick = {
-                    if (!onOpenWindowsSnipping()) {
-                        Toast.makeText(context, R.string.workspace_snip_send_failed, Toast.LENGTH_SHORT).show()
-                    }
-                },
+                onClick = onOpenWindowsSnipping,
                 enabled = link.canSendInput,
                 modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),

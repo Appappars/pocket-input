@@ -18,6 +18,7 @@ internal class AgentSession(
     private val update: (Snapshot) -> Unit,
     private val disconnected: (Failure) -> Unit,
     private val pairing: PairingGate? = null,
+    private val snip: AgentSnipReceiver? = null,
 ) : Closeable {
     data class PairingGate(
         val stage: () -> Boolean,
@@ -67,6 +68,15 @@ internal class AgentSession(
 
     fun isOpen(): Boolean = !closed.get()
 
+    val supportsSnip get() = snip != null && channel.medium == AgentWire.RFCOMM &&
+        snapshot.wireMinor >= AgentWire.SNIP_MINOR
+
+    fun requestSnip(expected: Long): Boolean = synchronized(state) {
+        supportsSnip && canEnqueue(expected) && snip?.request() == true
+    }
+
+    fun cancelSnip(id: Long) { snip?.cancel(id) }
+
     fun start() {
         synchronized(state) { lastPacket = clock() }
         worker.scheduleWithFixedDelay(::tick, 4L, 4L, TimeUnit.MILLISECONDS)
@@ -82,25 +92,7 @@ internal class AgentSession(
         complete: ((Boolean) -> Unit)? = null,
     ): Boolean = synchronized(state) {
         if (!canEnqueue(expected)) return false
-        if (commands.isEmpty()) return true
-        if (commands.size > QUEUE_CAPACITY) return false
-        val command = commands.singleOrNull()
-        if (command != null && complete == null && queue.replaceMovement(command, opticalUntil, clock())) return true
-        val capacity = if (command?.isCalibrationCancel() == true) QUEUE_CAPACITY + 1 else QUEUE_CAPACITY
-        while (queue.size + commands.size > capacity && queue.removeFirstMovement()) {
-            // Replace stale displacement before applying pressure to ordered input.
-        }
-        if (queue.size + commands.size > capacity) return false
-        val deadline = opticalUntil ?: if (relativeButtons) clock() + RELATIVE_BUTTON_LIFETIME else null
-        commands.forEachIndexed { index, command ->
-            // A release must still be sent if its press already left the queue.
-            val release = command.type == AgentWire.BUTTON && u8(command.payload, 0) and u8(command.payload, 1) == 0
-            queue.addLast(AgentInputItem(
-                command, complete.takeIf { index == commands.lastIndex }, deadline.takeUnless { release },
-                relativeButtonPress = relativeButtons && command.type == AgentWire.BUTTON && !release,
-            ))
-        }
-        true
+        queue.enqueueInput(commands, opticalUntil, relativeButtons, complete, clock())
     }
 
     fun enqueueAbsolutePair(
@@ -122,6 +114,8 @@ internal class AgentSession(
         if (inputEnabled == enabled) return
         inputEnabled = enabled
         if (enabled || snapshot.id == 0L || closed.get()) return
+        // A synthetic left-button release would commit a drag in the Windows selector.
+        if ((buttons or sentButtons) and 1 != 0) snip?.cancelSelection()
         pending?.pause()
         if (pending?.continuesText == true || !queue.pauseInput(snapshot.capabilities)) {
             finish(Failure.TRANSPORT, async = true)
@@ -218,19 +212,9 @@ internal class AgentSession(
     private fun read() {
         try {
             AgentWire.authenticate(channel.input, channel::write, key, channel.medium)
-            val offer = AgentWire.hello(channel.medium)
-            val localCaps = u8(offer.payload, 2)
+            val offer = AgentWire.hello(channel.medium, snip != null)
             send(offer)
-            val hello = AgentWire.readFrame(channel.input)
-            if (hello.type == AgentWire.ERROR && hello.payload.size == 2 && u8(hello.payload, 0) == 4) {
-                throw AuthenticationException()
-            }
-            if (hello.type != AgentWire.HELLO || hello.payload.size != 3 ||
-                u8(hello.payload, 0) != 1 || u8(hello.payload, 1) !in 1..AgentWire.MAX_MINOR || !received.accept(hello)
-            ) throw ProtocolException()
-            val minor = u8(hello.payload, 1)
-            val caps = localCaps and u8(hello.payload, 2)
-            if (caps and AgentWire.CAP_CONTROL == 0) throw ProtocolException()
+            val (minor, caps) = AgentWire.readHello(channel.input, offer, received)
             if (pairing != null) {
                 if (caps and AgentWire.CAP_LOCK == 0) throw ProtocolException()
                 if (!pairing.stage()) throw PairingStorageException()
@@ -243,7 +227,7 @@ internal class AgentSession(
                 if (!awaitsStatus) enable()
             }
             while (!closed.get()) {
-                val frame = AgentWire.readFrame(channel.input)
+                val frame = AgentWire.readFrame(channel.input, allowSnip = supportsSnip)
                 if (received.accept(frame)) receive(frame)
                 synchronized(state) { lastPacket = clock() }
             }
@@ -300,6 +284,8 @@ internal class AgentSession(
             AgentWire.GEOMETRY, AgentWire.DISPLAY_ORIGIN, AgentWire.DISPLAY_LAYOUT -> geometry(frame.type, body)
             AgentWire.ANCHOR -> anchor(body)
             AgentWire.POINTER_STATUS -> pointerStatus(body)
+            in AgentWire.SNIP_STATUS..AgentWire.SNIP_CHUNK ->
+                if (supportsSnip && snip != null) snip.receive(frame, ::isOpen) else throw ProtocolException()
             else -> throw ProtocolException()
         }
     }
@@ -330,6 +316,7 @@ internal class AgentSession(
             lastPacket = clock()
         }
         if (value == 1) {
+            snip?.interrupt()
             clearInputs()
             activeDisables = true
             displayLayout.clear()
@@ -378,6 +365,7 @@ internal class AgentSession(
     }
 
     private fun watchdog() {
+        snip?.expire()
         val timedOut = synchronized(state) {
             clock() - lastPacket >= if (handshake) 5_000L else 4_000L
         }
@@ -401,6 +389,7 @@ internal class AgentSession(
         val frame = synchronized(state) {
             if (closed.get() || activeDisables || handshake) return
             generation = snapshot.id
+            snip?.poll()?.let { return@synchronized nextFrame(it) }
             val current = pending
             if (current != null) {
                 if (now - current.sentAt < ACK_TIMEOUT) return
@@ -471,6 +460,7 @@ internal class AgentSession(
 
     private fun finish(reason: Failure, async: Boolean = false) {
         if (!closed.compareAndSet(false, true)) return
+        snip?.interrupt()
         val cleanup = Runnable {
             runCatching { channel.close() }
             worker.shutdownNow()
@@ -487,9 +477,7 @@ internal class AgentSession(
 
     private companion object {
         val generations = AtomicLong()
-        const val QUEUE_CAPACITY = 256
         const val ACK_TIMEOUT = 250L
-        const val RELATIVE_BUTTON_LIFETIME = 120L
 
         fun clock() = System.nanoTime() / 1_000_000L
     }

@@ -3,6 +3,9 @@ package dev.pocketinput.agent
 import dev.pocketinput.agent.AgentWire.bytes
 import dev.pocketinput.agent.AgentWire.u8
 
+internal const val QUEUE_CAPACITY = 256
+private const val RELATIVE_BUTTON_LIFETIME = 120L
+
 internal data class AgentInputItem(
     val command: AgentWire.Command,
     val complete: ((Boolean) -> Unit)? = null,
@@ -44,6 +47,32 @@ internal fun ArrayDeque<AgentInputItem>.discard(predicate: (AgentInputItem) -> B
             true
         }
     }
+}
+
+internal fun ArrayDeque<AgentInputItem>.enqueueInput(
+    commands: List<AgentWire.Command>,
+    opticalUntil: Long?,
+    relativeButtons: Boolean,
+    complete: ((Boolean) -> Unit)?,
+    now: Long,
+): Boolean {
+    if (commands.isEmpty()) return true
+    if (commands.size > QUEUE_CAPACITY) return false
+    val command = commands.singleOrNull()
+    if (command != null && complete == null && replaceMovement(command, opticalUntil, now)) return true
+    val capacity = if (command?.isCalibrationCancel() == true) QUEUE_CAPACITY + 1 else QUEUE_CAPACITY
+    while (size + commands.size > capacity && removeFirstMovement()) Unit
+    if (size + commands.size > capacity) return false
+    val deadline = opticalUntil ?: if (relativeButtons) now + RELATIVE_BUTTON_LIFETIME else null
+    commands.forEachIndexed { index, command ->
+        // A release must still be sent if its press already left the queue.
+        val release = command.type == AgentWire.BUTTON && u8(command.payload, 0) and u8(command.payload, 1) == 0
+        addLast(AgentInputItem(
+            command, complete.takeIf { index == commands.lastIndex }, deadline.takeUnless { release },
+            relativeButtonPress = relativeButtons && command.type == AgentWire.BUTTON && !release,
+        ))
+    }
+    return true
 }
 
 internal fun ArrayDeque<AgentInputItem>.pauseInput(capabilities: Int): Boolean {

@@ -29,6 +29,7 @@ internal class AgentTransport(
 
     private val manager = context.getSystemService(BluetoothManager::class.java)
     private val main = Handler(Looper.getMainLooper())
+    private val snips = AgentSnipStore(context.cacheDir, main)
     private val credentials = AgentCredentials(context)
     private val recovery = PairingRecovery()
     private val pairing = AgentPairing(SystemClock::elapsedRealtime)
@@ -55,6 +56,11 @@ internal class AgentTransport(
         private set
 
     val hasKey get() = hasPrimary || credentials.stagedPeer() != null
+    val snipState get() = snips.state
+
+    fun cancelSnip(id: Long) { session?.cancelSnip(id) }
+    fun dismissSnip(id: Long) = snips.dismiss(id)
+    fun clearSnips() = snips.clear()
 
     var pairingInProgress by mutableStateOf(false)
         private set
@@ -199,6 +205,7 @@ internal class AgentTransport(
         session = null
         address = null
         snapshot = null
+        snips.disconnected()
         retired?.close()
     }
 
@@ -318,7 +325,9 @@ internal class AgentTransport(
                     }
                 }
             },
-        ))
+        ), snip = if (channel.medium == AgentWire.RFCOMM) snips.receiver {
+            this.session === connection && epoch == generation
+        } else null)
         address = addr
         this.session = connection
         connection.setInputEnabled(inputEnabled)

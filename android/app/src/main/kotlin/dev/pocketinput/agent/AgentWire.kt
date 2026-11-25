@@ -49,7 +49,12 @@ internal object AgentWire {
     const val POINTER_STATUS = 0x26
     const val DISPLAY_ORIGIN = 0x27
     const val DISPLAY_LAYOUT = 0x28
-    const val MAX_MINOR = 6
+    const val SNIP_REQUEST = 0x29
+    const val SNIP_CANCEL = 0x2A
+    const val SNIP_STATUS = 0x2B
+    const val SNIP_BEGIN = 0x2C
+    const val SNIP_CHUNK = 0x2D
+    const val SNIP_MINOR = 7
     const val PRACTICE_MINOR = 6
     const val PRACTICE_MODE = 5
     const val PRACTICE_FIRST_MARKER = 10
@@ -85,10 +90,24 @@ internal object AgentWire {
         return hex(digest.digest(key))
     }
 
-    fun hello(medium: Int): Command {
+    fun hello(medium: Int, snip: Boolean = false): Command {
         val pointer = CAP_POINTER or CAP_POINTER_FEEDBACK or CAP_POINTER_LIVE or CAP_POINTER_SPATIAL or CAP_POINTER_OPTICAL
         val caps = CAP_CONTROL or CAP_UNICODE or CAP_LOCK or (if (medium == RFCOMM) pointer else 0)
-        return Command(HELLO, bytes(1, MAX_MINOR, caps), reliable = false)
+        val minor = if (snip && medium == RFCOMM) SNIP_MINOR else PRACTICE_MINOR
+        return Command(HELLO, bytes(1, minor, caps), reliable = false)
+    }
+
+    fun readHello(stream: InputStream, offer: Command, received: ReceiveWindow): Pair<Int, Int> {
+        val hello = readFrame(stream)
+        if (hello.type == ERROR && hello.payload.size == 2 && u8(hello.payload, 0) == 4) {
+            throw AuthenticationException()
+        }
+        if (hello.type != HELLO || hello.payload.size != 3 || u8(hello.payload, 0) != 1 ||
+            u8(hello.payload, 1) !in 1..u8(offer.payload, 1) || !received.accept(hello)
+        ) throw ProtocolException()
+        val caps = u8(offer.payload, 2) and u8(hello.payload, 2)
+        if (caps and CAP_CONTROL == 0) throw ProtocolException()
+        return u8(hello.payload, 1) to caps
     }
 
     fun absolute(x: Int, y: Int, display: Int, droppable: Boolean) = Command(
@@ -130,11 +149,18 @@ internal object AgentWire {
         return result
     }
 
-    fun readFrame(stream: InputStream): Frame {
+    fun readFrame(stream: InputStream, allowSnip: Boolean = false): Frame {
         val header = stream.exact(4)
+        val type = u8(header, 1)
         val size = u8(header, 2)
-        if (u8(header, 0) != 1 || size !in 2..6) throw ProtocolException()
-        return Frame(u8(header, 1), u8(header, 3), stream.exact(size))
+        val validSize = if (allowSnip) when (type) {
+            SNIP_STATUS -> size == 3
+            SNIP_BEGIN -> size == 6
+            SNIP_CHUNK -> size in 3..240
+            else -> size in 2..6
+        } else size in 2..6
+        if (u8(header, 0) != 1 || !validSize) throw ProtocolException()
+        return Frame(type, u8(header, 3), stream.exact(size))
     }
 
     private fun readAuth(stream: InputStream, stage: Int): Pair<ByteArray, ByteArray> {

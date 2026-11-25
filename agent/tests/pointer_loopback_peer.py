@@ -1,5 +1,6 @@
 """Test peer for PointerLoopbackTest. Records input instead of calling Win32."""
 
+import select
 import socket
 import sys
 from contextlib import suppress
@@ -21,6 +22,9 @@ class Stream:
 
     def read(self, size):
         return self.socket.recv(size)
+
+    def read_ready(self):
+        return bool(select.select([self.socket], [], [], 0)[0])
 
     def write(self, data):
         self.socket.sendall(data)
@@ -75,12 +79,25 @@ class Controller:
         return 0
 
 
+def synthetic_snip(_monitors, _cancelled):
+    import hashlib
+    from PIL import Image
+
+    # Enough incompressible pixels to wrap the one-byte frame sequence twice.
+    size = (320, 150)
+    pixels = hashlib.shake_256(b"Pocket Input snip test").digest(size[0] * size[1] * 3)
+    return Image.frombytes("RGB", size, pixels)
+
+
 def main(port):
     controller = Controller()
     device = SimpleNamespace(key=bytes(range(16)), name="synthetic phone")
     try:
         with socket.create_connection(("127.0.0.1", port), timeout=5) as connection, suppress(EOFError, ConnectionResetError):
-            session(Stream(connection), device, controller)
+            if "--simulate-snip" in sys.argv[2:]:
+                session(Stream(connection), device, controller, screen_snip=synthetic_snip)
+            else:
+                session(Stream(connection), device, controller)
     finally:
         controller.lane.close()
     for event in controller.backend.events:

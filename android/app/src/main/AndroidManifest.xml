@@ -48,6 +48,16 @@
             android:name=".service.PocketInputService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
+
+        <provider
+            android:name=".ui.snip.SnipFileProvider"
+            android:authorities="${applicationId}.snips"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/snip_share_paths" />
+        </provider>
     </application>
 
 </manifest>
