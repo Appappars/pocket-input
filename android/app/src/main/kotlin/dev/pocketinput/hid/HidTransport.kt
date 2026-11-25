@@ -150,7 +150,7 @@ class HidTransport(context: Context, private val onLinkChanged: (LinkSnapshot) -
         hostBackoff.reset()
         if (registered && prerequisite() == null) {
             cancelHostAttempts()
-            waitForHost(null)
+            if (!confirmConnectedHost()) waitForHost(null, immediate = true)
         } else {
             invalidateProfile()
             requestProfile()
@@ -281,7 +281,7 @@ class HidTransport(context: Context, private val onLinkChanged: (LinkSnapshot) -
                 }
                 main.postDelayed(stableRegistration, REGISTRATION_STABLE_MS)
                 if (session == null && !confirmConnectedHost()) {
-                    waitForHost(null)
+                    waitForHost(null, immediate = true)
                 }
             }
 
@@ -369,9 +369,9 @@ class HidTransport(context: Context, private val onLinkChanged: (LinkSnapshot) -
         measurements.reset()
     }
 
-    private fun waitForHost(cause: LinkCause?) {
+    private fun waitForHost(cause: LinkCause?, immediate: Boolean = false) {
         main.removeCallbacks(requestHostAgain)
-        val delay = if (knownHost() != null) hostBackoff.takeDelayMs() else null
+        val delay = if (knownHost() != null) hostBackoff.takeDelayMs(immediate) else null
         if (delay == null) {
             transition(LinkState.REGISTERED, cause)
         } else {

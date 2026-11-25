@@ -75,4 +75,14 @@ class LinkMeasurementsTest {
         assertEquals(3, backoff.remaining)
         assertEquals(750L, backoff.takeDelayMs())
     }
+
+    @Test
+    fun immediateHostAttemptConsumesOneRetrySlot() {
+        val backoff = LinkBackoff()
+
+        assertEquals(0L, backoff.takeDelayMs(immediate = true))
+        assertEquals(2, backoff.remaining)
+        assertEquals(listOf(2_000L, 5_000L), List(2) { backoff.takeDelayMs() })
+        assertNull(backoff.takeDelayMs(immediate = true))
+    }
 }

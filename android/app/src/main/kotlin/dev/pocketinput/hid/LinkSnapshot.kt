@@ -118,7 +118,11 @@ internal class LinkBackoff {
     private var next = 0
     val remaining: Int get() = delays.size - next
 
-    fun takeDelayMs(): Long? = delays.getOrNull(next)?.also { next++ }
+    fun takeDelayMs(immediate: Boolean = false): Long? {
+        val delay = delays.getOrNull(next) ?: return null
+        next++
+        return if (immediate) 0L else delay
+    }
 
     fun reset() {
         next = 0
