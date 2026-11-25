@@ -4,6 +4,7 @@ import dev.pocketinput.agent.AgentWire.i32
 import dev.pocketinput.agent.AgentWire.hex
 import dev.pocketinput.agent.AgentWire.u16
 import dev.pocketinput.agent.AgentWire.u8
+import dev.pocketinput.ui.pointer.PointerFeedback
 import dev.pocketinput.ui.pointer.PointerDisplay
 import dev.pocketinput.ui.pointer.PointerAnchor
 import dev.pocketinput.ui.pointer.PointerCalibrationProfile
@@ -115,4 +116,18 @@ internal class AgentDisplayLayout(profileScope: () -> String? = { null }) {
     private fun requireLayout(snapshot: AgentSession.Snapshot) {
         if (snapshot.wireMinor >= 5 && layoutParts != 4) throw ProtocolException()
     }
+}
+
+internal fun AgentSession.Snapshot.withPointerStatus(body: ByteArray, expired: () -> Unit): AgentSession.Snapshot {
+    val geometry = geometry ?: throw ProtocolException()
+    if (capabilities and AgentWire.CAP_POINTER_FEEDBACK == 0 ||
+        body.size != 2 || u8(body, 1) != 0
+    ) throw ProtocolException()
+    val feedback = PointerFeedback.entries.getOrNull(u8(body, 0)) ?: throw ProtocolException()
+    if (feedback == PointerFeedback.OPTICAL_EXPIRED) {
+        if (!geometry.opticalControl) throw ProtocolException()
+        expired()
+    }
+    val appliedAt = if (feedback == PointerFeedback.MOVEMENT_APPLIED) System.nanoTime() else null
+    return copy(geometry = geometry.copy(feedback = feedback, appliedAtNanos = appliedAt))
 }

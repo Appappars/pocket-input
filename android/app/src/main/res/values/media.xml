@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="media_heading">Media remote</string>
+    <string name="media_connection_required">Connect to the current Pocket Input agent on Windows to control playback.</string>
+    <string name="media_loading">Looking for Windows media players…</string>
+    <string name="media_list_delayed">Windows has not sent the list of players.</string>
+    <string name="media_retry">Retry</string>
+    <string name="media_unavailable">Windows media controls are unavailable.</string>
+    <string name="media_no_players">Start playing something on Windows to see your players here.</string>
+    <string name="media_pinned_gone">The pinned player is no longer available.</string>
+    <string name="media_choose">Choose a player to control.</string>
+    <string name="media_windows_selection">Player selection · Follow Windows</string>
+    <string name="media_pinned_selection">Player selection · Pinned</string>
+    <string name="media_follow_windows">Follow Windows</string>
+    <string name="media_player_unknown">Unknown player</string>
+    <string name="media_no_title">No track title available</string>
+    <string name="media_playing">Playing</string>
+    <string name="media_paused">Paused</string>
+    <string name="media_stopped">Stopped</string>
+    <string name="media_pause">Pause</string>
+    <string name="media_play">Play</string>
+    <string name="media_seek_back">Back 10 s</string>
+    <string name="media_seek_forward">Forward 10 s</string>
+    <string name="media_previous_track">Previous track</string>
+    <string name="media_next_track">Next track</string>
+    <string name="media_controls_unavailable">This player has no playback controls available.</string>
+    <string name="media_windows_volume">Windows output volume</string>
+    <string name="media_default_output">Default audio device</string>
+    <string name="media_volume_percent">%1$d%%</string>
+    <string name="media_sending">Waiting for Windows…</string>
+    <string name="media_applied">Command accepted.</string>
+    <string name="media_rejected">Windows declined the command.</string>
+    <string name="media_target_gone">The player or audio output changed.</string>
+    <string name="media_action_unavailable">This action is no longer available.</string>
+    <string name="media_busy">Windows is busy. Try again.</string>
+    <string name="media_unconfirmed">Windows did not confirm the command.</string>
+    <string name="media_screen_snip">Capture screen area</string>
+</resources>

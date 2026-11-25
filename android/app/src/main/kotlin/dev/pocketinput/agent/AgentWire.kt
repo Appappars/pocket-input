@@ -54,6 +54,7 @@ internal object AgentWire {
     const val SNIP_STATUS = 0x2B
     const val SNIP_BEGIN = 0x2C
     const val SNIP_CHUNK = 0x2D
+    const val DESKTOP_MINOR = 8
     const val SNIP_MINOR = 7
     const val PRACTICE_MINOR = 6
     const val PRACTICE_MODE = 5
@@ -93,7 +94,7 @@ internal object AgentWire {
     fun hello(medium: Int, snip: Boolean = false): Command {
         val pointer = CAP_POINTER or CAP_POINTER_FEEDBACK or CAP_POINTER_LIVE or CAP_POINTER_SPATIAL or CAP_POINTER_OPTICAL
         val caps = CAP_CONTROL or CAP_UNICODE or CAP_LOCK or (if (medium == RFCOMM) pointer else 0)
-        val minor = if (snip && medium == RFCOMM) SNIP_MINOR else PRACTICE_MINOR
+        val minor = if (snip && medium == RFCOMM) DESKTOP_MINOR else PRACTICE_MINOR
         return Command(HELLO, bytes(1, minor, caps), reliable = false)
     }
 
@@ -149,11 +150,11 @@ internal object AgentWire {
         return result
     }
 
-    fun readFrame(stream: InputStream, allowSnip: Boolean = false): Frame {
+    fun readFrame(stream: InputStream, allowSnip: Boolean = false, desktop: Boolean = false): Frame {
         val header = stream.exact(4)
         val type = u8(header, 1)
         val size = u8(header, 2)
-        val validSize = if (allowSnip) when (type) {
+        val validSize = if (type in DesktopLink.TYPES) desktop && type in DesktopLink.RESPONSES && size in 2..240 else if (allowSnip) when (type) {
             SNIP_STATUS -> size == 3
             SNIP_BEGIN -> size == 6
             SNIP_CHUNK -> size in 3..240

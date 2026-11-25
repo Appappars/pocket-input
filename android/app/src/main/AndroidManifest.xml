@@ -44,10 +44,38 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".ui.share.ShareToPcActivity"
+            android:exported="true"
+            android:label="@string/share_pc_title">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/*" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+        </activity>
+
         <service
             android:name=".service.PocketInputService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
+
+        <service
+            android:name=".service.ScreenshotPcTile"
+            android:exported="true"
+            android:icon="@drawable/pi_monitor"
+            android:label="@string/snip_tile_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <activity
+            android:name=".ui.snip.SnipNotificationActivity"
+            android:exported="false"
+            android:excludeFromRecents="true" />
 
         <provider
             android:name=".ui.snip.SnipFileProvider"

@@ -73,6 +73,7 @@ internal fun ControlWorkspace(
     route: ControlRoute?,
     mode: WorkspaceMode,
     onSelectMode: (WorkspaceMode) -> Unit,
+    onOpenMedia: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenConnection: () -> Unit,
     onOpenWindowsSnipping: () -> WindowsSnippingResult?,
@@ -117,6 +118,7 @@ internal fun ControlWorkspace(
                     narrow = narrow,
                     onOpenConnection = onOpenConnection,
                     onOpenSettings = onOpenSettings,
+                    onOpenMedia = onOpenMedia,
                     onOpenWindowsSnipping = {
                         ime?.hide()
                         val result = onOpenWindowsSnipping()
@@ -159,6 +161,7 @@ private fun WorkspaceHeader(
     compact: Boolean,
     narrow: Boolean,
     onOpenConnection: () -> Unit,
+    onOpenMedia: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenWindowsSnipping: () -> Unit,
 ) {
@@ -248,6 +251,9 @@ private fun WorkspaceHeader(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+            }
+            IconButton(onClick = onOpenMedia, modifier = Modifier.size(48.dp)) {
+                Icon(painterResource(R.drawable.pi_play), stringResource(R.string.pc_media_open), Modifier.size(22.dp))
             }
             IconButton(onClick = onOpenSettings, modifier = Modifier.size(48.dp)) {
                 Icon(

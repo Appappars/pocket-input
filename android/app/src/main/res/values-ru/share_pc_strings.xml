@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="share_pc_title">Отправить на ПК</string>
+    <string name="share_pc_text">Текст для копирования</string>
+    <string name="share_pc_whitespace">Пробелы или переносы строк</string>
+    <string name="share_pc_image">Одно изображение для копирования</string>
+    <string name="share_pc_recipient">Выберите компьютер</string>
+    <string name="share_pc_windows">Компьютер с Windows</string>
+    <string name="share_pc_checking">Проверяем подключение к Windows…</string>
+    <string name="share_pc_no_connection">Подключитесь к компьютеру по Bluetooth через Pocket Input Agent.</string>
+    <string name="share_pc_open">Открыть Pocket Input</string>
+    <string name="share_pc_copy">Скопировать на ПК</string>
+    <string name="share_pc_preparing">Подготовка к отправке…</string>
+    <string name="share_pc_sending">Отправка на компьютер…</string>
+    <string name="share_pc_confirming">Ждём подтверждения от Windows…</string>
+    <string name="share_pc_copied">Скопировано в буфер Windows. Нажмите Ctrl+V на компьютере, чтобы вставить.</string>
+    <string name="share_pc_unsupported">Поделитесь текстом, ссылкой или одним изображением.</string>
+    <string name="share_pc_too_large">Выберите текст покороче или изображение поменьше.</string>
+    <string name="share_pc_unreadable">Pocket Input не смог прочитать изображение. Попробуйте отправить его ещё раз.</string>
+    <string name="share_pc_disconnected">Связь с компьютером прервалась. Подключитесь и попробуйте снова.</string>
+    <string name="share_pc_timeout">Время ожидания истекло. Попробуйте снова.</string>
+    <string name="share_pc_unknown">Компьютер не подтвердил копирование. Проверьте буфер обмена Windows.</string>
+    <string name="share_pc_rejected">Компьютер не смог принять данные. Проверьте подключение и попробуйте снова.</string>
+    <string name="share_pc_busy">Компьютер уже принимает данные. Попробуйте чуть позже.</string>
+    <string name="share_pc_clipboard_failed">Не удалось записать данные в буфер обмена Windows. Попробуйте снова.</string>
+    <string name="share_pc_cancel">Отмена</string>
+    <string name="share_pc_close">Закрыть</string>
+</resources>

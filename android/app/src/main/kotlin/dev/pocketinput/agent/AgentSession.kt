@@ -4,7 +4,6 @@ import dev.pocketinput.agent.AgentWire.bytes
 import dev.pocketinput.agent.AgentWire.u16
 import dev.pocketinput.agent.AgentWire.u8
 import dev.pocketinput.ui.pointer.PointerAnchor
-import dev.pocketinput.ui.pointer.PointerFeedback
 import dev.pocketinput.ui.pointer.PointerGeometry
 import java.io.Closeable
 import java.util.concurrent.Executors
@@ -71,8 +70,12 @@ internal class AgentSession(
     val supportsSnip get() = snip != null && channel.medium == AgentWire.RFCOMM &&
         snapshot.wireMinor >= AgentWire.SNIP_MINOR
 
-    fun requestSnip(expected: Long): Boolean = synchronized(state) {
-        supportsSnip && canEnqueue(expected) && snip?.request() == true
+    @Volatile var desktop: DesktopLink? = null
+        private set
+
+    fun requestSnip(expected: Long, allowWhileInputDisabled: Boolean = false): Boolean = synchronized(state) {
+        supportsSnip && (inputEnabled || allowWhileInputDisabled) && expected != 0L && expected == snapshot.id &&
+            !activeDisables && !closed.get() && snip?.request() == true
     }
 
     fun cancelSnip(id: Long) { snip?.cancel(id) }
@@ -227,7 +230,7 @@ internal class AgentSession(
                 if (!awaitsStatus) enable()
             }
             while (!closed.get()) {
-                val frame = AgentWire.readFrame(channel.input, allowSnip = supportsSnip)
+                val frame = AgentWire.readFrame(channel.input, allowSnip = supportsSnip, desktop = snapshot.wireMinor >= AgentWire.DESKTOP_MINOR)
                 if (received.accept(frame)) receive(frame)
                 synchronized(state) { lastPacket = clock() }
             }
@@ -258,6 +261,7 @@ internal class AgentSession(
                 }
                 send(AgentWire.Command(AgentWire.HEARTBEAT, body, false))
             }
+            in DesktopLink.TYPES -> desktop?.receive(frame)
             AgentWire.ACK -> {
                 if (body.size != 3 || u8(body, 1) !in 0..2) throw ProtocolException()
                 acknowledge(u8(body, 0), u8(body, 1))
@@ -316,6 +320,8 @@ internal class AgentSession(
             lastPacket = clock()
         }
         if (value == 1) {
+            desktop?.close()
+            desktop = null
             snip?.interrupt()
             clearInputs()
             activeDisables = true
@@ -337,17 +343,7 @@ internal class AgentSession(
     }
 
     private fun pointerStatus(body: ByteArray) = synchronized(state) {
-        val geometry = snapshot.geometry ?: throw ProtocolException()
-        if (snapshot.capabilities and AgentWire.CAP_POINTER_FEEDBACK == 0 ||
-            body.size != 2 || u8(body, 1) != 0
-        ) throw ProtocolException()
-        val feedback = PointerFeedback.entries.getOrNull(u8(body, 0)) ?: throw ProtocolException()
-        if (feedback == PointerFeedback.OPTICAL_EXPIRED) {
-            if (!geometry.opticalControl) throw ProtocolException()
-            cancelOpticalInput(snapshot.id)
-        }
-        val appliedAt = if (feedback == PointerFeedback.MOVEMENT_APPLIED) System.nanoTime() else null
-        publish(snapshot.copy(geometry = geometry.copy(feedback = feedback, appliedAtNanos = appliedAt)))
+        publish(snapshot.withPointerStatus(body) { cancelOpticalInput(snapshot.id) })
     }
 
     private fun enable() {
@@ -355,6 +351,9 @@ internal class AgentSession(
         lastPacket = clock()
         activeDisables = false
         val id = -generations.incrementAndGet()
+        if (snapshot.medium == AgentWire.RFCOMM && snapshot.wireMinor >= AgentWire.DESKTOP_MINOR) {
+            desktop = DesktopLink(id, snapshot.peer)
+        }
         queue.releaseInput()
         publish(snapshot.copy(id = id, blocked = null, geometry = null, anchor = null))
     }
@@ -374,7 +373,13 @@ internal class AgentSession(
 
     private fun tick() {
         try {
-            synchronized(writer) { sendQueued(clock()) }
+            synchronized(writer) {
+                sendQueued(clock())
+                val bytes = synchronized(state) {
+                    if (pending == null && !closed.get()) desktop?.outbound(::nextFrame) else null
+                }
+                if (bytes != null) channel.write(bytes)
+            }
         } catch (_: Exception) {
             finish(Failure.TRANSPORT)
         }
@@ -460,6 +465,7 @@ internal class AgentSession(
 
     private fun finish(reason: Failure, async: Boolean = false) {
         if (!closed.compareAndSet(false, true)) return
+        desktop?.close()
         snip?.interrupt()
         val cleanup = Runnable {
             runCatching { channel.close() }

@@ -1,0 +1,12 @@
+<resources>
+    <string name="pc_media_device">Плеер ПК · %1$s</string>
+    <string name="pc_media_open">Плеер ПК</string>
+    <string name="pc_listen">Слушать звук ПК на телефоне</string>
+    <string name="pc_listen_stop">Остановить прослушивание</string>
+    <string name="pc_listen_wait">Разрешите передачу звука на компьютере.</string>
+    <string name="pc_listen_active">Звук ПК воспроизводится на телефоне.</string>
+    <string name="pc_listen_failed">Не удалось воспроизвести звук ПК.</string>
+    <string name="pc_listen_no_output">В Windows нет активного аудиовыхода для передачи звука.</string>
+    <string name="pc_listen_declined">На ПК отменили передачу звука.</string>
+    <string name="pc_listen_ended">Передача звука завершена.</string>
+</resources>

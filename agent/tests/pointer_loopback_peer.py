@@ -94,7 +94,11 @@ def main(port):
     device = SimpleNamespace(key=bytes(range(16)), name="synthetic phone")
     try:
         with socket.create_connection(("127.0.0.1", port), timeout=5) as connection, suppress(EOFError, ConnectionResetError):
-            if "--simulate-snip" in sys.argv[2:]:
+            if "--desktop" in sys.argv[2:]:
+                from desktop_loopback_fixture import desktop_fixture
+                with desktop_fixture():
+                    session(Stream(connection), device, controller, screen_snip=synthetic_snip)
+            elif "--simulate-snip" in sys.argv[2:]:
                 session(Stream(connection), device, controller, screen_snip=synthetic_snip)
             else:
                 session(Stream(connection), device, controller)

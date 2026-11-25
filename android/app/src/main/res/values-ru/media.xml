@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="media_heading">Медиапульт</string>
+    <string name="media_connection_required">Подключитесь к актуальной версии агента Pocket Input на Windows, чтобы управлять воспроизведением.</string>
+    <string name="media_loading">Ищем плееры Windows…</string>
+    <string name="media_list_delayed">Windows пока не прислала список плееров.</string>
+    <string name="media_retry">Повторить</string>
+    <string name="media_unavailable">Управление плеерами Windows недоступно.</string>
+    <string name="media_no_players">Запустите воспроизведение на Windows, чтобы увидеть плеер.</string>
+    <string name="media_pinned_gone">Закреплённый плеер недоступен.</string>
+    <string name="media_choose">Выберите плеер для управления.</string>
+    <string name="media_windows_selection">Выбор плеера · Как в Windows</string>
+    <string name="media_pinned_selection">Выбор плеера · Закреплён</string>
+    <string name="media_follow_windows">Как в Windows</string>
+    <string name="media_player_unknown">Неизвестный плеер</string>
+    <string name="media_no_title">Название трека недоступно</string>
+    <string name="media_playing">Воспроизводится</string>
+    <string name="media_paused">На паузе</string>
+    <string name="media_stopped">Остановлено</string>
+    <string name="media_pause">Пауза</string>
+    <string name="media_play">Воспроизвести</string>
+    <string name="media_seek_back">Назад на 10 с</string>
+    <string name="media_seek_forward">Вперёд на 10 с</string>
+    <string name="media_previous_track">Предыдущий трек</string>
+    <string name="media_next_track">Следующий трек</string>
+    <string name="media_controls_unavailable">Для этого плеера нет доступных команд.</string>
+    <string name="media_windows_volume">Громкость выхода Windows</string>
+    <string name="media_default_output">Устройство вывода по умолчанию</string>
+    <string name="media_volume_percent">%1$d%%</string>
+    <string name="media_sending">Ждём ответа Windows…</string>
+    <string name="media_applied">Команда принята.</string>
+    <string name="media_rejected">Windows отклонила команду.</string>
+    <string name="media_target_gone">Плеер или аудиовыход сменился.</string>
+    <string name="media_action_unavailable">Это действие больше недоступно.</string>
+    <string name="media_busy">Windows занята. Попробуйте ещё раз.</string>
+    <string name="media_unconfirmed">Windows не подтвердила команду.</string>
+    <string name="media_screen_snip">Снять фрагмент экрана</string>
+</resources>

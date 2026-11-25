@@ -1,0 +1,12 @@
+<resources>
+    <string name="pc_media_device">PC player · %1$s</string>
+    <string name="pc_media_open">PC player</string>
+    <string name="pc_listen">Listen to PC audio on phone</string>
+    <string name="pc_listen_stop">Stop listening</string>
+    <string name="pc_listen_wait">Allow audio playback on your PC.</string>
+    <string name="pc_listen_active">PC audio is playing on this phone.</string>
+    <string name="pc_listen_failed">Could not play PC audio.</string>
+    <string name="pc_listen_no_output">Windows has no active audio output to stream.</string>
+    <string name="pc_listen_declined">Audio playback was declined on the PC.</string>
+    <string name="pc_listen_ended">Audio playback ended.</string>
+</resources>

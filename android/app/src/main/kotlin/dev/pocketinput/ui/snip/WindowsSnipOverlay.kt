@@ -39,7 +39,8 @@ import dev.pocketinput.service.RoutedInput
 @Composable
 internal fun WindowsSnipOverlay(activity: ComponentActivity, transport: RoutedInput?) {
     val state = transport?.snipState?.collectAsState()?.value ?: SnipState.Idle
-    WindowsSnipOverlay(activity, state) { transport?.dismissSnip(it) }
+    val visible = if (state.id == transport?.tileSnipId) SnipState.Idle else state
+    WindowsSnipOverlay(activity, visible) { transport?.dismissSnip(it) }
 }
 
 @Composable
@@ -111,6 +112,7 @@ internal fun WindowsSnipOverlay(
 internal fun WindowsSnipProgress(transport: RoutedInput?) {
     if (transport == null) return
     val state = transport.snipState.collectAsState().value
+    if (state.id == transport.tileSnipId) return
     when (state) {
         is SnipState.Pending -> SnipStatusRow(R.string.snip_waiting, R.string.snip_cancel) { transport.cancelSnip(state.id) }
         is SnipState.Receiving -> SnipStatusRow(R.string.snip_receiving, R.string.snip_cancel) { transport.cancelSnip(state.id) }
@@ -135,7 +137,7 @@ internal fun SnipStatusRow(message: Int, action: Int, onAction: () -> Unit) {
     }
 }
 
-private val SnipFailure.message: Int
+internal val SnipFailure.message: Int
     get() = when (this) {
         SnipFailure.BUSY -> R.string.snip_busy
         SnipFailure.UNAVAILABLE -> R.string.snip_unavailable

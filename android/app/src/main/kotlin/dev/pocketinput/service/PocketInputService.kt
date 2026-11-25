@@ -25,6 +25,7 @@ import dev.pocketinput.hid.HidTransport
 import dev.pocketinput.hid.LinkSnapshot
 import dev.pocketinput.hid.LinkState
 import dev.pocketinput.ui.link.label
+import java.lang.ref.WeakReference
 
 class PocketInputService : Service() {
     internal lateinit var transport: RoutedInput
@@ -42,6 +43,7 @@ class PocketInputService : Service() {
     private var notificationState: LinkState? = null
     private var stopPending = false
     private var stopGeneration = 0L
+    private lateinit var screenshotNotifications: SnipNotifications
 
     private val bluetoothEvents = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -55,6 +57,7 @@ class PocketInputService : Service() {
     override fun onCreate() {
         super.onCreate()
         transport = RoutedInput(this, ::linkChanged)
+        screenshotNotifications = SnipNotifications(this, transport)
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL_ID, getString(R.string.notif_title), NotificationManager.IMPORTANCE_LOW),
         )
@@ -105,6 +108,7 @@ class PocketInputService : Service() {
         stopPending = false
         main.removeCallbacks(stopTimeout)
         foreground = false
+        activeService = null
         transport.stop()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -141,6 +145,7 @@ class PocketInputService : Service() {
 
         notificationState = LinkState.INIT
         foreground = true
+        activeService = WeakReference(this)
         setPaused(false)
         updateInputEnabled()
         transport.start()
@@ -185,9 +190,11 @@ class PocketInputService : Service() {
 
     override fun onDestroy() {
         foreground = false
+        if (activeService?.get() === this) activeService = null
         stopPending = false
         main.removeCallbacks(stopTimeout)
         unregisterReceiver(bluetoothEvents)
+        screenshotNotifications.close()
         transport.close()
         super.onDestroy()
     }
@@ -204,6 +211,16 @@ class PocketInputService : Service() {
         private const val PREFERENCES = "pocket_input_service"
         private const val PAUSED = "paused"
         private const val STOP_TIMEOUT_MS = 500L
+        private var activeService: WeakReference<PocketInputService>? = null
+
+        internal fun requestTileSnip(): Int {
+            val service = activeService?.get()
+            return if (service != null && service.foreground && !service.stopPending) {
+                service.screenshotNotifications.request()
+            } else {
+                R.string.snip_tile_needs_agent
+            }
+        }
 
         fun isPaused(context: Context): Boolean =
             context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).getBoolean(PAUSED, false)

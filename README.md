@@ -14,6 +14,9 @@ Turn an Android phone into a Bluetooth mouse and keyboard for Windows. Use the s
 |---|---|
 | **Trackpad** | Tap, drag & drop, right-click (long press), two-finger scroll, pinch zoom, edge auto-move while dragging |
 | **Keyboard** | Phone IME, control keys and shortcuts. Agent mode sends Unicode text, including Cyrillic, CJK and emoji. |
+| **PC screenshots** | Capture a region from the remote or the Android Quick Settings tile. Save or share the PNG and copy Russian or English text from it offline. |
+| **Share to PC** | Send one image, link or text from Android’s Share menu to the Windows clipboard. |
+| **PC player** | Select a Windows player, control supported playback actions, adjust the named PC output or start a separate, PC-approved audio stream to the phone. |
 | **Gesture tuning** | Adjust double-tap window, hold-to-drag delay, long-press threshold, tap slop — all from settings |
 | **Diagnostics** | See your report rate (Hz), queue delay, send failures, connection history — measure, don't guess |
 | **Scroll** | Invert, adjust gain, fine-grained control |

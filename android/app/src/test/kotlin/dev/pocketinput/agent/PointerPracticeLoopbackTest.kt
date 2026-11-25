@@ -86,6 +86,7 @@ private fun Drive.recenter() {
 
 internal fun loopback(
     expected: List<String>, drive: (Drive) -> Unit, recordButtons: Boolean = false, simulateSnip: Boolean = false,
+    simulateDesktop: Boolean = false,
 ) {
     val python = System.getenv("POCKETINPUT_TEST_PYTHON")
     assumeTrue("Set POCKETINPUT_TEST_PYTHON to run against the Python agent", !python.isNullOrBlank())
@@ -96,6 +97,7 @@ internal fun loopback(
     ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { server ->
         server.soTimeout = 10_000
         val args = mutableListOf(checkNotNull(python), "-B", "-u", fixture.toString(), server.localPort.toString())
+        if (simulateDesktop) args.add("--desktop")
         if (simulateSnip) args.add("--simulate-snip")
         val peer = ProcessBuilder(args)
             .redirectErrorStream(true).start()

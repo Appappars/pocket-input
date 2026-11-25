@@ -11,21 +11,14 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.core.content.ContextCompat
-import androidx.core.view.WindowCompat
 import dev.pocketinput.agent.AgentTransport
 import dev.pocketinput.data.SettingsState
 import dev.pocketinput.data.SettingsStore
@@ -51,7 +44,7 @@ import dev.pocketinput.ui.workspace.WorkspaceMode
 class MainActivity : ComponentActivity() {
     private enum class Screen(val mode: WorkspaceMode? = null) {
         CONNECT, TRACKPAD(WorkspaceMode.BOARD), KEYBOARD(WorkspaceMode.INPUT), POINTER(WorkspaceMode.POINTER),
-        SPATIAL_POINTER, OPTICAL_POINTER, SETTINGS, DIAGNOSTICS,
+        SPATIAL_POINTER, OPTICAL_POINTER, SETTINGS, DIAGNOSTICS, MEDIA,
     }
 
     private lateinit var store: SettingsStore
@@ -207,17 +200,7 @@ class MainActivity : ComponentActivity() {
             }
 
             PocketInputTheme(theme = settings.theme) {
-                val background = MaterialTheme.colorScheme.background
-                LaunchedEffect(background) {
-                    window.statusBarColor = background.toArgb()
-                    window.navigationBarColor = background.toArgb()
-                    val light = background.luminance() > 0.5f
-                    WindowCompat.getInsetsController(window, window.decorView).apply {
-                        isAppearanceLightStatusBars = light
-                        isAppearanceLightNavigationBars = light
-                    }
-                }
-                Surface(modifier = Modifier.fillMaxSize(), color = background) {
+                PocketSurface(window) {
                     if (showConnection) {
                         ConnectScreen(
                             link = workspaceLink,
@@ -261,6 +244,7 @@ class MainActivity : ComponentActivity() {
                                 link = workspaceLink,
                                 route = route,
                                 mode = checkNotNull(screen.mode),
+                                onOpenMedia = { goTo(Screen.MEDIA) },
                                 onSelectMode = { mode -> goTo(Screen.entries.single { it.mode == mode }) },
                                 onOpenSettings = { goTo(Screen.SETTINGS) },
                                 onOpenConnection = { goTo(Screen.CONNECT) },
@@ -319,6 +303,8 @@ class MainActivity : ComponentActivity() {
                                 onBack = { goTo(if (settingsFromConnection) Screen.CONNECT else controlScreen) },
                             )
 
+                            Screen.MEDIA -> PcMediaPage(transport, link.sessionId,
+                                onTrackpad = { goTo(Screen.TRACKPAD) }, onBack = { goTo(controlScreen) })
                             Screen.CONNECT -> Unit
                         }
                     }

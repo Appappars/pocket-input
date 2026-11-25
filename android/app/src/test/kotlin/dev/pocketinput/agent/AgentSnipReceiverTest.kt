@@ -205,7 +205,7 @@ class AgentSnipReceiverTest {
             assertThrows(ProtocolException::class.java) { AgentWire.readFrame(input, allowSnip = true) }
             assertEquals(length, input.available())
         }
-        assertEquals(7, AgentWire.u8(AgentWire.hello(AgentWire.RFCOMM, snip = true).payload, 1))
+        assertEquals(8, AgentWire.u8(AgentWire.hello(AgentWire.RFCOMM, snip = true).payload, 1))
         assertEquals(6, AgentWire.u8(AgentWire.hello(AgentWire.BLE, snip = true).payload, 1))
     }
 

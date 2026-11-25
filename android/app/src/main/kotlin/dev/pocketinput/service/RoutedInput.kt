@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import dev.pocketinput.agent.AgentTransport
 import dev.pocketinput.agent.AgentWire
 import dev.pocketinput.agent.AgentWire.bytes
+import dev.pocketinput.agent.SnipState
 import dev.pocketinput.hid.HidTransport
 import dev.pocketinput.hid.LinkSnapshot
 import dev.pocketinput.ui.keyboard.Mods
@@ -44,7 +45,10 @@ internal class RoutedInput(context: Context, private val update: (LinkSnapshot) 
 
     val hasAgentKey get() = agent.hasKey
     val agentPairingInProgress get() = agent.pairingInProgress
+    val desktop get() = if (running && route == ControlRoute.AGENT) agent.active(link.sessionId)?.desktop else null
     val snipState get() = agent.snipState
+    var tileSnipId by mutableLongStateOf(0L)
+        private set
 
     fun cancelSnip(id: Long) = agent.cancelSnip(id)
     fun dismissSnip(id: Long) = agent.dismissSnip(id)
@@ -259,7 +263,7 @@ internal class RoutedInput(context: Context, private val update: (LinkSnapshot) 
     }
 
     fun openWindowsSnipping(expectedSessionId: Long): WindowsSnippingResult {
-        if (!running || !inputEnabled || drainingHid || !link.canSendInput ||
+        if (!running || !inputEnabled || drainingHid || tileSnipId != 0L || !link.canSendInput ||
             link.sessionId != expectedSessionId
         ) return WindowsSnippingResult.FAILED
         val connection = activeAgent(expectedSessionId)
@@ -273,6 +277,29 @@ internal class RoutedInput(context: Context, private val update: (LinkSnapshot) 
         }
         if (accepted) keyboardContextRevision++
         return if (accepted) WindowsSnippingResult.SHORTCUT_SENT else WindowsSnippingResult.FAILED
+    }
+
+    fun requestTileSnip(): TileSnipRequest {
+        val sessionId = link.sessionId
+        val connection = agent.active(sessionId)
+        if (!running || route != ControlRoute.AGENT || !link.canSendInput || connection?.supportsSnip != true) {
+            return TileSnipRequest.NEEDS_AGENT
+        }
+        val previous = snipState.value
+        if (tileSnipId != 0L || previous is SnipState.Pending || previous is SnipState.Receiving) {
+            return TileSnipRequest.BUSY
+        }
+        if (!connection.requestSnip(sessionId, allowWhileInputDisabled = true)) {
+            return TileSnipRequest.UNAVAILABLE
+        }
+        tileSnipId = snipState.value.id
+        return TileSnipRequest.STARTED
+    }
+
+    fun finishTileSnip(id: Long) {
+        if (tileSnipId != id) return
+        dismissSnip(id)
+        tileSnipId = 0L
     }
 
     fun keyTap(usage: Int, mods: Int = 0, expectedSessionId: Long? = null): Boolean =

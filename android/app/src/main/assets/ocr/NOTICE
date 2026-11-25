@@ -1,0 +1,22 @@
+English and Russian models are from tesseract-ocr/tessdata_fast (Apache License 2.0).
+Source revision: https://github.com/tesseract-ocr/tessdata_fast/tree/923915d4ced2a7235221788285785a29c4a42d4a
+
+eng.traineddata SHA-256: 7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2
+rus.traineddata SHA-256: e16e5e036cce1d9ec2b00063cf8b54472625b9e14d893a169e2b0dedeb4df225
+
+Tesseract4Android 4.9.0
+Copyright 2019 Adaptech s.r.o., Robert Pösel
+https://github.com/adaptech-cz/Tesseract4Android/tree/4.9.0
+
+Tesseract OCR 5.5.1
+https://github.com/tesseract-ocr/tesseract/tree/5.5.1
+
+Leptonica 1.85.0
+https://github.com/DanBloomberg/leptonica/tree/1.85.0
+
+libpng 1.6.48
+https://github.com/pnggroup/libpng/tree/v1.6.48
+
+libjpeg v9f
+This software is based in part on the work of the Independent JPEG Group.
+https://www.ijg.org/files/jpegsrc.v9f.tar.gz

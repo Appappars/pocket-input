@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="share_pc_title">Send to PC</string>
+    <string name="share_pc_text">Text to copy</string>
+    <string name="share_pc_whitespace">Spaces or line breaks</string>
+    <string name="share_pc_image">One image to copy</string>
+    <string name="share_pc_recipient">Choose a PC</string>
+    <string name="share_pc_windows">Windows PC</string>
+    <string name="share_pc_checking">Checking the Windows connection…</string>
+    <string name="share_pc_no_connection">Connect to your Windows PC over Bluetooth through Pocket Input Agent.</string>
+    <string name="share_pc_open">Open Pocket Input</string>
+    <string name="share_pc_copy">Copy to PC</string>
+    <string name="share_pc_preparing">Preparing to send…</string>
+    <string name="share_pc_sending">Sending to the PC…</string>
+    <string name="share_pc_confirming">Waiting for Windows to confirm the copy…</string>
+    <string name="share_pc_copied">Copied to Windows. Press Ctrl+V on your PC to paste.</string>
+    <string name="share_pc_unsupported">Share text, a link, or one image.</string>
+    <string name="share_pc_too_large">Choose shorter text or a smaller image.</string>
+    <string name="share_pc_unreadable">Pocket Input couldn’t read the image. Try sharing it again.</string>
+    <string name="share_pc_disconnected">The PC disconnected. Reconnect and try again.</string>
+    <string name="share_pc_timeout">The transfer timed out. Try again.</string>
+    <string name="share_pc_unknown">The PC hasn’t confirmed the copy. Check the Windows clipboard.</string>
+    <string name="share_pc_rejected">The PC couldn’t accept the item. Check the connection and try again.</string>
+    <string name="share_pc_busy">The PC is receiving another item. Try again in a moment.</string>
+    <string name="share_pc_clipboard_failed">Windows couldn’t update the clipboard. Try again.</string>
+    <string name="share_pc_cancel">Cancel</string>
+    <string name="share_pc_close">Close</string>
+</resources>

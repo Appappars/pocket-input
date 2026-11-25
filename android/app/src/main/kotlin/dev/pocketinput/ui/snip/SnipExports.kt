@@ -50,8 +50,10 @@ internal fun prepareSnipExport(cacheDir: File, source: File, target: SnipExportT
     return PreparedSnipExport(target, file, title)
 }
 
-internal fun stagedDocument(cacheDir: File, name: String): File? =
-    File(File(cacheDir, SnipExportTarget.DOCUMENT.stagingDirectory), name).takeIf { isStagedSnipName(name) }
+internal fun stagedDocument(cacheDir: File, name: String): File? = stagedSnip(cacheDir, name, SnipExportTarget.DOCUMENT)
+
+internal fun stagedSnip(cacheDir: File, name: String, target: SnipExportTarget): File? =
+    if (isStagedSnipName(name)) File(File(cacheDir, target.stagingDirectory), name) else null
 
 private fun isStagedSnipName(name: String): Boolean = name.startsWith(EXPORT_PREFIX) && name.endsWith(".png") &&
     '/' !in name && '\\' !in name
