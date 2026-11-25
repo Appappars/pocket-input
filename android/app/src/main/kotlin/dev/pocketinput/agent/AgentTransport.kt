@@ -43,6 +43,7 @@ internal class AgentTransport(
     private var address: String? = null
     private var listening = false
     private var requested = false
+    private var inputEnabled = false
     private var generation = 0L
     private var history = LinkSnapshot()
     private var keyboardRevision = 0L
@@ -167,6 +168,16 @@ internal class AgentTransport(
     fun stop() {
         requested = false
         closeLinks()
+    }
+
+    fun setInputEnabled(enabled: Boolean) {
+        if (inputEnabled == enabled) return
+        inputEnabled = enabled
+        session?.setInputEnabled(enabled)
+        if (!enabled) {
+            ++keyboardRevision
+            publish(history.state, history.cause)
+        }
     }
 
     private fun closeLinks() {
@@ -310,6 +321,7 @@ internal class AgentTransport(
         ))
         address = addr
         this.session = connection
+        connection.setInputEnabled(inputEnabled)
         snapshot = connection.snapshot
         ++keyboardRevision
         publish(LinkState.CONNECTING)

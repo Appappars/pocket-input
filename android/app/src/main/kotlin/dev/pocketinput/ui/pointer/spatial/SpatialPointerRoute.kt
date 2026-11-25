@@ -85,13 +85,6 @@ private fun ConnectedSpatialPointer(
     var permission by remember { mutableStateOf(cameraPermission()) }
     var permissionRequested by remember { mutableStateOf(false) }
     val requestPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { permission = it }
-    DisposableEffect(lifecycle) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) permission = cameraPermission()
-        }
-        lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer) }
-    }
     val bitmap = remember(context.resources) { BitmapFactory.decodeResource(context.resources, R.drawable.spatial_marker) }
     var installRequest by remember { mutableStateOf(0) }
     var acquisition by remember { mutableStateOf(0L) }
@@ -125,6 +118,22 @@ private fun ConnectedSpatialPointer(
             transport.endCalibration(1, 0)
         }
         phase = SpatialPhase.IDLE
+    }
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> permission = cameraPermission()
+                Lifecycle.Event.ON_PAUSE -> {
+                    canClick = false
+                    if (phase == SpatialPhase.FINDING_MARKER || phase == SpatialPhase.WAITING_ACK) {
+                        phase = SpatialPhase.IDLE
+                    }
+                }
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
     }
     val onDisposeCalibration by rememberUpdatedState { stopCalibration() }
     DisposableEffect(Unit) { onDispose { onDisposeCalibration() } }

@@ -23,7 +23,7 @@ internal class RoutedInput(context: Context, private val update: (LinkSnapshot) 
     private val hid = HidTransport(context) { if (route == ControlRoute.HID && !drainingHid) publish(it) }
     private val agent = AgentTransport(context) { if (route == ControlRoute.AGENT) publish(it) }
     private var running = false
-    private var visible = false
+    private var inputEnabled = false
     private var drainingHid = false
     private var hidDrainGeneration = 0L
     private val finishHidDrain = Runnable { finishHidDrain() }
@@ -90,8 +90,9 @@ internal class RoutedInput(context: Context, private val update: (LinkSnapshot) 
         if (drainingHid) return
         if (route == ControlRoute.HID) {
             hid.start()
-            hid.setInputEnabled(visible)
-        } else if (visible) {
+            hid.setInputEnabled(inputEnabled)
+        } else {
+            agent.setInputEnabled(inputEnabled)
             agent.start()
         }
     }
@@ -115,20 +116,19 @@ internal class RoutedInput(context: Context, private val update: (LinkSnapshot) 
     }
 
     fun setInputEnabled(enabled: Boolean) {
-        val changed = visible != enabled
-        visible = enabled
+        inputEnabled = enabled
         if (drainingHid) return
         if (route == ControlRoute.HID) {
             hid.setInputEnabled(enabled)
-        } else if (changed && running) {
-            if (enabled) agent.start() else agent.stop()
+        } else {
+            agent.setInputEnabled(enabled)
         }
     }
 
     fun refreshBluetooth() {
         if (drainingHid) return
         if (route == ControlRoute.HID) hid.refreshBluetooth()
-        else if (running && visible) agent.reevaluate()
+        else if (running) agent.reevaluate()
     }
 
     fun refreshBondedHost() {
@@ -138,7 +138,7 @@ internal class RoutedInput(context: Context, private val update: (LinkSnapshot) 
     fun retry() {
         if (drainingHid) return
         if (route == ControlRoute.HID) hid.retry()
-        else if (running && visible) {
+        else if (running && inputEnabled) {
             agent.stop()
             agent.start()
         }
@@ -149,7 +149,7 @@ internal class RoutedInput(context: Context, private val update: (LinkSnapshot) 
     }
 
     private fun activeAgent(expected: Long? = null) =
-        if (route == ControlRoute.AGENT && (expected == null || expected == link.sessionId)) {
+        if (inputEnabled && route == ControlRoute.AGENT && (expected == null || expected == link.sessionId)) {
             agent.active(link.sessionId)
         } else null
 
@@ -181,7 +181,7 @@ internal class RoutedInput(context: Context, private val update: (LinkSnapshot) 
     }
 
     fun resetInput() {
-        if (route == ControlRoute.HID) hid.resetInput() else agent.stop()
+        if (route == ControlRoute.HID) hid.resetInput()
     }
 
     fun sendMotion(dx: Int, dy: Int) {

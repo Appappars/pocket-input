@@ -56,6 +56,7 @@ class MainActivity : ComponentActivity() {
     private var service: PocketInputService? by mutableStateOf(null)
     private var serviceBound = false
     private var visible = false
+    private var controlActive = false
     private var permissionGranted by mutableStateOf(false)
     private var permissionSettingsRequired by mutableStateOf(false)
     private var serviceStartFailed by mutableStateOf(false)
@@ -68,7 +69,7 @@ class MainActivity : ComponentActivity() {
             val connected = (binder as PocketInputService.LocalBinder).service
             service = connected
             serviceStartFailed = false
-            connected.setControlVisible(visible)
+            connected.setControlActive(controlActive)
             connected.transport.refreshBluetooth()
         }
 
@@ -330,7 +331,6 @@ class MainActivity : ComponentActivity() {
         if (permissionGranted && !servicePaused && service == null && !serviceBound && !serviceStartFailed) {
             startServiceAndBind()
         }
-        service?.setControlVisible(visible)
     }
 
     override fun onResume() {
@@ -340,13 +340,20 @@ class MainActivity : ComponentActivity() {
         showNotificationPermission = needsNotificationPermission()
         advertisePermission = AgentTransport.hasAdvertisePermission(this)
         if (permissionGranted && !wasGranted && !servicePaused) startServiceAndBind()
+        controlActive = true
+        service?.setControlActive(controlActive)
         service?.transport?.refreshBluetooth()
         service?.refreshNotification()
     }
 
+    override fun onPause() {
+        controlActive = false
+        service?.setControlActive(controlActive)
+        super.onPause()
+    }
+
     override fun onStop() {
         visible = false
-        service?.setControlVisible(false)
         super.onStop()
     }
 
@@ -386,7 +393,7 @@ class MainActivity : ComponentActivity() {
         } catch (_: IllegalStateException) {
             true
         }
-        service?.setControlVisible(true)
+        service?.setControlActive(controlActive)
     }
 
     private fun unbind() {

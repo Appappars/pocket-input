@@ -39,8 +39,6 @@ internal class AgentSession(
 
     enum class Failure { TRANSPORT, AUTHENTICATION, AUTHENTICATION_INTERRUPTED, PROTOCOL, INJECTION, PAIRING_STORAGE, STOPPED }
 
-    private data class Pending(val item: AgentInputItem, val frame: AgentWire.Frame, var sentAt: Long, var tries: Int = 1)
-
     private val closed = AtomicBoolean()
     private val state = Any()
     private val writer = Any()
@@ -50,12 +48,13 @@ internal class AgentSession(
     private val received = AgentWire.ReceiveWindow()
     private val queue = ArrayDeque<AgentInputItem>()
     private val displayLayout = AgentDisplayLayout { AgentWire.calibrationScope(key) }
-    private var pending: Pending? = null
+    private var pending: AgentPendingInput? = null
     private var seq = 0
     private var handshake = true
     private var pairingPending = pairing != null
     private var lastPacket = 0L
     private var activeDisables = false
+    private var inputEnabled = true
     private var buttons = 0
     private var sentButtons = 0
     private var aimPress: ((Boolean) -> Unit)? = null
@@ -119,11 +118,20 @@ internal class AgentSession(
         true
     }
 
-    private fun canEnqueue(expected: Long) =
-        expected != 0L && expected == snapshot.id && !activeDisables && !closed.get()
+    fun setInputEnabled(enabled: Boolean) = synchronized(state) {
+        if (inputEnabled == enabled) return
+        inputEnabled = enabled
+        if (enabled || snapshot.id == 0L || closed.get()) return
+        pending?.pause()
+        if (pending?.continuesText == true || !queue.pauseInput(snapshot.capabilities)) {
+            finish(Failure.TRANSPORT, async = true)
+        }
+        buttons = 0
+        aimPress = null
+    }
 
-    private fun AgentWire.Command.pinnedAbsolute() =
-        type == AgentWire.ABSOLUTE && !droppable && !reliable && payload.size == 6 && u8(payload, 5) == 1
+    private fun canEnqueue(expected: Long) =
+        inputEnabled && expected != 0L && expected == snapshot.id && !activeDisables && !closed.get()
 
     fun cancelWheel() = synchronized(state) {
         queue.removeAll { it.command.type == AgentWire.WHEEL && it.complete == null }
@@ -179,7 +187,7 @@ internal class AgentSession(
                 callback(accepted)
             }
         }
-        val queued = enqueue(listOfNotNull(move, button(target, changed)), expected, opticalUntil, relative, report)
+        val queued = enqueue(listOfNotNull(move, agentButton(target, changed)), expected, opticalUntil, relative, report)
         if (queued) {
             buttons = target
             if (pressed || changed and 1 != 0) aimPress = delivered
@@ -195,19 +203,15 @@ internal class AgentSession(
         relative: Boolean = false,
     ): Boolean = synchronized(state) {
         if (aimPress != null || buttons and mask != 0) return false
-        enqueue(listOfNotNull(move, button(buttons or mask, mask), button(buttons, mask)), expected, opticalUntil, relative)
+        enqueue(listOfNotNull(move, agentButton(buttons or mask, mask), agentButton(buttons, mask)), expected, opticalUntil, relative)
     }
 
     private fun failOnRefusedRelease(down: Boolean) {
-        if (!down && snapshot.id != 0L && !closed.get()) {
-            runCatching { worker.execute { finish(Failure.TRANSPORT) } }
-        }
+        if (!down && snapshot.id != 0L) finish(Failure.TRANSPORT, async = true)
     }
 
-    private fun button(mask: Int, changed: Int) =
-        AgentWire.Command(AgentWire.BUTTON, bytes(mask, changed, 0, 0))
-
-    fun resetKeys() {
+    fun resetKeys() = synchronized(state) {
+        if (!inputEnabled) return
         if (!enqueue(listOf(AgentWire.Command(AgentWire.MODIFIERS, bytes(0, 255))))) failOnRefusedRelease(false)
     }
 
@@ -364,8 +368,7 @@ internal class AgentSession(
         lastPacket = clock()
         activeDisables = false
         val id = -generations.incrementAndGet()
-        queue.addLast(AgentInputItem(AgentWire.Command(AgentWire.MODIFIERS, bytes(0, 255))))
-        queue.addLast(AgentInputItem(button(0, 0x1F)))
+        queue.releaseInput()
         publish(snapshot.copy(id = id, blocked = null, geometry = null, anchor = null))
     }
 
@@ -393,6 +396,7 @@ internal class AgentSession(
         var failed = false
         var unacknowledged = false
         var pair: AgentInputItem? = null
+        var retry: AgentPendingInput? = null
         val generation: Long
         val frame = synchronized(state) {
             if (closed.get() || activeDisables || handshake) return
@@ -400,12 +404,11 @@ internal class AgentSession(
             val current = pending
             if (current != null) {
                 if (now - current.sentAt < ACK_TIMEOUT) return
-                if (current.tries == 3) {
+                if (!current.canRetry || current.tries == 3) {
                     failed = true
                     null
                 } else {
-                    current.tries++
-                    current.sentAt = now
+                    retry = current
                     current.frame
                 }
             } else {
@@ -417,7 +420,7 @@ internal class AgentSession(
                 val command = item.command.withButtonChanges(sentButtons)
                 if (command.type == AgentWire.BUTTON) sentButtons = u8(command.payload, 0)
                 nextFrame(command).also {
-                    if (item.command.reliable) pending = Pending(item, it, now)
+                    if (item.command.reliable) pending = AgentPendingInput(item, it, now)
                     else unacknowledged = true
                 }
             }
@@ -426,12 +429,14 @@ internal class AgentSession(
             finish(Failure.TRANSPORT)
             return
         }
-        if (frame == null || closed.get()) {
+        if (frame == null) return
+        val first = frame.encode()
+        val second = pair?.second
+        val canWrite = retry?.let { synchronized(state) { pending === it && it.beginRetry(now) } } ?: true
+        if (!canWrite || closed.get()) {
             pair?.complete?.invoke(false)
             return
         }
-        val first = frame.encode()
-        val second = pair?.second
         try {
             channel.write(if (second == null) first else first + nextFrame(second).encode())
         } catch (error: Exception) {
@@ -458,19 +463,21 @@ internal class AgentSession(
     private fun clearInputs() {
         pending?.item?.complete?.invoke(false)
         pending = null
-        queue.forEach { it.complete?.invoke(false) }
-        queue.clear()
+        queue.discard { true }
         buttons = 0
         sentButtons = 0
         aimPress = null
     }
 
-    private fun finish(reason: Failure) {
+    private fun finish(reason: Failure, async: Boolean = false) {
         if (!closed.compareAndSet(false, true)) return
-        runCatching { channel.close() }
-        worker.shutdownNow()
-        synchronized(state) { clearInputs() }
-        disconnected(reason)
+        val cleanup = Runnable {
+            runCatching { channel.close() }
+            worker.shutdownNow()
+            synchronized(state) { clearInputs() }
+            disconnected(reason)
+        }
+        if (async) worker.execute(cleanup) else cleanup.run()
     }
 
     override fun close() = finish(Failure.STOPPED)

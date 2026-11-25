@@ -38,7 +38,7 @@ class PocketInputService : Service() {
     private val main = Handler(Looper.getMainLooper())
     private val stopTimeout = Runnable { finishStop() }
     private var foreground = false
-    private var controlVisible = false
+    private var controlActive = false
     private var notificationState: LinkState? = null
     private var stopPending = false
     private var stopGeneration = 0L
@@ -110,13 +110,13 @@ class PocketInputService : Service() {
         stopSelf()
     }
 
-    fun setControlVisible(visible: Boolean) {
-        controlVisible = visible
+    fun setControlActive(active: Boolean) {
+        controlActive = active
         updateInputEnabled()
     }
 
     private fun updateInputEnabled() {
-        transport.setInputEnabled(controlVisible && foreground && !stopPending)
+        transport.setInputEnabled(controlActive && foreground && !stopPending)
     }
 
     private fun startSession(startId: Int) {
@@ -142,8 +142,8 @@ class PocketInputService : Service() {
         notificationState = LinkState.INIT
         foreground = true
         setPaused(false)
-        transport.start()
         updateInputEnabled()
+        transport.start()
     }
 
     private fun linkChanged(link: LinkSnapshot) {

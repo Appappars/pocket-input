@@ -1,17 +1,40 @@
 package dev.pocketinput.agent
 
+import dev.pocketinput.agent.AgentWire.bytes
+import dev.pocketinput.agent.AgentWire.u8
+
 internal data class AgentInputItem(
     val command: AgentWire.Command,
     val complete: ((Boolean) -> Unit)? = null,
     val deadline: Long? = null,
     val second: AgentWire.Command? = null,
     val relativeButtonPress: Boolean = false,
+    val backgroundSafe: Boolean = false,
 ) {
     val relativePointerMotion: Boolean
         get() = deadline != null && command.type in AgentWire.MOTION..AgentWire.MOTION16
 
     val aimedInput: Boolean
         get() = deadline != null && !relativePointerMotion && !relativeButtonPress && command.type != AgentWire.WHEEL
+}
+
+internal class AgentPendingInput(val item: AgentInputItem, val frame: AgentWire.Frame, var sentAt: Long) {
+    var tries = 1
+        private set
+    var canRetry = true
+        private set
+    val continuesText get() = frame.type == AgentWire.TEXT && u8(frame.payload, 0) != 0
+
+    fun pause() {
+        if (!item.backgroundSafe) canRetry = false
+    }
+
+    fun beginRetry(now: Long): Boolean {
+        if (!canRetry) return false
+        tries++
+        sentAt = now
+        return true
+    }
 }
 
 internal fun ArrayDeque<AgentInputItem>.discard(predicate: (AgentInputItem) -> Boolean) {
@@ -22,6 +45,28 @@ internal fun ArrayDeque<AgentInputItem>.discard(predicate: (AgentInputItem) -> B
         }
     }
 }
+
+internal fun ArrayDeque<AgentInputItem>.pauseInput(capabilities: Int): Boolean {
+    // A nonzero first offset means Windows may already be holding the start of a Unicode block.
+    val first = firstOrNull()?.command
+    if (first?.type == AgentWire.TEXT && u8(first.payload, 0) != 0) return false
+    discard { true }
+    releaseInput()
+    if (capabilities and AgentWire.CAP_POINTER != 0) {
+        addLast(AgentInputItem(AgentWire.Command(AgentWire.CALIB_END, bytes(1, 0, 0)), backgroundSafe = true))
+    }
+    return true
+}
+
+internal fun ArrayDeque<AgentInputItem>.releaseInput() {
+    addLast(AgentInputItem(AgentWire.Command(AgentWire.MODIFIERS, bytes(0, 255)), backgroundSafe = true))
+    addLast(AgentInputItem(agentButton(0, 0x1F), backgroundSafe = true))
+}
+
+internal fun agentButton(mask: Int, changed: Int) = AgentWire.Command(AgentWire.BUTTON, bytes(mask, changed, 0, 0))
+
+internal fun AgentWire.Command.pinnedAbsolute() =
+    type == AgentWire.ABSOLUTE && !droppable && !reliable && payload.size == 6 && u8(payload, 5) == 1
 
 internal fun AgentWire.Command.withButtonChanges(previous: Int): AgentWire.Command {
     if (type != AgentWire.BUTTON) return this
