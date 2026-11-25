@@ -241,6 +241,7 @@ class Controller:
             self._state("connecting", mode=mode, peer=device.name)
             stream = None
             protocol_failed = False
+            attempt_started = time.monotonic()
             try:
                 stream = self.connect(device, mode)
                 if not self.cancelled():
@@ -276,5 +277,7 @@ class Controller:
             if self._active:
                 failures = 0
             delay = settings.backoff[min(failures, len(settings.backoff) - 1)]
+            if mode == "ble" and not self._active:
+                delay = max(0.0, delay - (time.monotonic() - attempt_started))
             failures += 1
             self._wait(delay)
