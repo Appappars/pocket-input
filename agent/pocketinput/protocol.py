@@ -9,8 +9,8 @@ from collections import OrderedDict
 from dataclasses import dataclass
 from enum import IntEnum
 
-MAJOR, MINOR = 1, 8
-DESKTOP_TYPES = range(0x30, 0x43)
+MAJOR, MINOR = 1, 9
+DESKTOP_TYPES = range(0x30, 0x44)
 SNIP_MINOR = 7
 SNIP_CHUNK_BYTES = 238
 PRACTICE_MODE = 5

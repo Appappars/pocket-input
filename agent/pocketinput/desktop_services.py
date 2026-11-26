@@ -4,7 +4,9 @@ from .protocol import Error, ProtocolError
 
 
 class DesktopServices:
-    def __init__(self, permitted, quiet=lambda: True):
+    def __init__(self, permitted, quiet=lambda: True, *, controls=None, audio_permitted=None):
+        self.controls = controls
+        self._audio_permitted = audio_permitted or permitted
         self._permitted = permitted
         self.quiet = quiet
         self.closed = False
@@ -24,8 +26,17 @@ class DesktopServices:
     def permitted(self):
         return not self.closed and self._permitted()
 
+    def audio_permitted(self):
+        return not self.closed and self._audio_permitted()
+
+    def pause_input(self):
+        for name in ("share", "media"):
+            service = self.services.pop(name, None)
+            if service is not None:
+                service.close()
+
     def receive(self, kind, data):
-        if not self.permitted():
+        if not (self.audio_permitted() if kind == 0x40 else self.permitted()):
             return
         if 0x30 <= kind <= 0x34:
             group = "share"
@@ -44,26 +55,42 @@ class DesktopServices:
                 service = DesktopMedia(permitted=self.permitted)
             else:
                 from .desktop_audio import DesktopAudio
-                service = DesktopAudio(permitted=self.permitted, quiet=self.quiet)
+                options = ({"consent": self.controls.consent, "source_changed": self.controls.source_changed}
+                           if self.controls else {})
+                service = DesktopAudio(permitted=self.audio_permitted,
+                                       quiet=lambda: (self.controls and self.controls.local_offer) or self.quiet(),
+                                       **options)
             self.services[group] = service
-        self.services[group].receive(kind, data)
+        if group == "audio" and self.controls:
+            self.controls.receive(self.services[group], data)
+        else:
+            self.services[group].receive(kind, data)
 
     def pump(self, writer):
         sent = False
-        if self.services and self.permitted():
-            for service in self.services.values():
+        if self.controls and self.audio_permitted():
+            self.controls.pump(writer, self.services.get("audio"))
+        if self.services:
+            for name, service in self.services.items():
+                permitted = self.audio_permitted if name == "audio" else self.permitted
+                if not permitted():
+                    continue
                 for _ in range(8):
                     packet = service.poll()
                     if packet is None:
                         break
-                    if not self.permitted():
+                    if not permitted():
                         return sent
+                    if self.controls and name == "audio":
+                        self.controls.observe(*packet)
                     writer.send(*packet)
                     sent = True
         return sent
 
     def close(self):
         self.closed = True
+        if self.controls:
+            self.controls.close()
         for service in self.services.values():
             service.close()
         self.services.clear()

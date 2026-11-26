@@ -42,7 +42,9 @@ _FRIENDLY_NAME = _PropertyKey(_guid("a45c254e-df1c-4efd-8020-67d146a850e0"), 14)
 
 def _check(code):
     if code < 0:
-        raise OSError(f"Core Audio HRESULT {code & 0xffffffff:08x}")
+        error = OSError(f"Core Audio HRESULT {code & 0xffffffff:08x}")
+        error.hresult = code & 0xffffffff
+        raise error
 
 
 def _call(pointer, slot, result, types, *args):

@@ -69,6 +69,7 @@ class SnipTransfer:
         self.permitted = permitted
         self.prepare = prepare
         self.active = None
+        self.last_result = None
         self.worker = None
 
     @property
@@ -121,6 +122,7 @@ class SnipTransfer:
 
     def _finish(self, writer, status):
         identity = self.active.identity
+        self.last_result = (identity, status)
         self.close()
         writer.send(Kind.SNIP_STATUS, struct.pack("<HB", identity, status))
 

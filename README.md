@@ -23,7 +23,7 @@ Turn an Android phone into a Bluetooth mouse and keyboard for Windows. Use the s
 | **Modifiers** | Tap Ctrl/Shift/Alt/Win to arm for the next key, double-tap to latch |
 | **Themes** | Light and dark |
 | **HID** | Standard Bluetooth keyboard and mouse. The PC uses its built-in HID driver. |
-| **Windows agent** | Authenticated Bluetooth input, diagnostics in the tray, and an IMU pointer with one-monitor calibration. |
+| **Windows agent** | Desktop window for Bluetooth input, PC audio and screenshots, with an IMU pointer and one-monitor calibration. |
 
 ## How it works
 
@@ -45,11 +45,13 @@ The gesture recogniser is a **pure Kotlin state machine** (JVM-tested, no Androi
 ## Connecting to the Windows agent
 
 1. Pair the phone and PC in Bluetooth settings if you have not already done so.
-2. Run `PocketInput-Agent.exe`. In the tray menu or Windows diagnostics, choose **Connect a phone**, select the paired phone, and click **Show QR code**.
+2. Run `PocketInput-Agent.exe`. In the main window, choose **Connect a phone**, select the paired phone, and click **Show QR code**.
 3. In Pocket Input on the phone, select **Windows agent** and **Scan QR code**. For camera-free setup, show the manual code on Windows and enter it in the Android app.
 4. Wait for an active connection, then open the trackpad, keyboard or pointer. The code expires after three minutes. New pairing requires the QR-capable app and agent. Existing saved pairs can reconnect directly.
 
-Keep Pocket Input visible on the phone while controlling the PC. The agent runs as the signed-in user. **Ctrl+Alt+Pause** pauses input from Windows. The tray menu also lets you reconnect, unlock input, remove trust and open diagnostics.
+Keep Pocket Input visible on the phone while controlling the PC. The agent runs as the signed-in user. **Ctrl+Alt+Pause** pauses input from Windows. Open **Overview** for connection and input controls, **Phones** to manage pairing, and **Diagnostics** for the connection summary. Closing the main window keeps the connection in the tray.
+
+To listen on the phone, select **Send sound** on the Windows overview and accept the request on Android. You can remember this permission for the paired PC. Audio continues with the phone screen locked or the app removed from Recents. Stop it from the Android notification or the Windows window or tray.
 
 The Windows agent has a local allowlist. Bluetooth RFCOMM is the primary channel. BLE GATT is available for trackpad and keyboard on compatible paired devices.
 

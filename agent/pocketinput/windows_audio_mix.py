@@ -116,7 +116,7 @@ def _owned(stack):
     return obj
 
 
-def capture_mix(emit_pcm, cancelled, ready, *, pid=None):
+def capture_mix(emit_pcm, cancelled, ready, *, pid=None, exclude_pid=None):
     """By default exclude the agent. A supplied PID restricts capture to that tree."""
     mmdev = ct.WinDLL("Mmdevapi")
     activate = mmdev.ActivateAudioInterfaceAsync
@@ -129,7 +129,8 @@ def capture_mix(emit_pcm, cancelled, ready, *, pid=None):
     with ExitStack() as stack:
         if hr >= 0:
             stack.callback(ole.CoUninitialize)
-        params = (U32 * 3)(1, os.getpid() if pid is None else pid, int(pid is None))
+        target_pid = pid if pid is not None else (exclude_pid or os.getpid())
+        params = (U32 * 3)(1, target_pid, int(pid is None))
         completion = Completion(params)
         stack.callback(completion.release, completion.pointer.value)
         operation = _owned(stack)

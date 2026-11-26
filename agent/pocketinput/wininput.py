@@ -1,6 +1,7 @@
 """Win32 mouse, keyboard, clipboard, monitor enumeration and calibration marker."""
 
 import ctypes as ct
+import os
 import threading
 import time
 from ctypes import wintypes as wt
@@ -45,6 +46,9 @@ class Input(ct.Structure):
 
 SEND = api(user32, "SendInput", wt.UINT, wt.UINT, ct.POINTER(Input), ct.c_int)
 FOREGROUND = api(user32, "GetForegroundWindow", wt.HWND)
+WINDOW_PROCESS = api(user32, "GetWindowThreadProcessId", wt.DWORD, wt.HWND, ct.POINTER(wt.DWORD))
+CURSOR = api(user32, "GetCursorPos", wt.BOOL, ct.POINTER(wt.POINT))
+WINDOW_AT = api(user32, "WindowFromPoint", wt.HWND, wt.POINT)
 OPEN_DESKTOP = api(user32, "OpenInputDesktop", wt.HANDLE, wt.DWORD, wt.BOOL, wt.DWORD)
 CLOSE_DESKTOP = api(user32, "CloseDesktop", wt.BOOL, wt.HANDLE)
 DESKTOP_INFO = api(user32, "GetUserObjectInformationW", wt.BOOL,
@@ -100,6 +104,15 @@ class WindowsInput:
                         and name.value.casefold() == "default")
         finally:
             CLOSE_DESKTOP(desktop)
+
+    def targets_agent(self, mouse):
+        def owned(hwnd):
+            pid = wt.DWORD()
+            return bool(hwnd and WINDOW_PROCESS(hwnd, ct.byref(pid)) and pid.value == os.getpid())
+        if owned(FOREGROUND()):
+            return True
+        point = wt.POINT()
+        return bool(mouse and CURSOR(ct.byref(point)) and owned(WINDOW_AT(point)))
 
     def send(self, events) -> int:
         payload = (Input * len(events))(*(native(event) for event in events))

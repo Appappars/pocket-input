@@ -6,6 +6,7 @@ import time
 from collections import Counter
 from functools import partial
 
+from .desktop_controls import unavailable
 from .config import ConfigError, Settings, normalize_address
 from .injector import Injector
 from .pairing import PairingAttempt
@@ -32,6 +33,7 @@ class Controller:
         self._restart = threading.Event()
         self._pause_reason = 0
         self._windows_locked = False
+        self.desktop_controls = None
         self._active = False
         self._last = {"state": "waiting", "mode": "", "peer": "", "error": ""}
         self._counters = Counter()
@@ -40,10 +42,36 @@ class Controller:
         self._thread = threading.Thread(target=self._run, name="bluetooth", daemon=True)
         self._thread.start()
 
+    def bind_desktop(self, controls):
+        self.desktop_controls = controls
+
+    def _desktop_command(self, command, *args):
+        if command in ("start", "answer") and time.monotonic() - self.lane.last_remote_action < 0.35:
+            return False
+        controls = self.desktop_controls
+        return bool(controls and controls.command(command, *args))
+
+    def start_audio(self):
+        return self._desktop_command("start")
+
+    def stop_audio(self):
+        return self._desktop_command("stop")
+
+    def open_tab_audio(self):
+        return self._desktop_command("tab")
+
+    def answer_audio(self, allowed, request_id):
+        return self._desktop_command("answer", allowed, request_id)
+
+    def start_snip(self):
+        return self._desktop_command("snip")
+
     def snapshot(self):
+        controls = self.desktop_controls
+        desktop = controls.snapshot() if controls else unavailable()
         with self._lock:
             pointer = self.lane.pointer_update if self._last["state"] == "active" and not self.lock_reason() else None
-            return {**self._last, "counters": dict(self._counters), "locked": bool(self._pause_reason),
+            return {**self._last, **desktop, "counters": dict(self._counters), "locked": bool(self._pause_reason),
                     "pointer": pointer.state.name.lower() if pointer is not None else "unavailable",
                     "pointer_optical": pointer is not None and pointer.optical,
                     "pointer_motion_age_s": max(0, time.monotonic() - pointer.last_motion)
@@ -89,7 +117,8 @@ class Controller:
         with self._lock:
             self._pause_reason = reason
         self.lane.disable()
-        self._restart.set()
+        if reason == 2:
+            self._restart.set()
 
     def idle_lock(self):
         self._lock_input(1)

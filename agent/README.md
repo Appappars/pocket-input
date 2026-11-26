@@ -1,12 +1,12 @@
 # Windows agent
 
-The portable EXE runs in the interactive Windows 10 or 11 user session. Use **Connect a phone** in the system tray or diagnostics, choose the phone from the Windows Bluetooth bond list, and show the QR code. Scan it in **Windows agent** mode in the Android app. For manual setup, reveal the code in the same Windows dialog and type it on the phone. The code expires after three minutes. The agent keeps confirmed profiles in `%APPDATA%\PocketInput\agent.yaml`, with keys protected by Windows DPAPI. Diagnostic logs rotate under `%LOCALAPPDATA%\PocketInput\logs`.
+The portable EXE runs in the interactive Windows 10 or 11 user session. Open the main window and choose **Connect a phone**, choose the phone from the Windows Bluetooth bond list, and show the QR code. Scan it in **Windows agent** mode in the Android app. For manual setup, reveal the code in the same Windows dialog and type it on the phone. The code expires after three minutes. The agent keeps confirmed profiles in `%APPDATA%\PocketInput\agent.yaml`, with keys protected by Windows DPAPI. Diagnostic logs rotate under `%LOCALAPPDATA%\PocketInput\logs`.
 
 The app uses secure RFCOMM by default. BLE GATT is available for keyboard and trackpad when the phone supports advertising and both sides can use the system Bluetooth bond. Set the optional BLE address in the trust dialog if the paired device uses a different BLE address.
 
-Use **Pause input** or **Ctrl+Alt+Pause** to stop input from Windows. A user pause, an idle lock or a Windows lock closes the active Bluetooth input session. Reconnect establishes a fresh session and displays the locked status until you choose **Unlock input**.
+Use **Pause input** or **Ctrl+Alt+Pause** to stop input from Windows. A manual pause or idle timeout releases held inputs. An active audio stream using protocol 1.9 can continue. Locking Windows stops the stream and suspends remote control until you allow input again.
 
-Unicode and Auto send UTF-16 through Windows SendInput. If a specific application expects paste, select **Clipboard** in the tray before typing. The agent temporarily stages text, checks the foreground window and restores the previous clipboard if Windows still reports the same clipboard sequence. Clipboard contents that cannot be preserved cause the paste to be declined.
+Unicode and Auto send UTF-16 through Windows SendInput. If a specific application expects paste, select **Clipboard** in Settings before typing. The agent temporarily stages text, checks the foreground window and restores the previous clipboard if Windows still reports the same clipboard sequence. Clipboard contents that cannot be preserved cause the paste to be declined.
 
 The pointer uses RFCOMM. Aim at the four Windows markers and then check the center. With Android 0.5.4 and agent 0.1.10, open **Pointer settings**, select another monitor and calibrate it from the same position. **All calibrated monitors** lets the pointer cross between them. Changing the desktop layout or starting a new session requires calibration. Use **Recenter pointer** on the selected monitor after changing position.
 

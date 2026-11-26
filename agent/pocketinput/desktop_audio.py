@@ -44,7 +44,7 @@ class MonoEncoder:
             del self.buffer[:SAMPLES]
 
 
-def capture_endpoint(emit, cancelled, ready):
+def capture_endpoint(emit, cancelled, ready, source_changed=None):
     import pyaudiowpatch as pa
     with pa.PyAudio() as sound:
         try:
@@ -58,18 +58,23 @@ def capture_endpoint(emit, cancelled, ready):
         if not 1 <= channels <= 32 or not 8000 <= rate <= 384000:
             raise NoRenderEndpoint
         encoder = MonoEncoder(channels, rate)
+        published = threading.Event()
 
         def callback(data, count, timing, flags):
             if cancelled():
                 return None, pa.paComplete
-            for packet in encoder.packets(data):
-                emit(packet)
+            if published.is_set():
+                for packet in encoder.packets(data):
+                    emit(packet)
             return None, pa.paContinue
 
         with sound.open(format=pa.paInt16, channels=channels, rate=rate, input=True,
                         input_device_index=device["index"], frames_per_buffer=max(1, rate // 50),
                         stream_callback=callback) as stream:
+            if source_changed:
+                source_changed("endpoint", device.get("name", ""))
             ready()
+            published.set()
             while stream.is_active() and not cancelled():
                 time.sleep(0.03)
 
@@ -79,7 +84,7 @@ def capture_windows_mix(emit_pcm, cancelled, ready):
     capture_mix(emit_pcm, cancelled, ready)
 
 
-def capture_output(emit, cancelled, ready, mix=capture_windows_mix, endpoint=capture_endpoint):
+def capture_output(emit, cancelled, ready, mix=capture_windows_mix, endpoint=capture_endpoint, source_changed=None):
     encoder = MonoEncoder(2, 44100)
     opened = False
 
@@ -90,6 +95,14 @@ def capture_output(emit, cancelled, ready, mix=capture_windows_mix, endpoint=cap
     def on_open():
         nonlocal opened
         opened = True
+        if source_changed:
+            from .desktop_media_volume import get_volume
+            try:
+                _, _, name = get_volume()
+            except OSError as error:
+                source_changed("system", "", getattr(error, "hresult", 0) == 0x80070490)
+            else:
+                source_changed("system", name)
         ready()
 
     try:
@@ -98,89 +111,22 @@ def capture_output(emit, cancelled, ready, mix=capture_windows_mix, endpoint=cap
         if opened:
             raise
         if not cancelled():
-            endpoint(emit, cancelled, ready)
-
-
-def audio_consent(cancelled, accepted):
-    """Keep the local Stop button visible for the lifetime of the stream."""
-    import tkinter as tk
-    from .windows_snip import UI_LANGUAGE
-    ru = UI_LANGUAGE() & 0x3ff == 0x19
-    root = tk.Tk()
-    try:
-        root.title("Pocket Input")
-        root.resizable(False, False)
-        root.attributes("-topmost", True)
-        label = tk.Label(root, padx=20, pady=12, wraplength=350, justify="left",
-                         text=("Передавать звук компьютера на подключённый телефон?" if ru else
-                               "Play this computer’s audio on the connected phone?"))
-        label.pack()
-        controls = tk.Frame(root)
-        controls.pack(pady=(0, 12))
-        cancel = tk.Button(controls, text="Отмена" if ru else "Cancel", command=root.quit)
-        cancel.pack(side="right", padx=5)
-        def start():
-            if cancelled():
-                root.quit()
-                return
-            allow.destroy()
-            cancel.configure(text="Остановить" if ru else "Stop")
-            choose_tab = accepted()
-            if choose_tab is None:
-                root.quit()
-                return
-            root.attributes("-topmost", False)
-            label.configure(text=("Если видео играет без звука на телефоне, выберите его вкладку в Chrome или Edge."
-                                  if ru else "If the video is silent on your phone, choose its tab in Chrome or Edge."))
-            def open_browser(browser=None):
-                import subprocess
-                import webbrowser
-                try:
-                    url = choose_tab()
-                    if browser is not None:
-                        subprocess.Popen([str(browser), url])
-                    elif not webbrowser.open(url):
-                        raise OSError()
-                except (OSError, RuntimeError):
-                    label.configure(text=("Не удалось открыть браузер. Попробуйте ещё раз." if ru else
-                                          "Could not open the browser. Try again."))
-            from pathlib import Path
-            import os
-            picker = tk.Menubutton(controls, text="Выбрать вкладку браузера" if ru else "Choose browser tab",
-                                   relief="raised", indicatoron=True, takefocus=True)
-            menu = tk.Menu(picker, tearoff=False)
-            menu.add_command(label="Браузер по умолчанию" if ru else "Default browser", command=open_browser)
-            for name, relative in (("Google Chrome", "Google/Chrome/Application/chrome.exe"),
-                                   ("Microsoft Edge", "Microsoft/Edge/Application/msedge.exe")):
-                for folder in ("LOCALAPPDATA", "ProgramFiles", "ProgramFiles(x86)"):
-                    base = os.environ.get(folder)
-                    if base and (path := Path(base) / relative).is_file():
-                        menu.add_command(label=name, command=lambda path=path: open_browser(path))
-                        break
-            picker.configure(menu=menu)
-            picker.pack(side="left", padx=5)
-        allow = tk.Button(controls, text="Разрешить" if ru else "Allow", command=start)
-        allow.pack(side="left", padx=5)
-        root.protocol("WM_DELETE_WINDOW", root.quit)
-        root.bind("<Escape>", lambda _event: root.quit())
-        def poll():
-            if cancelled():
-                root.quit()
+            if source_changed and endpoint is capture_endpoint:
+                endpoint(emit, cancelled, ready, source_changed)
             else:
-                root.after(100, poll)
-        poll()
-        if not cancelled():
-            root.mainloop()
-    finally:
-        root.destroy()
-        # Drop recursive callback cells while Tcl still belongs to this thread.
-        poll = start = None
+                endpoint(emit, cancelled, ready)
 
 
 class DesktopAudio:
-    def __init__(self, permitted, consent=audio_consent, capture=capture_output, clock=time.monotonic, quiet=lambda: True):
+    def __init__(self, permitted, consent=None, capture=None, clock=time.monotonic, quiet=lambda: True,
+                 source_changed=None):
         self.permitted = permitted
         self.consent = consent
+        self.source_changed = source_changed
+        if capture is None:
+            from functools import partial
+            from .audio_capture_process import capture_isolated
+            capture = partial(capture_isolated, source_changed=source_changed)
         self.capture = capture
         self.clock = clock
         self.quiet = quiet
@@ -286,6 +232,8 @@ class DesktopAudio:
                         return
                     if not tab_selected.is_set():
                         tab_selected.set()
+                        if self.source_changed:
+                            self.source_changed("tab", "")
                         while not packets.empty():
                             try:
                                 packets.get_nowait()
@@ -308,7 +256,7 @@ class DesktopAudio:
                     return open_tab
         self._status(identity, WAITING)
         try:
-            if not cancelled() and self.quiet():
+            if self.consent is not None and not cancelled() and self.quiet():
                 self.consent(cancelled, accept)
         except Exception:
             outcome = FAILED

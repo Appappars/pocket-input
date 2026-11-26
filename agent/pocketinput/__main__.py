@@ -23,6 +23,7 @@ def _diagnose(destination):
     from winrt.windows.media.control import GlobalSystemMediaTransportControlsSessionManager
 
     from . import bluetooth
+    from .audio_capture_process import probe_worker
     from .desktop_audio import MonoEncoder
     from .pairing import QR_PREFIX
     from .pairing_dialog import qr_image
@@ -33,6 +34,10 @@ def _diagnose(destination):
     dpi = enable_dpi()
     backend = WindowsInput(dpi)
     MonoEncoder(1, 16000)
+    try:
+        audio_worker_ready = probe_worker()
+    except (OSError, RuntimeError):
+        audio_worker_ready = False
     qr_width = qr_image(QR_PREFIX + "0123456789abcdef" * 2).width
     result = (f"Pocket Input {__version__}; SendInput ABI {ct.sizeof(Input)} bytes; "
               f"DPI aware {dpi}; monitors {len(backend.monitors())}; "
@@ -40,12 +45,12 @@ def _diagnose(destination):
               f"BLE {BleakClientWinRT.__name__}; signing {Ed25519PublicKey.__name__}; "
               f"tray {Icon.__module__}; pairing QR {qr_width}px; "
               f"media {GlobalSystemMediaTransportControlsSessionManager.__name__}; audio {pyaudiowpatch.paInt16}; "
-              f"WASAPI format {ct.sizeof(WaveFormat)} bytes; browser audio page {PAGE.stat().st_size} bytes")
+              f"audio worker ready {audio_worker_ready}; WASAPI format {ct.sizeof(WaveFormat)} bytes; browser audio page {PAGE.stat().st_size} bytes")
     if destination:
         destination.write_text(result + "\n", encoding="utf-8")
     else:
         print(result)
-    return 0
+    return 0 if audio_worker_ready else 4
 
 
 def _configure_logging():
@@ -144,7 +149,15 @@ def main(argv=None):
         return 3
     with instance:
         if not instance.primary:
-            return 0 if options.autostart or instance.request_activation() else 3
+            if options.autostart or instance.request_activation():
+                return 0
+            from .windows_snip import UI_LANGUAGE
+            russian = UI_LANGUAGE() & 0x3ff == 0x19
+            message = ("Pocket Input уже работает. Откройте меню его значка в трее, нажмите «Выйти» "
+                       "и снова запустите эту версию." if russian else
+                       "Pocket Input is already running. Open its tray menu, choose Exit, then launch this version again.")
+            ct.windll.user32.MessageBoxW(None, message, "Pocket Input", 0x40)
+            return 3
         logs = _configure_logging()
         with crash_diagnostics(logs):
             LOG.info("start version=%s launch=%s pid=%d", __version__,
