@@ -4,6 +4,7 @@ import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
 import dev.pocketinput.hid.LinkSnapshot
+import dev.pocketinput.service.PcAudio
 import dev.pocketinput.service.RoutedInput
 import dev.pocketinput.service.WindowsSnippingResult
 import dev.pocketinput.ui.media.ListenOnPhone
@@ -11,7 +12,7 @@ import dev.pocketinput.ui.media.MediaRemote
 import dev.pocketinput.ui.snip.WindowsSnipProgress
 
 @Composable
-internal fun PcMediaPage(transport: RoutedInput?, link: LinkSnapshot, onBack: () -> Unit) {
+internal fun PcMediaPage(transport: RoutedInput?, link: LinkSnapshot, audio: PcAudio?, onBack: () -> Unit) {
     val desktop = transport?.desktop
     val context = LocalContext.current
     MediaRemote(
@@ -28,6 +29,6 @@ internal fun PcMediaPage(transport: RoutedInput?, link: LinkSnapshot, onBack: ()
         },
         snipProgress = { WindowsSnipProgress(transport) },
         onBack = onBack,
-        listening = { ListenOnPhone(desktop) },
+        listening = { ListenOnPhone(audio) },
     )
 }

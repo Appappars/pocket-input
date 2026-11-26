@@ -13,6 +13,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -30,6 +31,7 @@ import dev.pocketinput.service.ControlRoute
 import dev.pocketinput.service.PocketInputService
 import dev.pocketinput.ui.connect.ConnectScreen
 import dev.pocketinput.ui.link.DiagnosticsScreen
+import dev.pocketinput.ui.media.PcAudioOffer
 import dev.pocketinput.ui.pointer.optical.OpticalPointerRoute
 import dev.pocketinput.ui.pointer.rememberPointerCalibration
 import dev.pocketinput.ui.pointer.spatial.SpatialPointerRoute
@@ -51,13 +53,14 @@ class MainActivity : ComponentActivity() {
     private var service: PocketInputService? by mutableStateOf(null)
     private var serviceBound = false
     private var visible = false
-    private var controlActive = false
+    private var controlActive by mutableStateOf(false)
     private var permissionGranted by mutableStateOf(false)
     private var permissionSettingsRequired by mutableStateOf(false)
     private var serviceStartFailed by mutableStateOf(false)
     private var servicePaused by mutableStateOf(false)
     private var showNotificationPermission by mutableStateOf(false)
     private var advertisePermission by mutableStateOf(false)
+    private var audioOpenRequest by mutableIntStateOf(0)
 
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
@@ -96,6 +99,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = SettingsStore(this)
+        if (savedInstanceState == null) requestAudioPage(intent)
 
         setContent {
             var settings by remember { mutableStateOf(store.load()) }
@@ -171,6 +175,13 @@ class MainActivity : ComponentActivity() {
                 if (!connected) {
                     showPointerKeyboard = false
                     ime?.hide()
+                }
+            }
+
+            LaunchedEffect(audioOpenRequest) {
+                if (audioOpenRequest != 0) {
+                    goTo(Screen.MEDIA)
+                    audioOpenRequest = 0
                 }
             }
 
@@ -303,14 +314,24 @@ class MainActivity : ComponentActivity() {
                                 onBack = { goTo(if (settingsFromConnection) Screen.CONNECT else controlScreen) },
                             )
 
-                            Screen.MEDIA -> PcMediaPage(transport, link, onBack = { goTo(controlScreen) })
+                            Screen.MEDIA -> PcMediaPage(transport, link, service?.pcAudio, onBack = { goTo(controlScreen) })
                             Screen.CONNECT -> Unit
                         }
                     }
                     WindowsSnipOverlay(this@MainActivity, transport)
+                    if (controlActive) PcAudioOffer(service?.pcAudio)
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        requestAudioPage(intent)
+    }
+
+    private fun requestAudioPage(intent: Intent?) {
+        if (intent?.action == PocketInputService.ACTION_OPEN_AUDIO) audioOpenRequest++
     }
 
     override fun onStart() {

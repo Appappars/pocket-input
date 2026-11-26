@@ -46,6 +46,7 @@ internal class RoutedInput(context: Context, private val update: (LinkSnapshot) 
     val hasAgentKey get() = agent.hasKey
     val agentPairingInProgress get() = agent.pairingInProgress
     val desktop get() = if (running && route == ControlRoute.AGENT) agent.active(link.sessionId)?.desktop else null
+    val audioDesktop get() = if (running && route == ControlRoute.AGENT) agent.desktop else null
     val snipState get() = agent.snipState
     var tileSnipId by mutableLongStateOf(0L)
         private set

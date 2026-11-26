@@ -17,6 +17,7 @@
          (находка эмулятора, фаза 0). Для type=connectedDevice на API 34 нужен и второй. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
 
     <!-- Notification permission (API 33+) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -59,7 +60,8 @@
         <service
             android:name=".service.PocketInputService"
             android:exported="false"
-            android:foregroundServiceType="connectedDevice" />
+            android:stopWithTask="false"
+            android:foregroundServiceType="connectedDevice|mediaPlayback" />
 
         <service
             android:name=".service.ScreenshotPcTile"

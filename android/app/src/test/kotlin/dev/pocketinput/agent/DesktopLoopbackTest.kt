@@ -1,6 +1,6 @@
 package dev.pocketinput.agent
 
-import dev.pocketinput.ui.media.decodeMuLaw
+import dev.pocketinput.service.decodeMuLaw
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.collect

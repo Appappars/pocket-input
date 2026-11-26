@@ -351,6 +351,8 @@ internal class AgentTransport(
         id != 0L && expected == id
     }
 
+    val desktop get() = session?.desktop
+
     private fun publish(state: LinkState, cause: LinkCause? = null) {
         val info = snapshot
         val events = if (history.state == state && history.cause == cause) history.history else {

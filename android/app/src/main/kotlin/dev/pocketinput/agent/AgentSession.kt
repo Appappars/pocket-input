@@ -230,7 +230,12 @@ internal class AgentSession(
                 if (!awaitsStatus) enable()
             }
             while (!closed.get()) {
-                val frame = AgentWire.readFrame(channel.input, allowSnip = supportsSnip, desktop = snapshot.wireMinor >= AgentWire.DESKTOP_MINOR)
+                val frame = AgentWire.readFrame(
+                    channel.input,
+                    allowSnip = supportsSnip,
+                    desktop = snapshot.wireMinor >= AgentWire.DESKTOP_MINOR,
+                    desktopCommands = snapshot.wireMinor >= AgentWire.DESKTOP_COMMANDS_MINOR,
+                )
                 if (received.accept(frame)) receive(frame)
                 synchronized(state) { lastPacket = clock() }
             }
@@ -320,8 +325,13 @@ internal class AgentSession(
             lastPacket = clock()
         }
         if (value == 1) {
-            desktop?.close()
-            desktop = null
+            if ((reason == 1 || reason == 3) && snapshot.wireMinor >= AgentWire.DESKTOP_COMMANDS_MINOR) {
+                if (desktop == null) openDesktop(-generations.incrementAndGet())
+                desktop?.setAudioOnly(true)
+            } else {
+                desktop?.close()
+                desktop = null
+            }
             snip?.interrupt()
             clearInputs()
             activeDisables = true
@@ -351,11 +361,18 @@ internal class AgentSession(
         lastPacket = clock()
         activeDisables = false
         val id = -generations.incrementAndGet()
-        if (snapshot.medium == AgentWire.RFCOMM && snapshot.wireMinor >= AgentWire.DESKTOP_MINOR) {
-            desktop = DesktopLink(id, snapshot.peer)
-        }
+        if (desktop == null) openDesktop(id)
+        desktop?.setAudioOnly(false)
         queue.releaseInput()
         publish(snapshot.copy(id = id, blocked = null, geometry = null, anchor = null))
+    }
+
+    private fun openDesktop(id: Long) {
+        if (snapshot.medium != AgentWire.RFCOMM || snapshot.wireMinor < AgentWire.DESKTOP_MINOR) return
+        val grantScope = if (snapshot.wireMinor >= AgentWire.DESKTOP_COMMANDS_MINOR) {
+            AgentWire.audioGrantScope(key, channel.address)
+        } else null
+        desktop = DesktopLink(id, snapshot.peer, grantScope)
     }
 
     private fun publish(next: Snapshot) {
