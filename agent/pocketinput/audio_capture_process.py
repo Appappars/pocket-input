@@ -4,10 +4,14 @@ import ctypes
 import multiprocessing
 import os
 import threading
+import time
 from contextlib import contextmanager
 from ctypes import wintypes
 
 from .desktop_audio import NoRenderEndpoint, SAMPLES
+
+
+STARTUP_TIMEOUT = 12
 
 
 class BasicLimits(ctypes.Structure):
@@ -95,7 +99,10 @@ def capture_isolated(emit, cancelled, ready, *, source_changed=None, worker=_nat
             if cancelled():
                 return
             parent.send_bytes(b"G")
+            ready_by = time.monotonic() + STARTUP_TIMEOUT
             while not cancelled():
+                if ready_by is not None and time.monotonic() >= ready_by:
+                    raise OSError("Windows audio worker timed out during startup")
                 if not parent.poll(0.03):
                     if not process.is_alive():
                         raise OSError("Windows audio worker ended")
@@ -107,6 +114,7 @@ def capture_isolated(emit, cancelled, ready, *, source_changed=None, worker=_nat
                 if cancelled():
                     return
                 if message == b"R":
+                    ready_by = None
                     ready()
                 elif message == b"N":
                     raise NoRenderEndpoint()
@@ -139,9 +147,8 @@ def _probe_worker(channel, _owner_pid):
 def probe_worker():
     """Verify the packaged child can launch and load WASAPI without recording."""
     from threading import Event
-    from time import monotonic
     ready = Event()
-    deadline = monotonic() + 8
-    capture_isolated(lambda _: None, lambda: ready.is_set() or monotonic() >= deadline,
+    deadline = time.monotonic() + 8
+    capture_isolated(lambda _: None, lambda: ready.is_set() or time.monotonic() >= deadline,
                      ready.set, worker=_probe_worker)
     return ready.is_set()

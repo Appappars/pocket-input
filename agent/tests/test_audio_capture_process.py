@@ -40,3 +40,14 @@ def test_abnormal_driver_exit_only_ends_this_stream():
     with pytest.raises(OSError, match="worker ended"):
         capture_isolated(lambda _: pytest.fail("unexpected audio"), lambda: False,
                          lambda: pytest.fail("unexpected ready"), worker=crashing_worker)
+
+def stalled_worker(channel, _pid):
+    assert channel.recv_bytes() == b"G"
+    time.sleep(20)
+
+
+def test_stalled_initialization_reports_failure_and_closes_the_worker(monkeypatch):
+    from pocketinput import audio_capture_process as backend
+    monkeypatch.setattr(backend, "STARTUP_TIMEOUT", 0.4)
+    with pytest.raises(OSError, match="timed out during startup"):
+        backend.capture_isolated(lambda _: None, lambda: False, lambda: None, worker=stalled_worker)
