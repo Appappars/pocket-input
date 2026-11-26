@@ -63,12 +63,18 @@ class _Selection:
 
 
 class SnipTransfer:
-    def __init__(self, select, monitors, permitted):
+    def __init__(self, select, monitors, permitted, *, prepare=lambda: True):
         self.select = select
         self.monitors = monitors
         self.permitted = permitted
+        self.prepare = prepare
         self.active = None
         self.worker = None
+
+    @property
+    def selecting(self):
+        job, worker = self.active, self.worker
+        return (job is not None and not job.finished.is_set()) or (worker is not None and worker.is_alive())
 
     @property
     def sending(self):
@@ -95,8 +101,13 @@ class SnipTransfer:
         elif self.active is not None or (self.worker is not None and self.worker.is_alive()):
             writer.send(Kind.SNIP_STATUS, struct.pack("<HB", identity, SnipStatus.BUSY))
         else:
-            selection = self.active = _Selection(identity, time.monotonic())
-            self.worker = threading.Thread(target=self._capture, args=(selection,), name="screen-snip", daemon=True)
+            self.active = _Selection(identity, time.monotonic())
+            self.worker = None
+            self._start_selection()
+
+    def _start_selection(self):
+        if self.worker is None and self.prepare():
+            self.worker = threading.Thread(target=self._capture, args=(self.active,), name="screen-snip", daemon=True)
             self.worker.start()
 
     def cancel(self, identity):
@@ -124,6 +135,8 @@ class SnipTransfer:
         if not selection.finished.is_set():
             if elapsed >= SELECT_SECONDS:
                 self._finish(writer, SnipStatus.CANCELLED)
+            else:
+                self._start_selection()
             return
         image, offset = selection.image, selection.offset
         if image is None:

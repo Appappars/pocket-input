@@ -15,6 +15,12 @@ class DesktopServices:
         audio = self.services.get("audio")
         return audio is not None and audio.awaiting_local.is_set()
 
+    def prepare_snip(self):
+        audio = self.services.get("audio")
+        if audio is not None:
+            audio.cancel_pending_consent()
+        return not self.awaiting_local
+
     def permitted(self):
         return not self.closed and self._permitted()
 

@@ -276,9 +276,16 @@ def session(stream, device, controller, *, confirm_pairing=None, pairing_cancell
         pairing_cancelled = None
     controller.authenticated(device.name, stream.mode)
     lane = controller.lane
-    snip = SnipTransfer(screen_snip, monitors, snip_permitted) if minor >= SNIP_MINOR else None
     read_ready = getattr(stream, "read_ready", None)
     desktop = None
+
+    def prepare_snip():
+        return desktop is None or desktop.prepare_snip()
+
+    def quiet_for_audio_consent():
+        return (snip is None or not snip.selecting) and lane.quiet_for_local_prompt()
+
+    snip = SnipTransfer(screen_snip, monitors, snip_permitted, prepare=prepare_snip) if minor >= SNIP_MINOR else None
     state = None
     cleanup_deadline = None
     now = time.monotonic()
@@ -368,7 +375,7 @@ def session(stream, device, controller, *, confirm_pairing=None, pairing_cancell
                         desktop.close()
                         desktop = None
                     if reason == 0 and minor >= 8:
-                        desktop = DesktopServices(snip_permitted, lane.quiet_for_local_prompt)
+                        desktop = DesktopServices(snip_permitted, quiet_for_audio_consent)
                     state = reason
                     controller.link_state(reason)
                     if caps & CAP_STATUS:
@@ -426,7 +433,7 @@ def session(stream, device, controller, *, confirm_pairing=None, pairing_cancell
                 if not identity:
                     raise ProtocolError(Error.LENGTH, frame.kind)
                 if frame.kind == Kind.SNIP_REQUEST:
-                    snip.request(writer, identity, active=state == 0 and lane.enabled() and not (desktop and desktop.awaiting_local))
+                    snip.request(writer, identity, active=state == 0 and lane.enabled())
                     last_input = last_rx
                 else:
                     snip.cancel(identity)
