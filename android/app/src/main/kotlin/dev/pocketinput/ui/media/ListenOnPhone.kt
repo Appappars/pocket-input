@@ -1,5 +1,6 @@
 package dev.pocketinput.ui.media
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -7,6 +8,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -35,7 +37,21 @@ internal fun ListenOnPhone(audio: PcAudio?) {
         Text(stringResource(R.string.pc_listen_source, peer))
     }
     if (state != null && state.message != 0) {
-        Text(stringResource(state.message), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        Column(
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(stringResource(state.message))
+            state.output?.let { output ->
+                val kind = stringResource(output.label)
+                val label = output.name?.let { stringResource(R.string.pc_audio_output_named, kind, it) } ?: kind
+                Text(
+                    stringResource(R.string.pc_audio_output_current, label),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
     }
     OutlinedButton(
         enabled = peer != null && state?.offer == 0L,

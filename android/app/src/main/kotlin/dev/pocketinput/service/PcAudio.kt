@@ -24,6 +24,7 @@ internal data class PcAudioState(
     val offer: Long = 0,
     val listening: Boolean = false,
     val remembered: Boolean = false,
+    val output: PcAudioOutput? = null,
 )
 
 internal class PcAudio(
@@ -135,7 +136,9 @@ internal class PcAudio(
         mediaForeground = true
         publish(if (next.command == PcAudioWire.START) R.string.pc_listen_wait else R.string.pc_listen_connecting)
         val task = scope.launch(start = CoroutineStart.LAZY) {
-            val result = playback.listen(next.link, next.id, next.command) { publish(it) }
+            val result = playback.listen(next.link, next.id, next.command) { message, output ->
+                if (stream === next) publish(message, output)
+            }
             finish(next, result)
         }
         player = task
@@ -185,8 +188,15 @@ internal class PcAudio(
     private fun remembered(source: DesktopLink?) =
         source?.audioGrantScope?.let { it == preferences.getString(GRANT, null) } == true
 
-    private fun publish(message: Int = state.value.message) {
-        val next = PcAudioState(link?.peer, message, offer?.token ?: 0, stream != null, remembered(link))
+    private fun publish(message: Int = state.value.message, output: PcAudioOutput? = state.value.output) {
+        val next = PcAudioState(
+            peer = link?.peer,
+            message = message,
+            offer = offer?.token ?: 0,
+            listening = stream != null,
+            remembered = remembered(link),
+            output = output.takeIf { stream != null && message == R.string.pc_listen_active },
+        )
         if (state.value != next) {
             state.value = next
             changed(next)

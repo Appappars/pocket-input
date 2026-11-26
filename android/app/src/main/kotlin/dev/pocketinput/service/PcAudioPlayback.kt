@@ -5,6 +5,7 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioFormat
 import android.media.AudioManager
+import android.media.AudioRouting
 import android.media.AudioTrack
 import android.os.SystemClock
 import dev.pocketinput.R
@@ -31,7 +32,7 @@ internal class PcAudioPlayback(context: Context) {
     private val attributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
         .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build()
 
-    suspend fun listen(link: DesktopLink, id: Int, command: Int, notice: (Int) -> Unit): Int = try {
+    suspend fun listen(link: DesktopLink, id: Int, command: Int, notice: (Int, PcAudioOutput?) -> Unit): Int = try {
         play(link, id, command, notice)
     } catch (cancel: CancellationException) {
         throw cancel
@@ -43,7 +44,7 @@ internal class PcAudioPlayback(context: Context) {
         link: DesktopLink,
         id: Int,
         command: Int,
-        notice: (Int) -> Unit,
+        notice: (Int, PcAudioOutput?) -> Unit,
     ): Int = coroutineScope {
         val end = CompletableDeferred<Int>()
         val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
@@ -62,6 +63,11 @@ internal class PcAudioPlayback(context: Context) {
         var nextSignalFrame: Long? = null
         var pendingSince = 0L
         var lastAudible = 0L
+        val routingChanged = AudioRouting.OnRoutingChangedListener { route ->
+            if (route === track && audible && !end.isCompleted) {
+                notice(R.string.pc_listen_active, route.currentPcAudioOutput())
+            }
+        }
 
         fun signal(now: Long) {
             val sample = nextSignalFrame
@@ -75,7 +81,7 @@ internal class PcAudioPlayback(context: Context) {
                         return
                     }
                     audible = true
-                    notice(R.string.pc_listen_active)
+                    notice(R.string.pc_listen_active, track?.currentPcAudioOutput())
                 }
             } else if (sample != null && now - pendingSince > PLAYBACK_TIMEOUT_MS) {
                 end.complete(R.string.pc_listen_failed)
@@ -85,7 +91,7 @@ internal class PcAudioPlayback(context: Context) {
                     return
                 }
                 audible = false
-                notice(R.string.pc_listen_signal)
+                notice(R.string.pc_listen_signal, null)
             }
         }
 
@@ -100,7 +106,7 @@ internal class PcAudioPlayback(context: Context) {
                 }
                 if (frame.payload.size != 3) return@collect
                 when (AgentWire.u8(frame.payload, 2)) {
-                    1 -> if (command == PcAudioWire.START && !sourceChosen) notice(R.string.pc_listen_wait)
+                    1 -> if (command == PcAudioWire.START && !sourceChosen) notice(R.string.pc_listen_wait, null)
                     2, 7 -> {
                         val system = AgentWire.u8(frame.payload, 2) == 2
                         if (sourceChosen && ready == system) return@collect
@@ -110,7 +116,7 @@ internal class PcAudioPlayback(context: Context) {
                         audible = false
                         nextSignalFrame = null
                         while (blocks.tryReceive().isSuccess) Unit
-                        notice(if (system) R.string.pc_listen_signal else R.string.pc_listen_tab)
+                        notice(if (system) R.string.pc_listen_signal else R.string.pc_listen_tab, null)
                     }
                     3 -> end.complete(0)
                     4 -> end.complete(R.string.pc_listen_no_output)
@@ -138,6 +144,7 @@ internal class PcAudioPlayback(context: Context) {
                     }
                     openTrack().also {
                         track = it
+                        runCatching { it.addOnRoutingChangedListener(routingChanged, null) }
                         it.play()
                     }
                 }
@@ -194,6 +201,7 @@ internal class PcAudioPlayback(context: Context) {
             blocks.cancel()
             withContext(NonCancellable) {
                 track?.let {
+                    runCatching { it.removeOnRoutingChangedListener(routingChanged) }
                     runCatching { it.pause() }
                     runCatching { it.flush() }
                 }
