@@ -207,7 +207,7 @@ class MainWindow:
     def _wrap(self, label, parent, margin=0):
         def resize(event):
             length = max(self.px(80), event.width - self.px(margin))
-            if int(label.cget("wraplength")) != length:
+            if label.tk.getint(label.cget("wraplength")) != length:
                 label.configure(wraplength=length)
 
         parent.bind("<Configure>", resize, add="+")

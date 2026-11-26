@@ -2,6 +2,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
 import pytest
@@ -20,7 +21,7 @@ def run_tray_exit(state):
     controller.start_snip.return_value = True
     store = Mock()
     device = Device("Test phone", "12:34:56:78:90:AB", bytes(16))
-    store.load.return_value = Settings((device,), device) if state in ("revoke", "navigation") else Settings()
+    store.load.return_value = Settings((device,), device) if state in ("revoke", "navigation", "updates") else Settings()
     session_type = tray._WindowSession
     icon_factory = tray._tray_icon
     errors = []
@@ -39,9 +40,14 @@ def run_tray_exit(state):
         def __init__(self, *args):
             super().__init__(*args)
             self.test_notices = []
+            self.update_check_after = float("inf")
             self.root.report_callback_exception = lambda _kind, error, _stack: errors.append(error)
             self.root.after(80, self.exercise)
-            self.root.after(4000, self.exit)
+            self.root.after(4000, self.timed_out)
+
+        def timed_out(self):
+            errors.append(TimeoutError("Tray or update did not close the window"))
+            self.exit()
 
         def notify(self, text, page=None):
             self.test_notices.append((text, page))
@@ -56,6 +62,9 @@ def run_tray_exit(state):
         def exercise(self):
             if state == "navigation":
                 self.prepare_navigation()
+                return
+            if state == "updates":
+                self.check_update_controls()
                 return
             self.root.after(40, self.send_exit)
             if state == "diagnostics":
@@ -108,8 +117,30 @@ def run_tray_exit(state):
                 window.nav[page].invoke()
                 assert window.page == page
 
-    with (patch.object(tray, "_WindowSession", TestSession), patch.object(tray, "_tray_icon", make_icon),
+        def check_update_controls(self):
+            window = self.window
+            window.buttons["reconnect"].invoke()
+            controller.reconnect.assert_called_once_with()
+            window.nav["diagnostics"].invoke()
+            assert "check_update" not in window.buttons
+            store.path.with_name("update-key.hex").write_text("00" * 32, encoding="ascii")
+            self.refresh()
+            window.buttons["check_update"].invoke()
+            self.root.after(100, self.install_update)
+
+        def install_update(self):
+            if self.update_busy:
+                self.root.after(30, self.install_update)
+                return
+            controller.check_updates.assert_called_once_with()
+            controller.snapshot.return_value = {"state": "waiting", "update_available": True}
+            self.refresh()
+            self.window.buttons["apply_update"].invoke()
+
+    with (TemporaryDirectory() as folder, patch.object(tray, "_WindowSession", TestSession),
+          patch.object(tray, "_tray_icon", make_icon),
           patch("pocketinput.pairing_dialog.paired_devices", return_value=())):
+        store.path = Path(folder) / "agent.yaml"
         tray.run(controller, store, instance=instance if state == "navigation" else None)
     assert not errors, errors
     controller.close.assert_called_once_with()
@@ -117,10 +148,12 @@ def run_tray_exit(state):
         controller.pause.assert_called_once_with()
     if state == "revoke":
         store.revoke.assert_not_called()
+    if state == "updates":
+        controller.apply_update.assert_called_once_with()
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Requires the Windows tray message loop")
-@pytest.mark.parametrize("state", ["idle", "diagnostics", "pairing", "revoke", "navigation"])
+@pytest.mark.parametrize("state", ["idle", "diagnostics", "pairing", "revoke", "navigation", "updates"])
 def test_exit_ends_native_loop(state):
     path = Path(__file__).resolve()
     result = subprocess.run(

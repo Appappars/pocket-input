@@ -8,10 +8,12 @@ import tempfile
 import unittest
 from contextlib import nullcontext
 from pathlib import Path
+from queue import SimpleQueue
 from unittest.mock import Mock, patch
 from uuid import UUID
 
-from pocketinput import __version__, bluetooth, config, tray
+from pocketinput import bluetooth, config, startup, tray
+from pocketinput.tray_status import summary
 from pocketinput.tray_strings import RUSSIAN
 
 ADDRESS = "12:34:56:78:9A:BC"
@@ -224,12 +226,14 @@ class TrayTests(unittest.TestCase):
     def test_startup_only_checked_for_current_executable(self):
         import winreg
 
-        command = subprocess.list2cmdline([sys.executable])
         with patch.object(winreg, "OpenKey", return_value=nullcontext(None)), patch.object(winreg, "QueryValueEx") as query:
+            query.return_value = (subprocess.list2cmdline([sys.executable]), winreg.REG_SZ)
+            self.assertTrue(startup.is_enabled())
+            command = subprocess.list2cmdline([sys.executable, "--autostart"])
             query.return_value = (command, winreg.REG_SZ)
-            self.assertTrue(tray._startup_enabled())
+            self.assertTrue(startup.is_enabled())
             query.return_value = ('"C:\\Previous Windows agent\\PocketInput-Agent.exe"', winreg.REG_SZ)
-            self.assertFalse(tray._startup_enabled())
+            self.assertFalse(startup.is_enabled())
 
     def test_resume_does_not_clear_windows_lock_and_shortcut_pauses(self):
         controller = Mock()
@@ -246,8 +250,8 @@ class TrayTests(unittest.TestCase):
         controller.pause.assert_called_once_with()
 
     def test_summary_uses_only_session_state_and_numeric_counters(self):
-        result = tray.summary({"state": "active", "mode": "rfcomm", "peer": "Private phone",
-                               "counters": {"frames": 3, "key": "private"}})
+        result = summary({"state": "active", "mode": "rfcomm", "peer": "Private phone",
+                          "counters": {"frames": 3, "key": "private"}})
         self.assertIn("State: Active", result)
         self.assertIn("RFCOMM", result)
         self.assertIn("frames=3", result)
@@ -263,85 +267,58 @@ class TrayTests(unittest.TestCase):
             ("movement_applied", "Windows accepted movement"),
         ):
             with self.subTest(pointer=pointer):
-                self.assertIn(f"Pointer: {expected}", tray.summary({**active, "pointer": pointer}))
+                self.assertIn(f"Pointer: {expected}", summary({**active, "pointer": pointer}))
         self.assertIn("Pointer: Unavailable over BLE",
-                      tray.summary({"state": "active", "mode": "ble", "pointer": "unavailable"}))
-        self.assertIn("Pointer: Input is locked", tray.summary({**active, "locked": True, "pointer": "movement_applied"}))
+                      summary({"state": "active", "mode": "ble", "pointer": "unavailable"}))
+        self.assertIn("Pointer: Input is locked", summary({**active, "locked": True, "pointer": "movement_applied"}))
         self.assertIn("Pointer: No active connection",
-                      tray.summary({"state": "disconnected", "pointer": "movement_applied"}))
-        self.assertIn("Указка: Windows приняла движение", tray.summary(
+                      summary({"state": "disconnected", "pointer": "movement_applied"}))
+        self.assertIn("Указка: Windows приняла движение", summary(
             {**active, "pointer": "movement_applied"}, lambda value: RUSSIAN.get(value, value),
         ))
         recent = {**active, "pointer": "movement_applied", "pointer_motion_age_s": 0.5}
-        self.assertIn("Pointer: Windows accepted movement", tray.summary(recent))
-        self.assertIn("Указка: Последнее движение принято 9 с назад", tray.summary(
+        self.assertIn("Pointer: Windows accepted movement", summary(recent))
+        self.assertIn("Указка: Последнее движение принято 9 с назад", summary(
             {**recent, "pointer_motion_age_s": 9.25}, lambda value: RUSSIAN.get(value, value),
         ))
-        self.assertIn("Pointer: Camera QR code is visible", tray.summary(
+        self.assertIn("Pointer: Camera QR code is visible", summary(
             {**active, "pointer": "calibrating", "pointer_optical": True},
         ))
-        self.assertIn("Pointer: Camera control active. Waiting for movement", tray.summary(
+        self.assertIn("Pointer: Camera control active. Waiting for movement", summary(
             {**active, "pointer": "ready", "pointer_optical": True},
         ))
-        self.assertIn("Pointer: Camera control expired", tray.summary({**active, "pointer": "optical_expired"}))
+        self.assertIn("Pointer: Camera control expired", summary({**active, "pointer": "optical_expired"}))
 
     @unittest.skipUnless(os.name == "nt", "Requires pystray Windows backend")
-    def test_win32_menu_wires_reconnect_updates_and_exit_without_opening_windows(self):
+    def test_win32_menu_queues_open_stop_pause_and_exit(self):
         try:
             import pystray
         except ImportError:
             self.skipTest("pystray not installed")
         controller = Mock()
-        controller.snapshot.return_value = {
-            "state": "active", "mode": "rfcomm", "update_available": True, "pointer": "needs_calibration",
-        }
-        device = config.Device("Phone", ADDRESS, KEY)
-        store = Mock()
-        store.load.return_value = config.Settings((device,), device)
-        folder = tempfile.TemporaryDirectory()
-        self.addCleanup(folder.cleanup)
-        store.path = Path(folder.name) / "agent.yaml"
-        seen = []
-
-        def inspect_menu(icon):
+        snapshot = {"state": "active", "mode": "rfcomm", "audio": {"state": "playing"}}
+        controller.snapshot.return_value = snapshot
+        events = tray._WinEvents(controller)
+        commands = SimpleQueue()
+        with patch.object(pystray.Icon, "_register_class", return_value=1):
+            icon = tray._tray_icon(controller, events, lambda label: label, commands, SimpleQueue())
             icon.refresh()
-            self.assertTrue(icon.title.startswith(f"Pocket Input {__version__}"))
-            version, = (entry for entry in icon.menu if entry.text == f"Pocket Input {__version__}")
-            self.assertFalse(version.enabled)
-            pointer, = (entry for entry in icon.menu if entry.text in (
-                "Pointer: Calibration required", "Указка: Нужна калибровка",
-            ))
-            self.assertFalse(pointer.enabled)
-            with patch.object(icon, "refresh"), patch.object(icon, "notify"), patch.object(icon, "stop") as stop:
-                icon.update_check_after = float("inf")
-                label = "Updates require a release key"
-                unconfigured, = (entry for entry in icon.menu if entry.text in (label, RUSSIAN[label]))
-                self.assertFalse(unconfigured.enabled)
-                self.assertNotIn("Check for updates", [entry.text for entry in icon.menu])
-                store.path.with_name("update-key.hex").write_text("00" * 32, encoding="ascii")
-                seen.extend(entry.text for entry in icon.menu)
-                for english, russian in (("Reconnect", "Переподключить"),
-                                         ("Check for updates", "Проверить обновления"),
-                                         ("Install update", "Установить обновление")):
-                    match, = (entry for entry in icon.menu if entry.text in (english, russian))
-                    self.assertTrue(match.enabled)
-                    match(icon)
-                    icon.on_timer(0, 0)
-                stop.assert_called_once_with()
-                match, = (entry for entry in icon.menu if entry.text in ("Exit", "Выход"))
-                match(icon)
-                self.assertEqual(stop.call_count, 2)
+        self.assertEqual(icon.title, "Pocket Input · Sending sound")
+        entries = {entry.text: entry for entry in icon.menu}
+        self.assertTrue(entries["Open Pocket Input"].default)
+        for label, expected in (("Open Pocket Input", "open"), ("Stop sending sound", "stop_audio"),
+                                ("Pause input", "pause"), ("Exit", "exit")):
+            self.assertTrue(entries[label].enabled)
+            entries[label](icon)
+            self.assertEqual(commands.get_nowait(), expected)
 
-        def launch_inline(*, target, **_kwargs):
-            return Mock(start=target)
-
-        with patch.object(pystray.Icon, "run", inspect_menu), patch.object(tray, "Thread", launch_inline):
-            tray.run(controller, store)
-        controller.reconnect.assert_called_once_with()
-        controller.check_updates.assert_called_once_with()
-        controller.apply_update.assert_called_once_with()
-        controller.close.assert_called_once_with()
-        self.assertTrue(seen)
+        events.session(7, 1)
+        controller.snapshot.return_value = {**snapshot, "state": "locked", "audio": {"state": "request"}}
+        entries = {entry.text: entry for entry in icon.menu}
+        self.assertNotIn("Stop sending sound", entries)
+        self.assertFalse(entries["Allow input"].enabled)
+        controller.unlock.assert_not_called()
+        controller.answer_audio.assert_not_called()
 
 
 if __name__ == "__main__":
