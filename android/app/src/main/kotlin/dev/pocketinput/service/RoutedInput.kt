@@ -281,7 +281,7 @@ internal class RoutedInput(context: Context, private val update: (LinkSnapshot) 
         return if (accepted) WindowsSnippingResult.SHORTCUT_SENT else WindowsSnippingResult.FAILED
     }
 
-    fun requestTileSnip(deliverNotification: Boolean): TileSnipRequest {
+    fun requestTileSnip(deliverNotification: Boolean, desktopId: Int? = null): TileSnipRequest {
         if (!running || route != ControlRoute.AGENT) return TileSnipRequest.NEEDS_AGENT
         if (link.isInputBlocked) return TileSnipRequest.INPUT_BLOCKED
         val sessionId = link.sessionId
@@ -290,7 +290,7 @@ internal class RoutedInput(context: Context, private val update: (LinkSnapshot) 
             return TileSnipRequest.NEEDS_AGENT
         }
         if (isSnipInProgress()) return TileSnipRequest.BUSY
-        if (!connection.requestSnip(sessionId, allowWhileInputDisabled = true)) {
+        if (!connection.requestSnip(sessionId, allowWhileInputDisabled = true, desktopId = desktopId)) {
             return TileSnipRequest.UNAVAILABLE
         }
         if (!deliverNotification) return TileSnipRequest.SHOW_IN_APP

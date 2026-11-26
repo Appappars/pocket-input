@@ -30,7 +30,7 @@ internal class PcAudio(
     context: Context,
     private val setForegroundPlayback: (Boolean) -> Boolean,
     private val changed: (PcAudioState) -> Unit,
-    private val requestSnip: () -> Boolean,
+    private val requestSnip: (Int) -> Boolean,
 ) {
     private data class Offer(val id: Int, val token: Long, val expires: Long)
     private data class Stream(val link: DesktopLink, val id: Int, val command: Int)
@@ -68,7 +68,7 @@ internal class PcAudio(
                             if (offer?.id == id) clearOffer()
                             if (stream?.id == id) stop(R.string.pc_listen_ended, sendControl = false)
                         }
-                        PcAudioWire.SNIP -> if (!requestSnip()) {
+                        PcAudioWire.SNIP -> if (!requestSnip(id)) {
                             next.audioControl(PcAudioWire.SNIP_FAILED, id)
                         }
                     }

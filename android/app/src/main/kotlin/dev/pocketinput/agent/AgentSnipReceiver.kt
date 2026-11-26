@@ -6,6 +6,7 @@ import dev.pocketinput.agent.AgentWire.u8
 import java.io.File
 import java.io.IOException
 import java.io.OutputStream
+import java.util.BitSet
 import java.util.concurrent.atomic.AtomicLong
 
 internal sealed interface SnipState {
@@ -47,10 +48,22 @@ internal class AgentSnipReceiver(
     private var active: Request? = null
     private var lastId = 0
     private var cancelId = 0
+    private val desktopRequests = BitSet()
 
-    fun request(): Boolean = synchronized(state) {
-        if (active != null || lastId == 0xFFFF) return false
-        val entry = Request(ids.incrementAndGet(), ++lastId, clock() + REQUEST_TIMEOUT)
+    fun request(desktopId: Int? = null, desktopCommands: Boolean = false): Boolean = synchronized(state) {
+        if (active != null) return false
+        val wireId = if (desktopId != null) {
+            if (!desktopCommands || desktopId !in PcAudioWire.FIRST_DESKTOP_ID..0xFFFF ||
+                desktopRequests[desktopId]
+            ) return false
+            desktopRequests.set(desktopId)
+            desktopId
+        } else {
+            val maxPhoneId = if (desktopCommands) PcAudioWire.FIRST_DESKTOP_ID - 1 else 0xFFFF
+            if (lastId >= maxPhoneId) return false
+            ++lastId
+        }
+        val entry = Request(ids.incrementAndGet(), wireId, clock() + REQUEST_TIMEOUT)
         active = entry
         report(SnipState.Pending(entry.id))
         true
@@ -97,7 +110,7 @@ internal class AgentSnipReceiver(
             expire()
             val entry = active
             if (entry?.wireId != id) {
-                if (id !in 1..lastId) throw ProtocolException()
+                if (id !in 1..lastId && !desktopRequests[id]) throw ProtocolException()
                 return
             }
             if (!entry.sent) throw ProtocolException()

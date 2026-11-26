@@ -53,7 +53,7 @@ internal class DesktopLink(
                 val id = AgentWire.u16(frame.payload, 1)
                 val action = AgentWire.u8(frame.payload, 0)
                 if (action !in PcAudioWire.OFFER..PcAudioWire.SNIP || id == 0 ||
-                    (action == PcAudioWire.OFFER && id < PcAudioWire.FIRST_DESKTOP_ID) ||
+                    (action != PcAudioWire.CANCEL && id < PcAudioWire.FIRST_DESKTOP_ID) ||
                     !requests.trySend(frame).isSuccess
                 ) throw ProtocolException()
             }

@@ -58,7 +58,8 @@ internal class SnipNotifications(
         }
     }
 
-    fun request() = transport.requestTileSnip(deliverNotification = enabled())
+    fun request(desktopId: Int? = null) =
+        transport.requestTileSnip(deliverNotification = enabled(), desktopId = desktopId)
 
     fun close() = scope.cancel()
 

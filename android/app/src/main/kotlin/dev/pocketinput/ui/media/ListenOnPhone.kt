@@ -55,7 +55,7 @@ internal fun PcAudioOffer(audio: PcAudio?) {
     val state = audio?.status?.collectAsState()?.value ?: return
     val peer = state.peer ?: return
     if (state.offer == 0L) return
-    var rememberGrant by remember(state.offer) { mutableStateOf(false) }
+    var rememberGrant by remember(audio, state.offer) { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = { audio.answer(state.offer, allow = false) },

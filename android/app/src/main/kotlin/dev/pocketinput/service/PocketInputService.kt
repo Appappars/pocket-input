@@ -70,8 +70,8 @@ class PocketInputService : Service() {
         super.onCreate()
         transport = RoutedInput(this, ::linkChanged)
         screenshotNotifications = SnipNotifications(this, transport)
-        pcAudio = PcAudio(this, ::setPlaybackForeground, ::audioChanged) {
-            when (screenshotNotifications.request()) {
+        pcAudio = PcAudio(this, ::setPlaybackForeground, ::audioChanged) { desktopId ->
+            when (screenshotNotifications.request(desktopId)) {
                 TileSnipRequest.STARTED, TileSnipRequest.SHOW_IN_APP -> true
                 else -> false
             }

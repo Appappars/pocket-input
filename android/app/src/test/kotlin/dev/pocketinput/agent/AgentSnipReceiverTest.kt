@@ -210,6 +210,24 @@ class AgentSnipReceiverTest {
     }
 
     @Test
+    fun desktopRequestedSnipUsesTheDesktopIdWithoutChangingPhoneIds() {
+        val receiver = receiver()
+        val desktop = 40001
+        assertFalse(receiver.request(desktopId = desktop))
+        assertTrue(receiver.request(desktopId = desktop, desktopCommands = true))
+        val command = receiver.poll()!!
+        assertEquals(AgentWire.SNIP_REQUEST, command.type)
+        assertEquals(desktop, AgentWire.u16(command.payload, 0))
+        status(receiver, command.payload, 0)
+        status(receiver, command.payload, 0)
+        assertFalse(receiver.request(desktopId = desktop, desktopCommands = true))
+        assertTrue(receiver.request(desktopCommands = true))
+        val local = receiver.poll()!!
+        assertEquals(1, AgentWire.u16(local.payload, 0))
+        status(receiver, local.payload, 0)
+    }
+
+    @Test
     fun staleProgressDoesNotReplaceCancellationOrASecondRequest() {
         val pending = SnipState.Pending(7)
         val receiving = SnipState.Receiving(7)

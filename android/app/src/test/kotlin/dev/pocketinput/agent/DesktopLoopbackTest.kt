@@ -18,7 +18,7 @@ class DesktopLoopbackTest {
         loopback(emptyList(), drive = { drive ->
             drive.withAgent(snip) { agent ->
                 agent.start()
-                val generation = drive.await { it.id != 0L && it.wireMinor == 8 }.id
+                val generation = drive.await { it.id != 0L && it.wireMinor == AgentWire.DESKTOP_COMMANDS_MINOR }.id
                 val link = checkNotNull(agent.desktop)
                 assertEquals(generation, link.sessionId)
                 runBlocking {

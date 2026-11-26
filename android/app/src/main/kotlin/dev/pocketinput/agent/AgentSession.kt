@@ -69,14 +69,16 @@ internal class AgentSession(
 
     val supportsSnip get() = snip != null && channel.medium == AgentWire.RFCOMM &&
         snapshot.wireMinor >= AgentWire.SNIP_MINOR
+    private val desktopCommands get() = snapshot.wireMinor >= AgentWire.DESKTOP_COMMANDS_MINOR
 
     @Volatile var desktop: DesktopLink? = null
         private set
 
-    fun requestSnip(expected: Long, allowWhileInputDisabled: Boolean = false): Boolean = synchronized(state) {
-        supportsSnip && (inputEnabled || allowWhileInputDisabled) && expected != 0L && expected == snapshot.id &&
-            !activeDisables && !closed.get() && snip?.request() == true
-    }
+    fun requestSnip(expected: Long, allowWhileInputDisabled: Boolean = false, desktopId: Int? = null): Boolean =
+        synchronized(state) {
+            supportsSnip && (inputEnabled || allowWhileInputDisabled) && expected != 0L && expected == snapshot.id &&
+                !activeDisables && !closed.get() && snip?.request(desktopId, desktopCommands) == true
+        }
 
     fun cancelSnip(id: Long) { snip?.cancel(id) }
 
@@ -234,7 +236,7 @@ internal class AgentSession(
                     channel.input,
                     allowSnip = supportsSnip,
                     desktop = snapshot.wireMinor >= AgentWire.DESKTOP_MINOR,
-                    desktopCommands = snapshot.wireMinor >= AgentWire.DESKTOP_COMMANDS_MINOR,
+                    desktopCommands = desktopCommands,
                 )
                 if (received.accept(frame)) receive(frame)
                 synchronized(state) { lastPacket = clock() }
@@ -325,7 +327,7 @@ internal class AgentSession(
             lastPacket = clock()
         }
         if (value == 1) {
-            if ((reason == 1 || reason == 3) && snapshot.wireMinor >= AgentWire.DESKTOP_COMMANDS_MINOR) {
+            if (desktopCommands && (reason == 1 || reason == 3)) {
                 if (desktop == null) openDesktop(-generations.incrementAndGet())
                 desktop?.setAudioOnly(true)
             } else {
@@ -369,9 +371,7 @@ internal class AgentSession(
 
     private fun openDesktop(id: Long) {
         if (snapshot.medium != AgentWire.RFCOMM || snapshot.wireMinor < AgentWire.DESKTOP_MINOR) return
-        val grantScope = if (snapshot.wireMinor >= AgentWire.DESKTOP_COMMANDS_MINOR) {
-            AgentWire.audioGrantScope(key, channel.address)
-        } else null
+        val grantScope = if (desktopCommands) AgentWire.audioGrantScope(key, channel.address) else null
         desktop = DesktopLink(id, snapshot.peer, grantScope)
     }
 
