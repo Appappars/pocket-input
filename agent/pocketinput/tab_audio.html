@@ -1,0 +1,406 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Listen to a browser tab · Pocket Input</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --page: #f4f0e8;
+    --ink: #24221d;
+    --muted: #524c42;
+    --line: #a09788;
+    --accent: #78501f;
+    --on-accent: #fffaf2;
+    --error: #982a20;
+    font: 100%/1.55 system-ui, sans-serif;
+    background: var(--page);
+    color: var(--ink);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --page: #212420;
+      --ink: #faf5ec;
+      --muted: #c4c2b7;
+      --line: #989b90;
+      --accent: #f0bd7e;
+      --on-accent: #241a10;
+      --error: #ffb4ab;
+    }
+  }
+  body { margin: 0; }
+  main { max-width: 31rem; margin-inline: auto; padding: clamp(1rem, 6vw, 3rem); }
+  header { display: flex; gap: 1rem; justify-content: space-between; align-items: center; flex-wrap: wrap; }
+  header span { font-weight: 650; }
+  h1 { font-size: clamp(1.8rem, 5vw, 2.5rem); line-height: 1.13; margin-block: 2rem .75rem; }
+  p { margin-block: 0 1.25rem; }
+  #guide { color: var(--muted); }
+  #status { padding-block-start: 1rem; border-block-start: 1px solid var(--line); }
+  #status[data-error="true"] { color: var(--error); }
+  .actions { display: flex; flex-wrap: wrap; gap: .75rem; }
+  button, select {
+    box-sizing: border-box;
+    min-height: 2.75rem;
+    max-width: 100%;
+    padding: .45rem .85rem;
+    font: inherit;
+    border: 1px solid var(--line);
+    border-radius: .5rem;
+    background: var(--page);
+    color: var(--ink);
+  }
+  button:enabled, select { cursor: pointer; }
+  button:disabled { opacity: .55; }
+  button:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  #choose:enabled { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+</style>
+<main>
+  <header>
+    <span>Pocket Input</span>
+    <select id="language" aria-label="Language">
+      <option value="en" lang="en">English</option>
+      <option value="ru" lang="ru">Русский</option>
+    </select>
+  </header>
+  <h1 id="heading">Listen to a browser tab</h1>
+  <p id="guide">Choose a Chrome or Edge tab and turn on Share tab audio in the browser dialog.</p>
+  <p id="status" role="status" aria-live="polite"></p>
+  <div class="actions">
+    <button id="choose" type="button" disabled>Choose a tab</button>
+    <button id="stop" type="button" hidden>Stop sharing</button>
+  </div>
+</main>
+<script>
+  "use strict";
+
+  const translations = {
+    en: {
+      language: "Language",
+      heading: "Listen to a browser tab",
+      guide: "Choose a Chrome or Edge tab and turn on Share tab audio in the browser dialog.",
+      choose: "Choose a tab",
+      stop: "Stop sharing",
+      checking: "Checking the connection to Pocket Input…",
+      ready: "Ready to send tab audio to your phone.",
+      picking: "Choose a browser tab in the sharing dialog.",
+      waiting: "Waiting for audio from the shared tab…",
+      playing: "Sending tab audio to your phone. Leave this page open while listening.",
+      muted: "The browser paused the shared audio. Waiting for it to resume…",
+      stopped: "Tab audio stopped.",
+      unavailable: "Copy this page’s address into a current version of Chrome or Edge.",
+      tokenMissing: "Open a new tab audio link from Pocket Input Agent.",
+      connectionLost: "Connection to Pocket Input ended. Open a new tab audio link from the agent.",
+      cancelled: "Sharing was cancelled or blocked. Choose a tab to try again.",
+      wrongSurface: "Choose a browser tab in the sharing dialog.",
+      noAudio: "The tab did not share audio. Choose it again with Share tab audio enabled.",
+      audioEnded: "The browser stopped sharing the tab’s audio. Choose a tab to resume.",
+      audioFailed: "Couldn’t process the shared audio. Choose a tab to try again.",
+    },
+    ru: {
+      language: "Язык",
+      heading: "Звук вкладки на телефоне",
+      guide: "Выберите вкладку Chrome или Edge и включите «Поделиться звуком вкладки» в окне браузера.",
+      choose: "Выбрать вкладку",
+      stop: "Остановить передачу",
+      checking: "Проверяем связь с Pocket Input…",
+      ready: "Можно передавать звук вкладки на телефон.",
+      picking: "Выберите вкладку в окне браузера.",
+      waiting: "Ждём звук из выбранной вкладки…",
+      playing: "Звук вкладки передаётся на телефон. Оставьте эту страницу открытой.",
+      muted: "Браузер приостановил передачу звука. Ждём возобновления…",
+      stopped: "Передача звука остановлена.",
+      unavailable: "Скопируйте адрес этой страницы в актуальную версию Chrome или Edge.",
+      tokenMissing: "Откройте новую ссылку для передачи звука вкладки из Pocket Input Agent.",
+      connectionLost: "Связь с Pocket Input завершилась. Откройте новую ссылку для передачи звука вкладки из агента.",
+      cancelled: "Передача отменена или заблокирована. Выберите вкладку, чтобы попробовать снова.",
+      wrongSurface: "Выберите вкладку в окне браузера.",
+      noAudio: "Вкладка не передаёт звук. Выберите её снова и включите «Поделиться звуком вкладки».",
+      audioEnded: "Браузер остановил передачу звука вкладки. Выберите вкладку, чтобы продолжить.",
+      audioFailed: "Не удалось обработать звук вкладки. Выберите вкладку, чтобы попробовать снова.",
+    },
+  };
+
+  const ui = Object.fromEntries(
+    ["language", "heading", "guide", "status", "choose", "stop"].map(id => [id, document.getElementById(id)])
+  );
+  ui.language.value = navigator.language.toLowerCase().startsWith("ru") ? "ru" : "en";
+
+  const token = location.hash.slice(1);
+  const supported = window.isSecureContext && navigator.mediaDevices?.getDisplayMedia &&
+    window.AudioContext && "setSinkId" in AudioContext.prototype && window.AudioWorkletNode;
+  if (token && supported) history.replaceState(null, "", location.pathname);
+
+  const sampleRate = 16000;
+  const blockSamples = 1600;
+  const blockBytes = blockSamples * 2;
+  const checkInterval = 1500;
+  const requestTimeout = 4000;
+  const muteTimeout = 5000;
+  const maxBlockAge = 0.3;
+
+  let status = !token ? "tokenMissing" : !supported ? "unavailable" : "checking";
+  let isError = !token || !supported;
+  let pageActive = true;
+  let connected = false;
+  let connectionLost = false;
+  let lastContact = -Infinity;
+  let session = null;
+  let inFlight = null;
+  let checkTimer = null;
+
+  function render() {
+    const language = ui.language.value;
+    const t = translations[language];
+    document.documentElement.lang = language;
+    document.title = t.heading + " · Pocket Input";
+    ui.language.setAttribute("aria-label", t.language);
+    ui.heading.textContent = t.heading;
+    ui.guide.textContent = t.guide;
+    if (ui.status.textContent !== t[status]) ui.status.textContent = t[status];
+    ui.status.dataset.error = String(isError);
+    ui.choose.textContent = t.choose;
+    ui.stop.textContent = t.stop;
+    ui.choose.disabled = !connected || !!session;
+    ui.stop.hidden = !session;
+  }
+
+  function show(next, error = false) {
+    status = next;
+    isError = error;
+    render();
+  }
+
+  function cancelRequest() {
+    if (!inFlight) return;
+    inFlight.cancelled = true;
+    inFlight.controller.abort();
+  }
+
+  function end(next, error = false) {
+    const previous = session;
+    session = null;
+    if (previous) {
+      clearTimeout(previous.muteTimer);
+      previous.stream?.getTracks().forEach(track => track.stop());
+      previous.source?.disconnect();
+      previous.node?.disconnect();
+      previous.node?.port.close();
+      if (previous.context && previous.context.state !== "closed") previous.context.close().catch(() => {});
+      if (inFlight?.owner === previous && inFlight.path === "/audio") cancelRequest();
+    }
+    show(next, error);
+  }
+
+  function grantBlock() {
+    if (pageActive && connected && !inFlight && session?.node && !session.track.muted) {
+      session.node.port.postMessage(true);
+    }
+  }
+
+  async function post(path, body, owner = null) {
+    const controller = new AbortController();
+    const request = { controller, owner, path, cancelled: false };
+    const timeout = setTimeout(() => controller.abort(), requestTimeout);
+    inFlight = request;
+    try {
+      const headers = { "X-Pocket-Token": token };
+      if (path === "/audio") headers["Content-Type"] = "application/octet-stream";
+      const response = await fetch(path, {
+        method: "POST", mode: "cors", credentials: "omit", redirect: "error",
+        cache: "no-store", headers, body, signal: controller.signal,
+      });
+      if (request.cancelled) return;
+      if (response.status !== 204) throw new Error("Unexpected agent response");
+      connected = true;
+      lastContact = performance.now();
+      if (status === "checking") show("ready");
+      if (path === "/audio" && session === owner && !owner.track.muted) show("playing");
+    } catch {
+      if (!request.cancelled) {
+        connected = false;
+        connectionLost = true;
+        clearInterval(checkTimer);
+        end("connectionLost", true);
+      }
+    } finally {
+      clearTimeout(timeout);
+      inFlight = null;
+      grantBlock();
+    }
+  }
+
+  function checkAgent() {
+    if (pageActive && !connectionLost && !inFlight && performance.now() - lastContact >= checkInterval) {
+      void post("/check", "");
+    }
+  }
+
+  const workletSource = `
+    class PocketPcm extends AudioWorkletProcessor {
+      constructor() {
+        super();
+        this.allowed = false;
+        this.offset = 0;
+        this.pcm = new DataView(new ArrayBuffer(${blockBytes}));
+        this.ready = null;
+        this.port.onmessage = ({ data }) => {
+          this.allowed = data === true;
+          if (this.allowed) this.flush();
+          else {
+            this.offset = 0;
+            this.ready = null;
+          }
+        };
+      }
+
+      flush() {
+        if (!this.allowed || !this.ready) return;
+        this.port.postMessage(this.ready, [this.ready.block]);
+        this.allowed = false;
+        this.ready = null;
+      }
+
+      process(inputs) {
+        const mono = inputs[0]?.[0];
+        if (!mono?.length) {
+          this.offset = 0;
+          this.ready = null;
+          return true;
+        }
+        for (const value of mono) {
+          const clipped = Math.max(-1, Math.min(1, value));
+          const scale = clipped < 0 ? 32768 : 32767;
+          this.pcm.setInt16(this.offset, Math.round(clipped * scale), true);
+          this.offset += 2;
+          if (this.offset !== ${blockBytes}) continue;
+          this.ready = { block: this.pcm.buffer, time: currentTime };
+          this.offset = 0;
+          this.pcm = new DataView(new ArrayBuffer(${blockBytes}));
+          this.flush();
+        }
+        return true;
+      }
+    }
+    registerProcessor("pocket-pcm", PocketPcm);
+  `;
+
+  async function configureAudio(owner) {
+    const context = owner.context;
+    const moduleUrl = URL.createObjectURL(new Blob([workletSource], { type: "text/javascript" }));
+    try {
+      await context.audioWorklet.addModule(moduleUrl);
+    } finally {
+      URL.revokeObjectURL(moduleUrl);
+    }
+    if (session !== owner) return;
+    if (context.sampleRate !== sampleRate) throw new Error("Unexpected sample rate");
+
+    owner.source = context.createMediaStreamSource(new MediaStream([owner.track]));
+    owner.node = new AudioWorkletNode(context, "pocket-pcm", {
+      numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1],
+      channelCount: 1, channelCountMode: "explicit", channelInterpretation: "speakers",
+    });
+    owner.node.port.onmessage = ({ data }) => {
+      if (session !== owner || owner.track.muted || inFlight) return;
+      if (context.currentTime - data.time > maxBlockAge) {
+        grantBlock();
+        return;
+      }
+      void post("/audio", data.block, owner);
+    };
+    owner.node.onprocessorerror = () => {
+      if (session === owner) end("audioFailed", true);
+    };
+    owner.source.connect(owner.node);
+    owner.node.connect(context.destination);
+    if (owner.track.muted) onMute(owner);
+    else show("waiting");
+    grantBlock();
+  }
+
+  function onMute(owner) {
+    if (session !== owner) return;
+    clearTimeout(owner.muteTimer);
+    owner.node?.port.postMessage(false);
+    show("muted");
+    owner.muteTimer = setTimeout(() => {
+      if (session === owner && owner.track.muted) end("audioEnded", true);
+    }, muteTimeout);
+  }
+
+  async function chooseTab() {
+    if (!pageActive || !connected || session) return;
+    const owner = { context: null, stream: null, track: null, source: null, node: null, muteTimer: null };
+    session = owner;
+    show("picking");
+    let phase = "picking";
+    try {
+      owner.context = new AudioContext({ sampleRate, sinkId: { type: "none" } });
+      const resume = owner.context.resume().then(() => true, () => false);
+      const stream = await navigator.mediaDevices.getDisplayMedia({
+        video: true,
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+        selfBrowserSurface: "exclude", systemAudio: "exclude",
+        surfaceSwitching: "exclude", monitorTypeSurfaces: "exclude",
+      });
+      const videoTracks = stream.getVideoTracks();
+      const pickedTab = videoTracks[0]?.getSettings().displaySurface === "browser";
+      videoTracks.forEach(track => track.stop());
+      if (session !== owner) {
+        stream.getAudioTracks().forEach(track => track.stop());
+        return;
+      }
+      owner.stream = stream;
+      if (!pickedTab) return end("wrongSurface", true);
+      const [track, ...extraTracks] = stream.getAudioTracks();
+      extraTracks.forEach(extra => extra.stop());
+      if (track?.readyState !== "live") return end("noAudio", true);
+      owner.track = track;
+      phase = "audio";
+      track.addEventListener("ended", () => {
+        if (session === owner) end("audioEnded", true);
+      }, { once: true });
+      track.addEventListener("mute", () => onMute(owner));
+      track.addEventListener("unmute", () => {
+        if (session !== owner) return;
+        clearTimeout(owner.muteTimer);
+        show("waiting");
+        grantBlock();
+      });
+      if (!await resume) throw new Error("Audio context could not start");
+      if (session === owner) await configureAudio(owner);
+    } catch (error) {
+      if (session !== owner) return;
+      const denied = phase === "picking" && ["AbortError", "NotAllowedError"].includes(error?.name);
+      end(denied ? "cancelled" : "audioFailed", true);
+    }
+  }
+
+  function startChecks() {
+    if (!token || !supported || connectionLost) return;
+    checkTimer = setInterval(checkAgent, checkInterval);
+    checkAgent();
+  }
+
+  ui.language.addEventListener("change", render);
+  ui.choose.addEventListener("click", chooseTab);
+  ui.stop.addEventListener("click", () => end("stopped"));
+  window.addEventListener("pagehide", () => {
+    pageActive = false;
+    clearInterval(checkTimer);
+    cancelRequest();
+    if (session) end("stopped");
+  });
+  window.addEventListener("pageshow", event => {
+    if (!event.persisted) return;
+    pageActive = true;
+    connected = false;
+    lastContact = -Infinity;
+    if (token && supported && !connectionLost) show("checking");
+    startChecks();
+  });
+  render();
+  startChecks();
+</script>
+</html>
