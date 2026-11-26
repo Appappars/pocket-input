@@ -1,6 +1,8 @@
 import ctypes as ct
+import struct
 import sys
 from threading import Event as ThreadEvent
+from time import monotonic, sleep
 from types import SimpleNamespace
 
 import pytest
@@ -120,7 +122,7 @@ def test_picker_is_destroyed_before_capture_and_clipboard_contention_preserves_r
     monkeypatch.setattr(snip, "active_monitors", lambda: monitors)
     monkeypatch.setattr(snip, "capture_box", capture_box)
     monkeypatch.setattr(snip, "copy_selection", copy_selection)
-    result = snip.WindowsScreenSnip()(monitors, cancelled.is_set)
+    result = snip.WindowsScreenSnip(snip.select_area)(monitors, cancelled.is_set)
     if clipboard == "cancelled":
         assert result is None and events == ["withdraw", "selection", "destroy"]
     else:
@@ -186,3 +188,44 @@ def test_disconnected_session_does_not_wait_indefinitely_for_previous_picker(mon
         cancelled.set()
         assert worker.wait(2)
     thread.join(1)
+
+
+def _synthetic_selection(_monitors, _cancelled, output):
+    with output:
+        output.send_bytes(struct.pack("<4i", -20, 15, 160, 80))
+
+
+def _failed_selection(_monitors, _cancelled, _output):
+    raise SystemExit(41)
+
+
+def _hung_selection(_monitors, _cancelled, _output):
+    sleep(15)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows isolated picker")
+def test_selection_result_arrives_from_isolated_child_without_screen_capture(monkeypatch):
+    from pocketinput import windows_snip as snip
+
+    monkeypatch.setattr(snip, "_select_in_child", _synthetic_selection)
+    assert snip.select_in_process([], lambda: False) == (-20, 15, 160, 80)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows isolated picker")
+def test_selector_failure_does_not_abort_the_agent(monkeypatch, caplog):
+    from pocketinput import windows_snip as snip
+
+    monkeypatch.setattr(snip, "_select_in_child", _failed_selection)
+    with pytest.raises(OSError, match="ended without a result"):
+        snip.select_in_process([], lambda: False)
+    assert "screen_selector_failed exit=41" in caplog.text
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows isolated picker")
+def test_cancel_ends_unresponsive_child_without_capture(monkeypatch):
+    from pocketinput import windows_snip as snip
+
+    monkeypatch.setattr(snip, "_select_in_child", _hung_selection)
+    deadline = monotonic() + 0.25
+    assert snip.select_in_process([], lambda: monotonic() >= deadline) is None
+    assert monotonic() < deadline + 5

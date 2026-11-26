@@ -2,6 +2,8 @@
 
 import ctypes as ct
 import logging
+import multiprocessing
+import struct
 import threading
 import tkinter as tk
 from ctypes import wintypes as wt
@@ -11,7 +13,7 @@ from PIL import Image
 from .injector import InjectionFailure
 from .screen_snip import fit_size
 from .windisplay import active_monitors
-from .wininput import FOREGROUND, BitmapHeader, api, kernel32, user32
+from .wininput import FOREGROUND, BitmapHeader, api, enable_dpi, kernel32, user32
 from .windows_snip_clipboard import copy_selection
 
 GDI = ct.WinDLL("gdi32", use_last_error=True)
@@ -255,9 +257,68 @@ class AreaSelector:
         return self.box
 
 
+def select_area(monitors, cancelled):
+    root = tk.Tk()
+    root.withdraw()
+    try:
+        return AreaSelector(root, monitors, cancelled).select()
+    finally:
+        root.__dict__.pop("report_callback_exception", None)
+        root.destroy()
+
+
+_SELECTION_BOX = struct.Struct("<4i")
+
+
+def _select_in_child(monitors, cancelled, output):
+    with output:
+        enable_dpi()
+        if cancelled.is_set():
+            return
+        box = select_area(monitors, cancelled.is_set)
+        output.send_bytes(_SELECTION_BOX.pack(*box) if box is not None else b"")
+
+
+def select_in_process(monitors, cancelled):
+    # An abort inside Tcl must stay in the process that owns the selector.
+    context = multiprocessing.get_context("spawn")
+    stop = context.Event()
+    receiver, sender = context.Pipe(duplex=False)
+    with receiver, sender:
+        worker = context.Process(target=_select_in_child, args=(monitors, stop, sender),
+                                 daemon=True, name="Pocket Input screen selector")
+        try:
+            worker.start()
+            sender.close()
+            while not cancelled():
+                if receiver.poll(0.04):
+                    try:
+                        result = receiver.recv_bytes(_SELECTION_BOX.size)
+                    except (EOFError, OSError):
+                        break
+                    return _SELECTION_BOX.unpack(result) if result else None
+                if worker.exitcode is not None:
+                    break
+            if not cancelled():
+                worker.join(timeout=0.5)
+                LOG.warning("screen_selector_failed exit=%s", worker.exitcode)
+                raise OSError("Screen selector ended without a result")
+            return None
+        finally:
+            if worker.pid is not None:
+                stop.set()
+                worker.join(timeout=0.5)
+                if worker.is_alive():
+                    worker.terminate()
+                    worker.join(timeout=1)
+            if not worker.is_alive():
+                worker.close()
+
+
 class WindowsScreenSnip:
-    def __init__(self):
+    def __init__(self, select=select_in_process):
         self.selector = threading.Lock()
+        self.select = select
 
     def __call__(self, monitors, cancelled):
         while not self.selector.acquire(timeout=0.05):
@@ -266,13 +327,7 @@ class WindowsScreenSnip:
         try:
             if cancelled():
                 return None
-            root = tk.Tk()
-            root.withdraw()
-            try:
-                box = AreaSelector(root, monitors, cancelled).select()
-            finally:
-                root.__dict__.pop("report_callback_exception", None)
-                root.destroy()
+            box = self.select(monitors, cancelled)
             if box is None or cancelled():
                 return None
             if FLUSH_COMPOSITOR() != 0:
