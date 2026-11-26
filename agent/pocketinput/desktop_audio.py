@@ -124,6 +124,7 @@ class DesktopAudio:
         self.capture = capture
         self.clock = clock
         self.quiet = quiet
+        self.consent_lock = threading.Lock()
         self.awaiting_local = threading.Event()
         self.stop = threading.Event()
         self.worker = None
@@ -155,6 +156,13 @@ class DesktopAudio:
                 self.stop.set()
             elif not self.stop.is_set() and self.clock() < self.deadline:
                 self.deadline = self.clock() + LEASE_SECONDS
+
+    def cancel_pending_consent(self):
+        with self.consent_lock:
+            if self.awaiting_local.is_set():
+                self.stop.set()
+                return True
+            return False
 
     def _status(self, identity, value):
         try:
@@ -196,11 +204,12 @@ class DesktopAudio:
                 stop.set()
         def accept():
             nonlocal source, outcome
-            if source is None and not cancelled():
-                outcome = STOPPED
-                self.awaiting_local.clear()
-                source = threading.Thread(target=stream, daemon=True, name="WASAPI loopback")
-                source.start()
+            with self.consent_lock:
+                if source is None and not cancelled():
+                    outcome = STOPPED
+                    self.awaiting_local.clear()
+                    source = threading.Thread(target=stream, daemon=True, name="WASAPI loopback")
+                    source.start()
         self._status(identity, WAITING)
         try:
             if not cancelled() and self.quiet():
