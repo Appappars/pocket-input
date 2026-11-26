@@ -4,6 +4,8 @@
     <string name="pc_listen">Listen to PC audio on phone</string>
     <string name="pc_listen_stop">Stop listening</string>
     <string name="pc_listen_wait">Allow audio playback on your PC.</string>
+    <string name="pc_listen_signal">Waiting for PC audio. Play a video with sound. If it stays silent, click “Choose browser tab” on your PC.</string>
+    <string name="pc_listen_tab">Click “Choose browser tab” in the Pocket Input window on your PC.</string>
     <string name="pc_listen_active">PC audio is playing on this phone.</string>
     <string name="pc_listen_failed">Could not play PC audio.</string>
     <string name="pc_listen_no_output">Windows has no active audio output to stream.</string>

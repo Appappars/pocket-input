@@ -65,7 +65,7 @@ internal fun ListenOnPhone(link: DesktopLink?) {
             if (request == id) request = 0
         }
     }
-    if (message != 0 && (request != 0 || message != R.string.pc_listen_wait && message != R.string.pc_listen_active))
+    if (message != 0 && (request != 0 || message !in listOf(R.string.pc_listen_wait, R.string.pc_listen_active, R.string.pc_listen_signal, R.string.pc_listen_tab)))
         Text(stringResource(message))
     OutlinedButton(enabled = connected, onClick = {
         if (request != 0) request = 0 else {
@@ -88,26 +88,44 @@ private suspend fun listen(link: DesktopLink, id: Int, context: Context, notice:
     val events = link.incoming.filter { it.type in STATUS..AUDIO && it.payload.size >= 3 && AgentWire.u16(it.payload, 0) == id }
     var track: AudioTrack? = null
     var focused = false
+    var consented = false
+    var streamReady = false
+    var sourceGeneration = 0
+    var audible = false
+    var lastSignal = 0L
+    fun startPlayback(): AudioTrack {
+        focused = manager.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        check(focused)
+        val format = AudioFormat.Builder().setSampleRate(RATE).setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build()
+        val minimum = AudioTrack.getMinBufferSize(RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        val output = AudioTrack.Builder().setAudioAttributes(attributes).setAudioFormat(format)
+            .setBufferSizeInBytes(maxOf(1920, minimum)).setTransferMode(AudioTrack.MODE_STREAM).build()
+        track = output
+        output.play()
+        return output
+    }
     val statusJob = launch(start = CoroutineStart.UNDISPATCHED) {
         events.filter { it.type == STATUS && it.payload.size == 3 }.collect {
             when (AgentWire.u8(it.payload, 2)) {
                 1 -> notice(R.string.pc_listen_wait)
-                2 -> if (track == null) {
-                    try {
-                        focused = manager.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
-                        check(focused)
-                        val format = AudioFormat.Builder().setSampleRate(RATE).setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build()
-                        track = AudioTrack.Builder().setAudioAttributes(attributes).setAudioFormat(format)
-                            .setBufferSizeInBytes(maxOf(1920, AudioTrack.getMinBufferSize(RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)))
-                            .setTransferMode(AudioTrack.MODE_STREAM).build()
-                        track?.play()
-                        notice(R.string.pc_listen_active)
-                    } catch (_: RuntimeException) { done.complete(R.string.pc_listen_failed) }
+                2 -> {
+                    sourceGeneration++
+                    consented = true
+                    audible = false
+                    streamReady = true
+                    notice(R.string.pc_listen_signal)
                 }
                 3 -> done.complete(0)
                 4 -> done.complete(R.string.pc_listen_no_output)
                 5 -> done.complete(R.string.pc_listen_declined)
+                7 -> {
+                    sourceGeneration++
+                    consented = true
+                    streamReady = false
+                    audible = false
+                    notice(R.string.pc_listen_tab)
+                }
                 else -> done.complete(R.string.pc_listen_failed)
             }
         }
@@ -115,21 +133,44 @@ private suspend fun listen(link: DesktopLink, id: Int, context: Context, notice:
     val playback = launch(start = CoroutineStart.UNDISPATCHED) {
         var previous = -1
         events.filter { it.type == AUDIO && it.payload.size == 164 }.buffer(12, kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST).collect {
-            val output = track ?: return@collect
+            if (!streamReady || done.isCompleted) return@collect
             val sequence = AgentWire.u16(it.payload, 2)
             if (sequence == previous) return@collect
             previous = sequence
             val pcm = ShortArray(160) { index -> decodeMuLaw(it.payload[index + 4]) }
-            val count = withContext(Dispatchers.IO) { output.write(pcm, 0, pcm.size, AudioTrack.WRITE_BLOCKING) }
-            if (count < 0) done.complete(R.string.pc_listen_failed)
+            val generation = sourceGeneration
+            val starting = track == null
+            val hasSignal = pcm.any { it !in -32..32 }
+            if (starting && !hasSignal) return@collect
+            val output = track ?: startPlayback()
+            val written = withContext(Dispatchers.IO) {
+                var offset = 0
+                while (offset < pcm.size && isActive) {
+                    val count = output.write(pcm, offset, pcm.size - offset, AudioTrack.WRITE_BLOCKING)
+                    if (count <= 0) break
+                    offset += count
+                }
+                offset
+            }
+            if (written != pcm.size) done.complete(R.string.pc_listen_failed)
+            else if (hasSignal && streamReady && generation == sourceGeneration && !done.isCompleted) {
+                lastSignal = android.os.SystemClock.elapsedRealtime()
+                if (!audible) notice(R.string.pc_listen_active)
+                audible = true
+            }
         }
     }
     val lease = launch {
         val started = android.os.SystemClock.elapsedRealtime()
         while (isActive) {
             delay(1500)
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (audible && now - lastSignal > 2500) {
+                audible = false
+                notice(R.string.pc_listen_signal)
+            }
             if (focusLost.isCompleted || !link.connected.value || !link.control(2, id) ||
-                track == null && android.os.SystemClock.elapsedRealtime() - started > 60_000) {
+                !consented && now - started > 60_000) {
                 done.complete(R.string.pc_listen_ended)
                 break
             }

@@ -4,6 +4,8 @@
     <string name="pc_listen">Слушать звук ПК на телефоне</string>
     <string name="pc_listen_stop">Остановить прослушивание</string>
     <string name="pc_listen_wait">Разрешите передачу звука на компьютере.</string>
+    <string name="pc_listen_signal">Ждём звук ПК. Включите видео со звуком. Если звука нет, нажмите «Выбрать вкладку браузера» на компьютере.</string>
+    <string name="pc_listen_tab">На ПК нажмите «Выбрать вкладку браузера» в окне Pocket Input.</string>
     <string name="pc_listen_active">Звук ПК воспроизводится на телефоне.</string>
     <string name="pc_listen_failed">Не удалось воспроизвести звук ПК.</string>
     <string name="pc_listen_no_output">В Windows нет активного аудиовыхода для передачи звука.</string>
