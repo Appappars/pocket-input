@@ -14,7 +14,7 @@ def _audio_panel(view, audio, peer, *, overview=False):
                 else "The phone will hear the sound of games, music, and browsers playing in Windows.")
     start = ("Send sound", "start_audio", {"accent": True, "enabled": bool(audio.get("can_start"))})
     output = ("Check output", "sound_settings", {})
-    tab = ("Choose a browser tab…", "tab_audio", {})
+    tab = ("Choose a tab", "tab_audio", {"accent": True})
     stop = ("Stop sending sound", "stop_audio", {"accent": True})
     if state == "request" and type(request_id := audio.get("request_id")) is int:
         view._card(view._format("{name} is asking for computer sound", name=peer),
@@ -24,28 +24,24 @@ def _audio_panel(view, audio, peer, *, overview=False):
     elif state == "offered":
         view._card(view._format("Confirm on {name}", name=peer),
                    "Allow sound playback in Pocket Input on the phone.", ("Cancel request", "stop_audio", {}))
+    elif state == "no_output" or (state == "waiting_signal" and audio.get("default_missing")):
+        title = "Windows has no default audio output" if audio.get("default_missing") else "Windows sound is unavailable"
+        buttons = [tab] if audio.get("can_open_tab_audio") else []
+        buttons.append(("Sound for all apps", "output_setup", {}))
+        if audio.get("can_stop"):
+            buttons.append(("Cancel", "stop_audio", {}))
+        detail = ("The browser did not open. Try again or use Sound for all apps." if audio.get("tab_open_failed")
+                  else "For YouTube, share the video tab with audio. For games or several apps, set up a Windows output.")
+        view._card(title, detail, *buttons)
     elif state == "waiting_signal":
         detail = ("Start playback in an app and check that it uses the default Windows output." if endpoint
                   else "Start playback in a Windows app and check its volume.")
-        if audio.get("default_missing"):
-            detail = ("Windows has no default audio output. Connect headphones or a monitor with audio, "
-                      "or select an installed device in Windows sound settings.")
         view._card("Connected · waiting for sound", detail, stop, output)
     elif state == "playing":
         view._card(view._format("Sound is playing on {name}", name=peer),
-                   "Windows keeps playing on its local output.", stop)
+                   "Connect your headphones to the phone. Adjust media volume on the phone.", stop)
     elif state == "phone_not_playing":
         view._card("The phone hasn’t started playback", "Check the volume and the audio notification on the phone.", stop)
-    elif state == "no_output":
-        endpoint = display_text(audio.get("endpoint") or "")
-        title = (view._format("Audio output is unavailable · {name}", name=endpoint)
-                 if endpoint else "Windows has no available audio output")
-        buttons = (output,)
-        if audio.get("can_stop") or audio.get("can_open_tab_audio"):
-            buttons = (stop, output)
-        elif audio.get("can_start"):
-            buttons = (start, output)
-        view._card(title, "Connect a playback device or change the default output in Windows.", *buttons, alert=True)
     elif state == "declined":
         view._card("Request declined", "You can request a new session when the phone is ready.", start)
     elif state == "failed":
@@ -56,8 +52,9 @@ def _audio_panel(view, audio, peer, *, overview=False):
         view._row("play", "Computer sound", "Games, music, and browser tabs", start)
     else:
         view._card("Computer sound", coverage, start)
-    if not overview and state in ("no_output", "waiting_signal", "phone_not_playing") and audio.get("can_open_tab_audio"):
-        view._row("play", "Sound from one browser tab", "", tab)
+    if not overview and state in ("waiting_signal", "phone_not_playing") and not audio.get("default_missing") and audio.get("can_open_tab_audio"):
+        view._row("play", "Sound from one browser tab",
+                  "The browser did not open. Try again or use Sound for all apps." if audio.get("tab_open_failed") else "", tab)
 
 def _availability(view, label):
     selected = view.settings.selected if view.settings else None
@@ -114,11 +111,27 @@ def audio_page(view, peer, connection, connected):
     title, detail = names.get(source, ("All Windows sound", "Games, music, and browser tabs"))
     view._heading("Source and receiver")
     view._row("monitor", title, detail)
-    view._row("link", peer, "Playback on the phone")
+    view._row("link", peer, "Phone speaker or headphones connected to the phone")
     view.section_gap()
     _audio_panel(view, audio, peer)
-    view._row("settings", "Output on this computer", "Choose the playback device or check an app’s volume in Windows.",
-              ("Windows sound settings", "sound_settings", {}))
+    if audio.get("state") != "no_output" and not audio.get("default_missing"):
+        view._row("settings", "Output on this computer", "Choose an existing output or set up a virtual one.",
+                  ("Set up output", "output_setup", {}))
+
+
+def output_setup(view, *_):
+    view._card("Choose the Windows output", "If a playback device is already available, select it as the default in Windows.",
+               ("Windows sound settings", "sound_settings", {}))
+    view._card("Use this PC without speakers", "VB-CABLE adds a virtual playback device for games and browsers. "
+               "Windows will ask for administrator permission. Restart the PC after installation.",
+               ("Open VB-CABLE setup", "install_output", {"accent": True, "enabled": not view.extra["setup_running"]}),
+               ("VB-Audio website", "vb_site", {}))
+    if view.extra.get("setup_message"):
+        view._card(view.extra["setup_message"], "")
+    view._card("Listen on the phone", "With VB-CABLE, choose CABLE Input under Output in Windows. "
+               "Start a new sound session in Pocket Input and play the video or game. Connect your headphones to the phone.",
+               ("Back to sound", "show_audio", {}))
+    view._row("", "VB-CABLE · VB-Audio", "VB-CABLE is donationware. You can support its developer at vb-cable.com.")
 
 def phones(view, _peer, connection, connected):
     if not view.settings or not view.settings.devices:
@@ -190,5 +203,6 @@ def diagnostics(view, _peer, connection, _connected):
         view._row("settings", "Updates require a release key", "")
 
 PAGE_RENDERERS = {
-    "overview": overview, "audio": audio_page, "phones": phones, "settings": settings, "diagnostics": diagnostics,
+    "overview": overview, "audio": audio_page, "output_setup": output_setup,
+    "phones": phones, "settings": settings, "diagnostics": diagnostics,
 }

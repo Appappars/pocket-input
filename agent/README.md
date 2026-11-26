@@ -6,6 +6,10 @@ The app uses secure RFCOMM by default. BLE GATT is available for keyboard and tr
 
 Use **Pause input** or **Ctrl+Alt+Pause** to stop input from Windows. A manual pause or idle timeout releases held inputs. An active audio stream using protocol 1.9 can continue. Locking Windows stops the stream and suspends remote control until you allow input again.
 
+To listen to PC sound, connect the headphones to the phone and choose **Send sound** in Pocket Input. When Windows has no playback device, **Choose a tab** can capture a video directly in Chrome or Edge. Open the video in the same browser profile and enable tab audio in the sharing dialog.
+
+For games and several apps on a PC without a playback device, open **Sound for all apps**. Its optional, interactive VB-CABLE installer adds a virtual Windows output. After installation, restart Windows, select **CABLE Input** as the default playback device and start a new sound session. The agent includes the original VB-CABLE package from VB-Audio. VB-CABLE is donationware and users can support its developer. [VB-Audio product page](https://vb-audio.com/Cable/) · [Licensing and distribution](https://vb-audio.com/Services/licensing.htm)
+
 Unicode and Auto send UTF-16 through Windows SendInput. If a specific application expects paste, select **Clipboard** in Settings before typing. The agent temporarily stages text, checks the foreground window and restores the previous clipboard if Windows still reports the same clipboard sequence. Clipboard contents that cannot be preserved cause the paste to be declined.
 
 The pointer uses RFCOMM. Aim at the four Windows markers and then check the center. With Android 0.5.4 and agent 0.1.10, open **Pointer settings**, select another monitor and calibrate it from the same position. **All calibrated monitors** lets the pointer cross between them. Changing the desktop layout or starting a new session requires calibration. Use **Recenter pointer** on the selected monitor after changing position.

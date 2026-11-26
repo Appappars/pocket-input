@@ -10,9 +10,10 @@ from pathlib import Path
 from .display_layout import Monitor
 from .injector import InjectionFailure
 from .optical_marker import optical_image
+from .protocol import Kind
 from .windisplay import active_monitors
+from .wininput_events import DWORD_PTR, Input, native
 
-DWORD_PTR = ct.c_size_t
 LRESULT = ct.c_ssize_t
 user32 = ct.WinDLL("user32", use_last_error=True)
 kernel32 = ct.WinDLL("kernel32", use_last_error=True)
@@ -25,28 +26,16 @@ def api(library, name, result, *arguments):
     return function
 
 
-class Mouse(ct.Structure):
-    _fields_ = [("dx", wt.LONG), ("dy", wt.LONG), ("data", wt.DWORD),
-                ("flags", wt.DWORD), ("time", wt.DWORD), ("extra", DWORD_PTR)]
-
-
-class Key(ct.Structure):
-    _fields_ = [("virtual", wt.WORD), ("scan", wt.WORD), ("flags", wt.DWORD),
-                ("time", wt.DWORD), ("extra", DWORD_PTR)]
-
-
-class InputValue(ct.Union):
-    _fields_ = [("mouse", Mouse), ("key", Key)]
-
-
-class Input(ct.Structure):
-    _anonymous_ = ("value",)
-    _fields_ = [("type", wt.DWORD), ("value", InputValue)]
+class GuiThreadInfo(ct.Structure):
+    _fields_ = [("size", wt.DWORD), ("flags", wt.DWORD), ("active", wt.HWND), ("focus", wt.HWND),
+                ("capture", wt.HWND), ("menu_owner", wt.HWND), ("move_size", wt.HWND),
+                ("caret", wt.HWND), ("caret_rect", wt.RECT)]
 
 
 SEND = api(user32, "SendInput", wt.UINT, wt.UINT, ct.POINTER(Input), ct.c_int)
 FOREGROUND = api(user32, "GetForegroundWindow", wt.HWND)
 WINDOW_PROCESS = api(user32, "GetWindowThreadProcessId", wt.DWORD, wt.HWND, ct.POINTER(wt.DWORD))
+GUI_THREAD_INFO = api(user32, "GetGUIThreadInfo", wt.BOOL, wt.DWORD, ct.POINTER(GuiThreadInfo))
 CURSOR = api(user32, "GetCursorPos", wt.BOOL, ct.POINTER(wt.POINT))
 WINDOW_AT = api(user32, "WindowFromPoint", wt.HWND, wt.POINT)
 OPEN_DESKTOP = api(user32, "OpenInputDesktop", wt.HANDLE, wt.DWORD, wt.BOOL, wt.DWORD)
@@ -59,33 +48,6 @@ DESTROY = api(user32, "DestroyWindow", wt.BOOL, wt.HWND)
 def enable_dpi() -> bool:
     set_dpi = api(user32, "SetProcessDpiAwarenessContext", wt.BOOL, wt.HANDLE)
     return bool(set_dpi(ct.c_void_p(-4)))
-
-
-def native(event) -> Input:
-    item = Input()
-    if event.kind in {"scan", "vk", "unicode"}:
-        item.type = 1
-        flags = 0 if event.y else 2
-        virtual = event.x if event.kind == "vk" else 0
-        scan = event.x if event.kind == "unicode" else (event.x & 0xFF if event.kind == "scan" else 0)
-        if event.kind == "scan":
-            flags |= 8 | int(event.x > 0xFF)
-        elif event.kind == "unicode":
-            flags |= 4
-        item.key = Key(virtual, scan, flags, 0, 0)
-    else:
-        dx = dy = data = 0
-        if event.kind in {"move", "absolute"}:
-            dx, dy = event.x, event.y
-            flags = 0xC001 if event.kind == "absolute" else 1
-        elif event.kind == "button":
-            flags = (2, 8, 32, 128, 128)[event.x] << (0 if event.y else 1)
-            data = event.x - 2 if event.x >= 3 else 0
-        else:
-            flags = 0x0800 if event.kind == "wheel" else 0x1000
-            data = event.x & 0xFFFFFFFF
-        item.mouse = Mouse(dx, dy, data, flags, 0, 0)
-    return item
 
 
 class WindowsInput:
@@ -105,14 +67,34 @@ class WindowsInput:
         finally:
             CLOSE_DESKTOP(desktop)
 
-    def targets_agent(self, mouse):
-        def owned(hwnd):
+    def targets_agent(self, kind: Kind, *, needs_external_focus: bool = False, dragging: bool = False) -> bool:
+        def process_id(hwnd):
             pid = wt.DWORD()
-            return bool(hwnd and WINDOW_PROCESS(hwnd, ct.byref(pid)) and pid.value == os.getpid())
-        if owned(FOREGROUND()):
+            if hwnd and WINDOW_PROCESS(hwnd, ct.byref(pid)) and pid.value:
+                return pid.value
+            return None
+
+        agent_pid = os.getpid()
+        foreground_pid = process_id(FOREGROUND())
+        agent_in_foreground = foreground_pid == agent_pid
+        if kind not in (Kind.BUTTON, Kind.WHEEL):
+            return agent_in_foreground
+        if kind == Kind.BUTTON and not needs_external_focus:
+            info = GuiThreadInfo(ct.sizeof(GuiThreadInfo))
+            if GUI_THREAD_INFO(0, ct.byref(info)):
+                if any(hwnd and process_id(hwnd) in (None, agent_pid)
+                       for hwnd in (info.capture, info.menu_owner, info.move_size)):
+                    return True
+                if dragging and info.capture:
+                    return False
+            elif agent_in_foreground:
+                return True
+        elif agent_in_foreground or (needs_external_focus and foreground_pid is None):
             return True
         point = wt.POINT()
-        return bool(mouse and CURSOR(ct.byref(point)) and owned(WINDOW_AT(point)))
+        target = WINDOW_AT(point) if CURSOR(ct.byref(point)) else None
+        target_pid = process_id(target)
+        return agent_in_foreground if target_pid is None else target_pid == agent_pid
 
     def send(self, events) -> int:
         payload = (Input * len(events))(*(native(event) for event in events))

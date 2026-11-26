@@ -50,6 +50,49 @@ def test_missing_windows_audio_prompts_for_a_browser_tab_after_consent():
     status(service, STOPPED)
 
 
+def test_missing_default_offers_a_tab_until_native_audio_contains_signal(monkeypatch):
+    from pocketinput import audio_capture_process
+
+    waiting, signal, delivered = (threading.Event() for _ in range(3))
+    sources = []
+    silent = bytes([127, 255]) * 80
+    audible = bytes([34]) * 160
+
+    def capture(emit, cancelled, ready, *, source_changed):
+        source_changed("system", "", True)
+        ready()
+        emit(silent)
+        waiting.set()
+        if signal.wait(1) and not cancelled():
+            emit(audible)
+            delivered.set()
+        while not cancelled():
+            time.sleep(0.002)
+
+    def consent(cancelled, allow):
+        allow()
+        while not cancelled():
+            time.sleep(0.002)
+
+    monkeypatch.setattr(audio_capture_process, "capture_isolated", capture)
+    service = DesktopAudio(lambda: True, consent=consent, source_changed=lambda *data: sources.append(data))
+    command(service, START)
+    try:
+        assert waiting.wait(1)
+        status(service, WAITING)
+        status(service, CHOOSE_TAB)
+        assert sources == [("system", "", True)]
+        assert service.poll() is None
+        signal.set()
+        assert delivered.wait(1)
+        status(service, PLAYING)
+        assert service.poll() == (AUDIO, struct.pack("<HH", 123, 0) + audible)
+    finally:
+        command(service, STOP)
+        service.worker.join(2)
+    status(service, STOPPED)
+
+
 @pytest.mark.parametrize("end", ["stop", "lost_lease", "session_closed", "locked"])
 def test_audio_ends_on_stop_or_lost_permission(end):
     now = [100.0]
@@ -166,6 +209,25 @@ def test_render_fallback_is_only_opened_for_an_unsupported_live_request(opened, 
     else:
         run()
     assert len(attempted) == expected
+
+
+@pytest.mark.parametrize("missing", [True, False])
+def test_unavailable_loopback_reports_only_a_confirmed_missing_default(monkeypatch, missing):
+    from pocketinput import desktop_media_volume
+
+    sources = []
+
+    def unavailable(*_):
+        raise OSError("Process loopback unavailable")
+
+    def no_loopback(*_):
+        raise NoRenderEndpoint
+
+    monkeypatch.setattr(desktop_media_volume, "get_render_source", lambda: ("", missing))
+    with pytest.raises(NoRenderEndpoint):
+        capture_output(None, lambda: False, pytest.fail, mix=unavailable, endpoint=no_loopback,
+                       source_changed=lambda *data: sources.append(data))
+    assert sources == ([("endpoint", "", True)] if missing else [])
 
 
 def test_browser_tab_takes_over_the_live_audio_session_and_stops_with_the_phone():

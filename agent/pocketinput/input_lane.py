@@ -154,13 +154,24 @@ class InputLane:
         self.injector.expire_mods(now, self.settings.sticky_timeout_s)
         if self.pending:
             work = self.pending.popleft()
-            if work.frame.kind in (Kind.BUTTON, Kind.KEY, Kind.MODS, Kind.TEXT, Kind.WHEEL):
+            kind = work.frame.kind
+            if kind == Kind.BUTTON:
+                work.frame.validate()
+            if kind in (Kind.BUTTON, Kind.KEY, Kind.MODS, Kind.TEXT, Kind.WHEEL):
                 self.last_remote_action = now
                 guard = getattr(self.injector.backend, "targets_agent", None)
-                if guard and guard(work.frame.kind in (Kind.BUTTON, Kind.WHEEL)):
-                    self.injector.release()
+                needs_external_focus = kind == Kind.BUTTON and (
+                    self.session.optical_pin is not None or self.injector.changes_modifiers(work.frame.data[3])
+                )
+                dragging = kind == Kind.BUTTON and bool(self.injector.button_mask())
+                if guard and guard(kind, needs_external_focus=needs_external_focus, dragging=dragging):
+                    if kind == Kind.BUTTON:
+                        self.session.optical_pin = None
+                        self.injector.click(work.frame.data, releases_only=True)
+                    else:
+                        self.injector.release()
                     self.session.text.pending.clear()
-                    if work.frame.kind in RELIABLE or work.frame.kind == Kind.WHEEL:
+                    if kind in RELIABLE or kind == Kind.WHEEL:
                         self.results.put((work.frame, None))
                     return
             previous = self.session.reported_pointer_state

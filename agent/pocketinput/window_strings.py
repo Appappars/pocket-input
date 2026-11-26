@@ -56,14 +56,44 @@ RUSSIAN = {
     "Default Windows output": "Звук основного выхода",
     "Apps playing through the default output": "Приложения, которые воспроизводят звук через основной выход",
     "The tab selected in the browser": "Вкладка, выбранная в браузере",
-    "Playback on the phone": "Воспроизведение на телефоне",
+    "Phone speaker or headphones connected to the phone": "Динамик телефона или подключённые к нему наушники",
     "Windows sound settings": "Настройки звука Windows",
     "Check output": "Проверить вывод",
     "Sound from one browser tab": "Звук одной вкладки браузера",
-    "Choose a browser tab…": "Выбрать вкладку в браузере…",
+    "Choose a tab": "Выбрать вкладку",
     "Output on this computer": "Вывод на ПК",
-    "Choose the playback device or check an app’s volume in Windows.":
-        "Выберите устройство вывода или проверьте громкость приложения в Windows.",
+    "Choose an existing output or set up a virtual one.": "Можно выбрать устройство Windows или добавить виртуальный выход.",
+    "Set up output": "Настроить вывод",
+    "Choose a sound source": "Выберите источник звука",
+    "Sound for all apps": "Звук всех программ",
+    "Windows has no default audio output": "В Windows не выбран аудиовыход",
+    "Windows sound is unavailable": "Не удалось получить системный звук",
+    "The browser did not open. Try again or use Sound for all apps.":
+        "Не удалось открыть браузер. Повторите попытку или настройте звук всех программ.",
+    "For YouTube, share the video tab with audio. For games or several apps, set up a Windows output.":
+        "Для YouTube выберите вкладку с видео и включите передачу звука вкладки. Для игр и нескольких программ настройте вывод в Windows.",
+    "Choose the Windows output": "Выберите аудиовыход Windows",
+    "If a playback device is already available, select it as the default in Windows.":
+        "Если в Windows уже есть устройство воспроизведения, выберите его основным в настройках звука.",
+    "Use this PC without speakers": "Если у ПК нет колонок или аудиовыхода",
+    "VB-CABLE adds a virtual playback device for games and browsers. "
+    "Windows will ask for administrator permission. Restart the PC after installation.":
+        "VB-CABLE добавит виртуальный выход для игр и браузеров. Установщик запросит права администратора. После установки перезагрузите ПК.",
+    "Open VB-CABLE setup": "Открыть установщик VB-CABLE",
+    "VB-Audio website": "Сайт VB-Audio",
+    "Listen on the phone": "Включите звук на телефоне",
+    "With VB-CABLE, choose CABLE Input under Output in Windows. "
+    "Start a new sound session in Pocket Input and play the video or game. Connect your headphones to the phone.":
+        "В настройках звука Windows выберите CABLE Input в разделе «Вывод». Запустите передачу заново и включите видео или игру. Наушники подключите к телефону.",
+    "Back to sound": "Вернуться к звуку",
+    "VB-CABLE is donationware. You can support its developer at vb-cable.com.":
+        "VB-CABLE распространяется за добровольные пожертвования. Поддержать разработчика можно на vb-cable.com.",
+    "Waiting for VB-CABLE setup to close": "Ожидаем завершения работы установщика VB-CABLE",
+    "Setup closed. If you installed the driver, restart Windows.":
+        "Установщик закрыт. Если вы установили драйвер, перезагрузите Windows.",
+    "Setup cancelled": "Установка отменена",
+    "Could not open setup. Get VB-CABLE from the VB-Audio website.":
+        "Не удалось открыть установщик. Скачать VB-CABLE можно на сайте VB-Audio.",
     "{name} is asking for computer sound": "{name} просит звук компьютера",
     "The phone will hear the apps playing through the default Windows output.":
         "Телефон услышит приложения, которые воспроизводят звук через основной выход Windows.",
@@ -78,19 +108,12 @@ RUSSIAN = {
         "Запустите воспроизведение и проверьте, что приложение использует основной выход Windows.",
     "Start playback in a Windows app and check its volume.":
         "Запустите воспроизведение в приложении Windows и проверьте его громкость.",
-    "Windows has no default audio output. Connect headphones or a monitor with audio, "
-    "or select an installed device in Windows sound settings.":
-        "Windows не видит основного аудиовыхода. Подключите наушники или монитор с аудиовыходом "
-        "либо выберите установленное устройство в параметрах звука Windows.",
     "Sound is playing on {name}": "Звук воспроизводится на {name}",
-    "Windows keeps playing on its local output.": "Звук продолжает воспроизводиться и на компьютере.",
+    "Connect your headphones to the phone. Adjust media volume on the phone.":
+        "Подключите наушники к телефону. Громкость регулируется на телефоне как при прослушивании музыки.",
     "The phone hasn’t started playback": "Телефон не начал воспроизведение",
     "Check the volume and the audio notification on the phone.":
         "Проверьте громкость и уведомление о звуке на телефоне.",
-    "Windows has no available audio output": "Windows не видит аудиовыход",
-    "Audio output is unavailable · {name}": "Аудиовыход недоступен · {name}",
-    "Connect a playback device or change the default output in Windows.":
-        "Подключите устройство воспроизведения или измените основной выход в Windows.",
     "Request declined": "Запрос отклонён",
     "You can request a new session when the phone is ready.":
         "Когда телефон будет готов, можно снова запросить передачу.",

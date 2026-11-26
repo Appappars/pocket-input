@@ -23,6 +23,8 @@ _GET_PROPERTY_VALUE = 5
 _SET_MASTER_SCALAR = 7
 _GET_MASTER_SCALAR = 9
 _VT_LPWSTR = 31
+_E_NOTFOUND = 0x80070490
+_RPC_E_CHANGED_MODE = 0x80010106
 
 
 class _PropertyKey(c.Structure):
@@ -63,19 +65,25 @@ def _interface():
 
 
 @contextmanager
-def _default_endpoint():
+def _render_device():
     ole32 = c.WinDLL("ole32")
     create = ole32.CoCreateInstance
     create.argtypes = (c.c_void_p, c.c_void_p, c.c_uint32, c.c_void_p, c.c_void_p)
     create.restype = c.c_long
-    free = ole32.CoTaskMemFree
-    free.argtypes = (c.c_void_p,)
-    free.restype = None
     with _interface() as (enumerator_out, enumerator), _interface() as (device_out, device):
         _check(create(c.byref(_DEVICE_ENUMERATOR), None, _CLSCTX_INPROC_SERVER,
                       c.byref(_DEVICE_ENUMERATOR_IID), enumerator_out))
         _check(_call(enumerator, _GET_DEFAULT_AUDIO_ENDPOINT, c.c_long,
                      (c.c_int, c.c_int, c.c_void_p), _RENDER, _MULTIMEDIA, device_out))
+        yield device, ole32
+
+
+@contextmanager
+def _default_endpoint():
+    with _render_device() as (device, ole32):
+        free = ole32.CoTaskMemFree
+        free.argtypes = (c.c_void_p,)
+        free.restype = None
         name = c.c_void_p()
         try:
             _check(_call(device, _GET_ID, c.c_long, (c.c_void_p,), c.byref(name)))
@@ -103,6 +111,24 @@ def _endpoint_name(device, ole32):
             return ""
         finally:
             clear(c.byref(value))
+
+
+def get_render_source():
+    ole32 = c.WinDLL("ole32")
+    hr = ole32.CoInitializeEx(None, 0)
+    if hr < 0 and hr & 0xffffffff != _RPC_E_CHANGED_MODE:
+        return "", False
+    try:
+        with _render_device() as (device, ole32):
+            try:
+                return _endpoint_name(device, ole32), False
+            except OSError:
+                return "", False
+    except OSError as error:
+        return "", getattr(error, "hresult", 0) == _E_NOTFOUND
+    finally:
+        if hr >= 0:
+            ole32.CoUninitialize()
 
 
 def get_volume():

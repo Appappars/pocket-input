@@ -84,7 +84,13 @@ def capture_windows_mix(emit_pcm, cancelled, ready):
     capture_mix(emit_pcm, cancelled, ready)
 
 
+def has_audio_signal(block):
+    return any((byte & 127) < 123 for byte in block)
+
+
 def capture_output(emit, cancelled, ready, mix=capture_windows_mix, endpoint=capture_endpoint, source_changed=None):
+    from .desktop_media_volume import get_render_source
+
     encoder = MonoEncoder(2, 44100)
     opened = False
 
@@ -96,13 +102,8 @@ def capture_output(emit, cancelled, ready, mix=capture_windows_mix, endpoint=cap
         nonlocal opened
         opened = True
         if source_changed:
-            from .desktop_media_volume import get_volume
-            try:
-                _, _, name = get_volume()
-            except OSError as error:
-                source_changed("system", "", getattr(error, "hresult", 0) == 0x80070490)
-            else:
-                source_changed("system", name)
+            name, missing = get_render_source()
+            source_changed("system", name, missing)
         ready()
 
     try:
@@ -110,11 +111,19 @@ def capture_output(emit, cancelled, ready, mix=capture_windows_mix, endpoint=cap
     except (OSError, AttributeError, ImportError):
         if opened:
             raise
-        if not cancelled():
-            if source_changed and endpoint is capture_endpoint:
-                endpoint(emit, cancelled, ready, source_changed)
-            else:
-                endpoint(emit, cancelled, ready)
+    else:
+        return
+    if cancelled():
+        return
+    try:
+        if source_changed and endpoint is capture_endpoint:
+            endpoint(emit, cancelled, ready, source_changed)
+        else:
+            endpoint(emit, cancelled, ready)
+    except NoRenderEndpoint:
+        if source_changed and get_render_source()[1]:
+            source_changed("endpoint", "", True)
+        raise
 
 
 class DesktopAudio:
@@ -123,10 +132,6 @@ class DesktopAudio:
         self.permitted = permitted
         self.consent = consent
         self.source_changed = source_changed
-        if capture is None:
-            from functools import partial
-            from .audio_capture_process import capture_isolated
-            capture = partial(capture_isolated, source_changed=source_changed)
         self.capture = capture
         self.clock = clock
         self.quiet = quiet
@@ -201,22 +206,55 @@ class DesktopAudio:
                 except queue.Empty:
                     pass
             packets.put_nowait(packet)
-        def emit_system(block):
-            with source_lock:
-                if not tab_selected.is_set():
+        def stream():
+            native_state = None
+            default_missing = False
+
+            def report(state):
+                nonlocal native_state
+                if native_state != state:
+                    native_state = state
+                    self._status(identity, state)
+
+            def describe(name, endpoint, missing=False):
+                nonlocal default_missing
+                with source_lock:
+                    if not stopped():
+                        default_missing = missing
+                        if self.source_changed:
+                            self.source_changed(name, endpoint, missing)
+
+            def stopped():
+                return cancelled() or tab_selected.is_set()
+
+            def ready():
+                with source_lock:
+                    if not stopped():
+                        report(CHOOSE_TAB if default_missing else PLAYING)
+
+            def emit_system(block):
+                with source_lock:
+                    if stopped():
+                        return
+                    if default_missing and native_state != PLAYING:
+                        if not has_audio_signal(block):
+                            return
+                        report(PLAYING)
                     emit(block)
 
-        def stream():
             try:
-                self.capture(emit_system, lambda: cancelled() or tab_selected.is_set(),
-                             lambda: self._status(identity, PLAYING))
+                if self.capture is None:
+                    from .audio_capture_process import capture_isolated
+                    capture_isolated(emit_system, stopped, ready, source_changed=describe)
+                else:
+                    self.capture(emit_system, stopped, ready)
             except (NoRenderEndpoint, OSError) as error:
                 logging.getLogger(__name__).info("Windows audio source unavailable (%s)", type(error).__name__)
             except Exception as error:
                 logging.getLogger(__name__).warning("Windows audio source failed (%s)", type(error).__name__)
             with source_lock:
-                if not cancelled() and not tab_selected.is_set():
-                    self._status(identity, CHOOSE_TAB)
+                if not stopped():
+                    report(CHOOSE_TAB)
 
         def open_tab():
             nonlocal tab

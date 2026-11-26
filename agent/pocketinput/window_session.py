@@ -37,6 +37,9 @@ class _WindowSession:
         self.timer = None
         self.update_results = queue.SimpleQueue()
         self.update_busy = None
+        self.setup_results = queue.SimpleQueue()
+        self.setup_running = False
+        self.setup_message = ""
         self.update_check_after = time.monotonic()
         self.refresh_after = 0
         self.log_directory = Path(os.environ["LOCALAPPDATA"]) / "PocketInput" / "logs" if "LOCALAPPDATA" in os.environ else None
@@ -47,6 +50,8 @@ class _WindowSession:
             "start_audio": self.start_audio, "stop_audio": self.stop_audio, "answer_audio": self.answer_audio,
             "decline_audio": self.answer_audio, "start_snip": self.start_snip, "tab_audio": self.open_tab_audio,
             "sound_settings": self.sound_settings, "startup": self.set_startup, "input_method": store.set_inject_method,
+            "output_setup": lambda: self.window.navigate("output_setup"), "show_audio": lambda: self.window.navigate("audio"),
+            "install_output": self.install_virtual_output, "vb_site": lambda: os.startfile("https://vb-audio.com/Cable/"),
             "configuration": lambda: os.startfile(store.path), "diagnostics": lambda: self.open("diagnostics"),
             "copy": self.copy, "open_log": lambda: os.startfile(self.log_path),
             "open_logs": lambda: os.startfile(self.log_directory), "recent_events": self.recent_events,
@@ -167,6 +172,32 @@ class _WindowSession:
     def sound_settings(self):
         os.startfile("ms-settings:sound")
 
+    def install_virtual_output(self):
+        if self.setup_running:
+            return
+        self.setup_running = True
+        self.setup_message = "Waiting for VB-CABLE setup to close"
+
+        def run():
+            try:
+                from .virtual_output import run_setup
+                result = run_setup()
+                message = "Setup closed. If you installed the driver, restart Windows." if result else "Setup cancelled"
+            except OSError as error:
+                message = ("Setup cancelled" if getattr(error, "winerror", None) == 1223
+                           else "Could not open setup. Get VB-CABLE from the VB-Audio website.")
+            except Exception:
+                LOG.exception("virtual_output_setup_failed")
+                message = "Could not open setup. Get VB-CABLE from the VB-Audio website."
+            self.setup_results.put(message)
+
+        # Keep the extracted driver files available if the user closes Pocket Input during setup.
+        try:
+            Thread(target=run, name="VB-CABLE setup", daemon=False).start()
+        except RuntimeError:
+            self.setup_running = False
+            self.setup_message = "Could not open setup. Get VB-CABLE from the VB-Audio website."
+
     def set_startup(self, requested):
         from . import startup
 
@@ -252,6 +283,7 @@ class _WindowSession:
                 log_exists = False
         self.window.refresh(snapshot, settings, {
             "windows_blocked": bool(self.events.blocks), "configuration_error": error,
+            "setup_running": self.setup_running, "setup_message": self.setup_message,
             "startup_available": startup_available, "startup_enabled": startup_available and startup.is_enabled(),
             "has_configuration": isinstance(self.store.path, Path) and self.store.path.is_file(),
             "can_open_log": log_exists, "can_open_logs": self.log_directory is not None and self.log_directory.is_dir(),
@@ -277,6 +309,13 @@ class _WindowSession:
         if self.stopping:
             return
         self.update_result()
+        if self.setup_running:
+            try:
+                self.setup_message = self.setup_results.get_nowait()
+            except queue.Empty:
+                pass
+            else:
+                self.setup_running = False
         if self.stopping:
             return
         now = time.monotonic()

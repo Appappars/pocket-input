@@ -302,6 +302,7 @@ class MainWindow:
         routing = {
             "request": "Sound request", "offered": "Waiting for the phone", "waiting_signal": "Waiting for sound",
             "playing": "Sending sound", "phone_not_playing": "The phone hasn’t started playback",
+            "no_output": "Choose a sound source",
         }.get(sound, "Sound is off")
         self._label(footer, self.t("Connected over Bluetooth"), self.fonts[4], background=ROUTE,
                     foreground=ROUTE_INK).pack(side="left")
@@ -336,6 +337,8 @@ class MainWindow:
             signature += (snapshot.get("audio"), snapshot.get("snip") if self.page == "overview" else None)
         elif self.page == "settings":
             signature += (extra["startup_enabled"], extra["has_configuration"])
+        elif self.page == "output_setup":
+            signature += (extra["setup_running"], extra["setup_message"])
         elif self.page == "diagnostics":
             signature += (extra["last_event"], extra["can_open_log"], extra["can_open_logs"],
                           extra["updates_configured"], extra["update_busy"], snapshot.get("update_available"))
@@ -347,9 +350,10 @@ class MainWindow:
         self.buttons.clear()
         for widget in self.content.winfo_children():
             widget.destroy()
+        nav_page = "audio" if self.page == "output_setup" else self.page
         for key, button in self.nav.items():
-            button.configure(style=f"{'Selected' if key == self.page else 'Navigation'}.Pocket.TButton")
-        self.title.configure(text=self.t(PAGES[self.page][0]))
+            button.configure(style=f"{'Selected' if key == nav_page else 'Navigation'}.Pocket.TButton")
+        self.title.configure(text=self.t("Sound for all apps" if self.page == "output_setup" else PAGES[self.page][0]))
         self.badge.configure(text=self.t(connection), background="#DAE7D9" if connected else TILE)
         if extra.get("configuration_error"):
             self._card(self._format("Configuration error: {error}", error=extra["configuration_error"]), "", alert=True)
@@ -359,4 +363,4 @@ class MainWindow:
             if preferred is not None and not preferred.instate(("disabled",)):
                 preferred.focus_set()
             else:
-                self.nav[self.page].focus_set()
+                self.nav[nav_page].focus_set()

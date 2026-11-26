@@ -102,6 +102,9 @@ class Injector:
     def modifier_mask(self) -> int:
         return sum(1 << bit for bit, code in enumerate(MOD_SCANS) if ("scan", code) in self.held)
 
+    def changes_modifiers(self, mask: int) -> bool:
+        return self.modifier_mask() != (mask & ~self.suppressed_mods)
+
     def set_mods(self, mask: int) -> None:
         self.suppressed_mods &= mask
         self.send(self.mod_events(mask & ~self.suppressed_mods))

@@ -21,7 +21,7 @@ def run_tray_exit(state):
     controller.start_snip.return_value = True
     store = Mock()
     device = Device("Test phone", "12:34:56:78:90:AB", bytes(16))
-    store.load.return_value = Settings((device,), device) if state in ("revoke", "navigation", "updates") else Settings()
+    store.load.return_value = Settings((device,), device) if state in ("revoke", "navigation", "updates", "headless_audio") else Settings()
     session_type = tray._WindowSession
     icon_factory = tray._tray_icon
     errors = []
@@ -60,6 +60,9 @@ def run_tray_exit(state):
                 self.root.after(25, self.send_exit)
 
         def exercise(self):
+            if state == "headless_audio":
+                self.check_output_choices()
+                return
             if state == "navigation":
                 self.prepare_navigation()
                 return
@@ -128,6 +131,37 @@ def run_tray_exit(state):
             window.buttons["check_update"].invoke()
             self.root.after(100, self.install_update)
 
+        def check_output_choices(self):
+            controller.snapshot.return_value = {
+                "state": "active", "peer": device.name,
+                "audio": {"state": "no_output", "default_missing": True, "can_open_tab_audio": True, "can_stop": True},
+            }
+            self.open("overview")
+            self.window.buttons["tab_audio"].invoke()
+            controller.open_tab_audio.assert_called_once_with()
+            self.window.buttons["output_setup"].invoke()
+            assert self.window.page == "output_setup"
+            installer.assert_not_called()
+            self.window.buttons["install_output"].invoke()
+            self.window.buttons["install_output"].invoke()
+            self.root.after(100, self.check_setup_result)
+
+        def check_setup_result(self):
+            if self.setup_running:
+                self.root.after(30, self.check_setup_result)
+                return
+            assert self.setup_message == "Setup cancelled"
+            installer.assert_called_once_with()
+            self.window.buttons["sound_settings"].invoke()
+            external.assert_called_once_with("ms-settings:sound")
+            self.window.buttons["vb_site"].invoke()
+            external.assert_called_with("https://vb-audio.com/Cable/")
+            self.window.buttons["show_audio"].invoke()
+            assert self.window.page == "audio"
+            self.window.buttons["stop_audio"].invoke()
+            controller.stop_audio.assert_called_once_with()
+            self.send_exit()
+
         def install_update(self):
             if self.update_busy:
                 self.root.after(30, self.install_update)
@@ -139,7 +173,9 @@ def run_tray_exit(state):
 
     with (TemporaryDirectory() as folder, patch.object(tray, "_WindowSession", TestSession),
           patch.object(tray, "_tray_icon", make_icon),
-          patch("pocketinput.pairing_dialog.paired_devices", return_value=())):
+          patch("pocketinput.pairing_dialog.paired_devices", return_value=()),
+          patch("pocketinput.virtual_output.run_setup", return_value=False) as installer,
+          patch("os.startfile") as external):
         store.path = Path(folder) / "agent.yaml"
         tray.run(controller, store, instance=instance if state == "navigation" else None)
     assert not errors, errors
@@ -153,7 +189,7 @@ def run_tray_exit(state):
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Requires the Windows tray message loop")
-@pytest.mark.parametrize("state", ["idle", "diagnostics", "pairing", "revoke", "navigation", "updates"])
+@pytest.mark.parametrize("state", ["idle", "diagnostics", "pairing", "revoke", "navigation", "updates", "headless_audio"])
 def test_exit_ends_native_loop(state):
     path = Path(__file__).resolve()
     result = subprocess.run(

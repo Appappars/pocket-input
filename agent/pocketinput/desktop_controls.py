@@ -40,6 +40,7 @@ class DesktopControls:
         self.answer = None
         self.local_offer = False
         self.tab_requested = False
+        self.tab_open_failed = False
         self.observed_snip = None
         self.tab = None
         self.first_signal = None
@@ -49,6 +50,7 @@ class DesktopControls:
             return {"audio": {"state": self.audio_state, "request_id": self.prompt_id,
                               "default_missing": self.default_missing, "source": self.source, "endpoint": self.endpoint, "can_stop": bool(self.audio_id),
                               "can_start": self.minor >= 9 and self.audio_state in RESTARTABLE,
+                              "tab_open_failed": self.tab_open_failed,
                               "can_open_tab_audio": self.tab is not None and self.audio_state in
                               ("waiting_signal", "no_output", "phone_not_playing")},
                     "snip": {"state": self.snip_state, "can_start": self.input_allowed and self.minor >= 9
@@ -112,7 +114,8 @@ class DesktopControls:
             return
         with self.lock:
             self.tab = open_tab
-            self.audio_state = "waiting_signal"
+            if self.audio_state == "request":
+                self.audio_state = "waiting_signal"
         try:
             while not cancelled():
                 with self.lock:
@@ -120,9 +123,12 @@ class DesktopControls:
                     self.tab_requested = False
                 if show:
                     try:
-                        webbrowser.open(open_tab())
-                    except (RuntimeError, OSError):
-                        pass
+                        opened = webbrowser.open(open_tab())
+                    except (RuntimeError, OSError, webbrowser.Error):
+                        opened = False
+                    with self.lock:
+                        if self.tab is open_tab:
+                            self.tab_open_failed = not opened
                 time.sleep(0.05)
         finally:
             with self.lock:
@@ -134,7 +140,7 @@ class DesktopControls:
         self.source = self.endpoint = ""
         self.default_missing = False
         self.first_signal = self.answer = self.tab = None
-        self.local_offer = self.tab_requested = False
+        self.local_offer = self.tab_requested = self.tab_open_failed = False
 
     def source_changed(self, source, endpoint, default_missing=False):
         with self.lock:
@@ -198,8 +204,7 @@ class DesktopControls:
                 elif phase in (sound.STOPPED, sound.DECLINED, sound.FAILED, sound.NO_OUTPUT):
                     self.reset_audio({sound.STOPPED: "idle", sound.DECLINED: "declined"}.get(phase, "failed"))
             elif kind == sound.AUDIO and self.audio_state == "waiting_signal":
-                # Near-zero mu-law samples include both signs of quantization noise.
-                if any((byte & 127) < 123 for byte in data[4:]):
+                if sound.has_audio_signal(data[4:]):
                     now = time.monotonic()
                     if self.first_signal is None:
                         self.first_signal = now
