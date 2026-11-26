@@ -7,13 +7,13 @@ from PIL import ImageTk
 
 from . import __version__
 from .tray_status import APP_NAME, display_text
-from .window_assets import glyph
+from .window_assets import icon_image
 from .window_pages import PAGE_RENDERERS
 
 PAGES = {
     "overview": ("Overview", "monitor"),
     "audio": ("Sound", "play"),
-    "phones": ("Phones", "phone"),
+    "phones": ("Phones", "link"),
     "settings": ("Settings", "settings"),
     "diagnostics": ("Diagnostics", "target"),
 }
@@ -65,7 +65,7 @@ class MainWindow:
     def icon(self, key, size, color):
         cache_key = (key, size, color)
         if cache_key not in self.images:
-            self.images[cache_key] = ImageTk.PhotoImage(glyph(key, self.px(size), color), master=self.root)
+            self.images[cache_key] = ImageTk.PhotoImage(icon_image(key, self.px(size), color), master=self.root)
         return self.images[cache_key]
 
     def _styles(self):
@@ -76,6 +76,7 @@ class MainWindow:
         title = font.Font(root=self.root, family="Segoe UI", size=25, weight="bold")
         small = font.Font(root=self.root, family="Segoe UI", size=9)
         self.fonts = (regular, bold, section, title, small)
+        self.phone_font = font.Font(root=self.root, family="Segoe MDL2 Assets", size=43)
         style = ttk.Style(self.root)
         style.theme_use("clam")
         style.configure("Pocket.TButton", font=regular, relief="solid", borderwidth=scale(1), padding=(scale(13), scale(8)))
@@ -100,7 +101,7 @@ class MainWindow:
         root, scale = self.root, self.px
         root.title(APP_NAME)
         root.configure(background=PAPER)
-        brand_image = glyph("brand", scale(32), SIDE, PEACH)
+        brand_image = icon_image("brand", scale(32), SIDE, PEACH)
         self.window_icon = ImageTk.PhotoImage(brand_image, master=root)
         root.iconphoto(True, self.window_icon)
         width, height = root.winfo_screenwidth(), root.winfo_screenheight()
@@ -268,13 +269,20 @@ class MainWindow:
         for column in (0, 2):
             layout.columnconfigure(column, weight=2, uniform="device")
         layout.columnconfigure(1, weight=1)
-        for graphic, name, system, color, column in (
-            ("monitor", self.t("This computer"), "Windows", ROUTE_MUTED, 0),
-            ("phone", peer, "Android", PEACH, 2),
+        for name, system, column in (
+            (self.t("This computer"), "Windows", 0),
+            (peer, "Android", 2),
         ):
             node = tk.Frame(layout, background=ROUTE)
             node.grid(row=0, column=column, sticky="ew")
-            self._label(node, "", self.fonts[0], background=ROUTE, image=self.icon(graphic, 70, color)).pack()
+            graphic = tk.Frame(node, background=ROUTE, height=self.px(70))
+            graphic.pack(fill="x")
+            if column == 0:
+                symbol = self._label(graphic, "", self.fonts[0], background=ROUTE,
+                                     image=self.icon("monitor", 70, ROUTE_MUTED))
+            else:
+                symbol = self._label(graphic, "\uE8EA", self.phone_font, background=ROUTE, foreground=PEACH)
+            symbol.place(relx=.5, rely=.5, anchor="center")
             name_label = self._label(node, name, self.fonts[1], background=ROUTE, foreground=ROUTE_INK)
             name_label.configure(anchor="center", justify="center")
             name_label.pack(fill="x", pady=(self.px(3), 0))

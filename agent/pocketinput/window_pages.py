@@ -114,7 +114,7 @@ def audio_page(view, peer, connection, connected):
     title, detail = names.get(source, ("All Windows sound", "Games, music, and browser tabs"))
     view._heading("Source and receiver")
     view._row("monitor", title, detail)
-    view._row("phone", peer, "Playback on the phone")
+    view._row("link", peer, "Playback on the phone")
     view.section_gap()
     _audio_panel(view, audio, peer)
     view._row("settings", "Output on this computer", "Choose the playback device or check an app’s volume in Windows.",
@@ -140,7 +140,7 @@ def phones(view, _peer, connection, connected):
             if not connected and connection != "Windows session locked":
                 actions.append(("Reconnect", "reconnect", {"enabled": not pending}))
         actions.append(("Remove trust…", "revoke", {"args": (device,), "focus_key": ("revoke", device.address)}))
-        view._row("phone", display_text(device.name), f"{view.t(state)} · {device.address}", *actions)
+        view._row("link", display_text(device.name), f"{view.t(state)} · {device.address}", *actions)
 
 def settings(view, *_):
     row = view._row("settings", "Windows sign-in", "A configured agent opens in the tray when you sign in."

@@ -12,7 +12,7 @@ from .tray_status import (
     connection_status_line,
 )
 from .tray_strings import RUSSIAN
-from .window_assets import glyph
+from .window_assets import icon_image
 from .window_session import _WindowSession
 from .window_strings import RUSSIAN as WINDOW_RUSSIAN
 
@@ -126,7 +126,7 @@ def _icon_image(state):
     ImageDraw.Draw(image).rounded_rectangle((5, 5, 58, 58), radius=11, fill=color, outline="#FFFFFF", width=2)
     symbol = "play" if state == "playing" else "brand"
     ink = "#222923" if state in ("playing", "request") else "#FFFFFF"
-    image.alpha_composite(glyph(symbol, 42, ink), (11, 11))
+    image.alpha_composite(icon_image(symbol, 42, ink), (11, 11))
     return image
 
 
