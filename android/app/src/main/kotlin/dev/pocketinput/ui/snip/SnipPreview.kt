@@ -6,8 +6,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,6 +28,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -43,20 +42,22 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import dev.pocketinput.R
+import dev.pocketinput.agent.DesktopLink
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SnipPreview(
     file: File,
     actionsEnabled: Boolean,
+    currentDesktop: () -> DesktopLink?,
     onClose: () -> Unit,
     onSave: () -> Unit,
     onShare: () -> Unit,
@@ -73,7 +74,7 @@ internal fun SnipPreview(
     Dialog(onDismissRequest = onBack, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
-                val scroll = maxHeight < 260.dp || LocalDensity.current.fontScale > 1.5f
+                val scroll = maxHeight < (if (showText) 320.dp else 260.dp) || LocalDensity.current.fontScale > 1.5f
                 val scrollModifier = if (scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier
                 Column(
                     modifier = Modifier.fillMaxSize().then(scrollModifier).padding(horizontal = 16.dp, vertical = 8.dp),
@@ -92,21 +93,16 @@ internal fun SnipPreview(
                         }
                     }
                     val pane = (if (scroll) Modifier.height(220.dp) else Modifier.weight(1f)).fillMaxWidth()
-                    if (showText) SnipTextPane(ocr, pane) else SnipImage(file, pane)
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        if (showText) {
+                    if (showText) {
+                        key(file) {
                             val text = (ocr as? SnipOcrResult.Recognized)?.text
-                            Button(
-                                onClick = { text?.let { copySnipText(context, it) } },
-                                enabled = actionsEnabled && text != null,
-                                modifier = Modifier.heightIn(min = 48.dp),
-                                shape = MaterialTheme.shapes.small,
-                            ) { Text(stringResource(R.string.snip_copy_text)) }
-                        } else {
+                            var selection by remember(text) { mutableStateOf(TextRange.Zero) }
+                            SnipTextPane(ocr, pane, selection) { selection = it }
+                            SnipTextActions(text, selection, actionsEnabled, currentDesktop)
+                        }
+                    } else {
+                        SnipImage(file, pane)
+                        SnipActionRow {
                             OutlinedButton(
                                 onClick = {
                                     ocrRequested = true

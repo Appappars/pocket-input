@@ -25,6 +25,11 @@
     <string name="snip_text_failed">Не удалось распознать текст на снимке.</string>
     <string name="snip_copy_text">Копировать всё</string>
     <string name="snip_text_copied">Текст скопирован</string>
+    <string name="snip_pc_copy_all">Копировать всё на ПК</string>
+    <string name="snip_pc_copy_selection">Копировать выделенное на ПК</string>
+    <string name="snip_pc_recipient">ПК · %1$s</string>
+    <string name="snip_pc_too_large">Выделите фрагмент покороче и попробуйте снова.</string>
+    <string name="snip_pc_invalid_text">Не удалось скопировать этот текст в Windows. Попробуйте выделить другой фрагмент.</string>
     <string name="snip_busy">В Windows уже открыто выделение области.</string>
     <string name="snip_unavailable">Windows не удалось сделать снимок выбранной области.</string>
     <string name="snip_timeout">Windows не прислала снимок вовремя.</string>

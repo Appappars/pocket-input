@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.withResumed
 import dev.pocketinput.R
+import dev.pocketinput.agent.DesktopLink
 import dev.pocketinput.agent.SnipFailure
 import dev.pocketinput.agent.SnipState
 import dev.pocketinput.service.RoutedInput
@@ -40,13 +41,14 @@ import dev.pocketinput.service.RoutedInput
 internal fun WindowsSnipOverlay(activity: ComponentActivity, transport: RoutedInput?) {
     val state = transport?.snipState?.collectAsState()?.value ?: SnipState.Idle
     val visible = if (state.id == transport?.tileSnipId) SnipState.Idle else state
-    WindowsSnipOverlay(activity, visible) { transport?.dismissSnip(it) }
+    WindowsSnipOverlay(activity, visible, { transport?.desktop }) { transport?.dismissSnip(it) }
 }
 
 @Composable
 internal fun WindowsSnipOverlay(
     activity: ComponentActivity,
     state: SnipState,
+    currentDesktop: () -> DesktopLink?,
     dismiss: (Long) -> Unit,
 ) {
     val context = activity.applicationContext
@@ -100,6 +102,7 @@ internal fun WindowsSnipOverlay(
             SnipPreview(
                 file = state.file,
                 actionsEnabled = !blocked,
+                currentDesktop = currentDesktop,
                 onClose = { if (!blocked) dismiss(state.id) },
                 onSave = { exports.prepare(context, state.file, SnipExportTarget.DOCUMENT) },
                 onShare = { exports.prepare(context, state.file, SnipExportTarget.SHARE) },

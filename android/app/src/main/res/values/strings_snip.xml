@@ -25,6 +25,11 @@
     <string name="snip_text_failed">Couldn’t recognize text in this screenshot.</string>
     <string name="snip_copy_text">Copy all</string>
     <string name="snip_text_copied">Text copied</string>
+    <string name="snip_pc_copy_all">Copy all to PC</string>
+    <string name="snip_pc_copy_selection">Copy selection to PC</string>
+    <string name="snip_pc_recipient">PC · %1$s</string>
+    <string name="snip_pc_too_large">Select a shorter passage and try again.</string>
+    <string name="snip_pc_invalid_text">This text can’t be copied to Windows. Try selecting a different passage.</string>
     <string name="snip_busy">Windows already has a screenshot in progress.</string>
     <string name="snip_unavailable">Windows couldn’t capture the selected area.</string>
     <string name="snip_timeout">Windows didn’t return a screenshot in time.</string>

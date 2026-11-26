@@ -154,15 +154,7 @@ class ShareToPcActivity : ComponentActivity() {
                 }
                 progress = 0f
                 val result = DesktopShareTransfer.send(link, format, data) { progress = it }
-                receipt = when (result) {
-                    DesktopShareTransfer.Outcome.COPIED -> R.string.share_pc_copied
-                    DesktopShareTransfer.Outcome.DISCONNECTED -> R.string.share_pc_disconnected
-                    DesktopShareTransfer.Outcome.TIMED_OUT -> R.string.share_pc_timeout
-                    DesktopShareTransfer.Outcome.UNKNOWN -> R.string.share_pc_unknown
-                    DesktopShareTransfer.Outcome.REJECTED -> R.string.share_pc_rejected
-                    DesktopShareTransfer.Outcome.BUSY -> R.string.share_pc_busy
-                    DesktopShareTransfer.Outcome.CLIPBOARD_FAILED -> R.string.share_pc_clipboard_failed
-                }
+                receipt = result.clipboardCopyMessage
                 copied = result == DesktopShareTransfer.Outcome.COPIED
             } catch (_: ShareImageTooLarge) {
                 receipt = R.string.share_pc_too_large
@@ -198,8 +190,7 @@ class ShareToPcActivity : ComponentActivity() {
                 SharePreview(share)
                 if (share !is IncomingShare.Invalid && !copied) {
                     if (link != null && active) {
-                        val name = link.peer.filterNot { it.isISOControl() || Character.getType(it) == Character.FORMAT.toInt() }
-                            .take(96).ifBlank { stringResource(R.string.share_pc_windows) }
+                        val name = clipboardPeerName(link)
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(stringResource(R.string.share_pc_recipient), style = MaterialTheme.typography.titleMedium)
                             Row(
