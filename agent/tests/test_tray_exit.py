@@ -8,52 +8,110 @@ import pytest
 
 
 def run_tray_exit(state):
-    import tkinter as tk
-
-    import pystray
     from pocketinput import tray
     from pocketinput.config import Device, Settings
-    from pocketinput.tray_strings import RUSSIAN
     from pystray._util import win32
 
     controller = Mock()
     controller.snapshot.return_value = {"state": "waiting"}
+    controller.start_audio.return_value = True
+    controller.answer_audio.return_value = True
+    controller.stop_audio.return_value = True
+    controller.start_snip.return_value = True
     store = Mock()
     device = Device("Test phone", "12:34:56:78:90:AB", bytes(16))
-    store.load.return_value = Settings((device,), device) if state == "revoke" else Settings()
-    test_message = 0x8490
-    icon_run = pystray.Icon.run
+    store.load.return_value = Settings((device,), device) if state in ("revoke", "navigation") else Settings()
+    session_type = tray._WindowSession
+    icon_factory = tray._tray_icon
+    errors = []
+    instance = Mock()
+    instance.take_activation.return_value = False
 
-    def menu_item(icon, label):
-        return next(entry for entry in icon.menu if entry.text in (label, RUSSIAN[label]))
+    def make_icon(controller, events, translate, commands, notifications):
+        nonlocal icon
+        icon = icon_factory(controller, events, translate, commands, notifications)
+        icon._message_handlers[0x8490] = lambda *_: list(icon.menu)[-1](icon)
+        return icon
 
-    def activate(icon, label):
-        menu_item(icon, label)(icon)
+    icon = None
 
-    def run(icon):
-        def setup(_icon):
-            win32.PostMessage(icon._hwnd, test_message, 0, 0)
+    class TestSession(session_type):
+        def __init__(self, *args):
+            super().__init__(*args)
+            self.test_notices = []
+            self.root.report_callback_exception = lambda _kind, error, _stack: errors.append(error)
+            self.root.after(80, self.exercise)
+            self.root.after(4000, self.exit)
 
-        def start(_wparam, _lparam):
-            if state == "revoke":
-                next(iter(menu_item(icon, "Remove trust…").submenu))(icon)
+        def notify(self, text, page=None):
+            self.test_notices.append((text, page))
+            super().notify(text, page)
+
+        def send_exit(self):
+            if icon.ready.is_set():
+                win32.PostMessage(icon._hwnd, 0x8490, 0, 0)
             else:
-                activate(icon, {"idle": "Exit", "diagnostics": "Diagnostics…", "pairing": "Connect a phone…"}[state])
+                self.root.after(25, self.send_exit)
 
-        def make_dialog(_title):
-            dialog = tk.Tk()
-            dialog.withdraw()
+        def exercise(self):
+            if state == "navigation":
+                self.prepare_navigation()
+                return
+            self.root.after(40, self.send_exit)
             if state == "diagnostics":
-                dialog.after_idle(activate, icon, "Pause input")
-            dialog.after_idle(activate, icon, "Exit")
-            return dialog
+                self.commands.put("pause")
+                self.recent_events()
+            elif state == "pairing":
+                self.pair()
+            elif state == "revoke":
+                self.revoke(device)
 
-        icon._message_handlers[test_message] = start
-        with patch.object(tray, "_dialog", make_dialog), patch("pocketinput.pairing_dialog.paired_devices", return_value=()):
-            icon_run(icon, setup)
+        def prepare_navigation(self):
+            assert self.root.state() == "withdrawn"
+            self.connected = {"state": "active", "peer": "Test phone", "audio": {"state": "idle", "can_start": True},
+                              "snip": {"state": "idle", "can_start": True}}
+            controller.snapshot.return_value = self.connected
+            instance.take_activation.side_effect = iter((True, *([False] * 40)))
+            self.root.after(150, self.navigation)
 
-    with patch.object(pystray.Icon, "run", run):
-        tray.run(controller, store)
+        def navigation(self):
+            assert self.root.state() == "normal"
+            window = self.window
+            assert window.nav["overview"].tk_focusNext() == window.nav["audio"]
+            window.buttons["start_audio"].invoke()
+            controller.start_audio.assert_called_once_with()
+            window.buttons["start_snip"].invoke()
+            controller.start_snip.assert_called_once_with()
+            self.root.tk.call(self.root.protocol("WM_DELETE_WINDOW"))
+            assert self.root.state() == "withdrawn"
+            controller.close.assert_not_called()
+            controller.snapshot.return_value = {**self.connected, "audio": {"state": "request", "request_id": 42}}
+            self.refresh()
+            assert self.root.state() == "withdrawn"
+            assert [page for _, page in self.test_notices] == [None, "audio"]
+            controller.answer_audio.assert_not_called()
+            win32.PostMessage(icon._hwnd, win32.WM_NOTIFY, 0, tray.BALLOON_CLICK)
+            self.root.after(150, self.request)
+
+        def request(self):
+            self.root.after(40, self.send_exit)
+            window = self.window
+            assert self.root.state() == "normal"
+            assert window.page == "audio"
+            window.buttons["answer_audio"].invoke()
+            controller.answer_audio.assert_called_once_with(True, 42)
+            controller.snapshot.return_value = {**self.connected, "audio": {"state": "playing"}}
+            self.refresh()
+            window.buttons["stop_audio"].invoke()
+            controller.stop_audio.assert_called_once_with()
+            for page in ("phones", "settings", "diagnostics"):
+                window.nav[page].invoke()
+                assert window.page == page
+
+    with (patch.object(tray, "_WindowSession", TestSession), patch.object(tray, "_tray_icon", make_icon),
+          patch("pocketinput.pairing_dialog.paired_devices", return_value=())):
+        tray.run(controller, store, instance=instance if state == "navigation" else None)
+    assert not errors, errors
     controller.close.assert_called_once_with()
     if state == "diagnostics":
         controller.pause.assert_called_once_with()
@@ -62,14 +120,15 @@ def run_tray_exit(state):
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Requires the Windows tray message loop")
-@pytest.mark.parametrize("state", ["idle", "diagnostics", "pairing", "revoke"])
+@pytest.mark.parametrize("state", ["idle", "diagnostics", "pairing", "revoke", "navigation"])
 def test_exit_ends_native_loop(state):
     path = Path(__file__).resolve()
-    subprocess.run(
+    result = subprocess.run(
         [sys.executable, "-c", "import runpy, sys; runpy.run_path(sys.argv[1])['run_tray_exit'](sys.argv[2])",
          str(path), state],
         cwd=path.parent.parent,
         capture_output=True,
-        check=True,
-        timeout=6,
+        encoding="utf-8",
+        timeout=8,
     )
+    assert result.returncode == 0, result.stderr

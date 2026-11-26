@@ -43,6 +43,12 @@ def connection_label(snapshot: Mapping, translate) -> str:
     return translate(label)
 
 
+def connection_status_line(snapshot: Mapping, translate) -> str:
+    label = connection_label(snapshot, translate)
+    peer = snapshot.get("peer")
+    return f"{label} · {display_text(peer)}" if peer else label
+
+
 def _pointer_label(snapshot, translate):
     state = str(snapshot.get("state", "")).lower()
     pointer = snapshot.get("pointer")

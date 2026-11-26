@@ -1,31 +1,21 @@
 from __future__ import annotations
 
 import ctypes
-import os
 import queue
-import subprocess
-import sys
-import time
 from ctypes import wintypes
-from pathlib import Path
-from threading import Thread
+from threading import Event, Thread
 
-from .config import ConfigError
-from .diagnostics_dialog import show_diagnostics
-from .pairing_dialog import show_pairing
-from .revoke_dialog import confirm_revoke
+from .main_window import LIVE_AUDIO, STOPPABLE_AUDIO
 from .tray_status import (
     APP_NAME,
     APP_TITLE,
-    connection_label,
-    display_text,
-    pointer_line,
-    summary,
+    connection_status_line,
 )
 from .tray_strings import RUSSIAN
+from .window_assets import glyph
+from .window_session import _WindowSession
+from .window_strings import RUSSIAN as WINDOW_RUSSIAN
 
-STARTUP_PATH = r"Software\Microsoft\Windows\CurrentVersion\Run"
-STARTUP_NAME = "PocketInput"
 WM_QUERYENDSESSION = 0x0011
 WM_ENDSESSION = 0x0016
 WM_TIMER = 0x0113
@@ -34,6 +24,9 @@ WM_WTSSESSION_CHANGE = 0x02B1
 WM_HOTKEY = 0x0312
 STATUS_TIMER = 0x5049
 EMERGENCY_HOTKEY = 0x504A
+BALLOON_CLICK = 0x0405
+BALLOON_CLOSED = (0x0403, 0x0404)
+
 
 def _function(library, name, result, *arguments):
     call = getattr(library, name)
@@ -124,284 +117,46 @@ class _WinEvents:
             self.controller.pause()
 
 
-def _startup_enabled() -> bool:
-    import winreg
-
-    try:
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, STARTUP_PATH) as key:
-            command, value_type = winreg.QueryValueEx(key, STARTUP_NAME)
-    except OSError:
-        return False
-    return (value_type == winreg.REG_SZ and isinstance(command, str)
-            and os.path.normcase(command) == os.path.normcase(subprocess.list2cmdline([sys.executable])))
-
-
-def _toggle_startup():
-    import winreg
-
-    command = subprocess.list2cmdline([sys.executable])
-    if not getattr(sys, "frozen", False) or len(command) > 260:
-        raise OSError("Could not change startup settings")
-    try:
-        enabled = _startup_enabled()
-        with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, STARTUP_PATH, 0, winreg.KEY_SET_VALUE) as key:
-            if enabled:
-                winreg.DeleteValue(key, STARTUP_NAME)
-            else:
-                winreg.SetValueEx(key, STARTUP_NAME, 0, winreg.REG_SZ, command)
-    except OSError:
-        raise OSError("Could not change startup settings") from None
-
-
-def _dialog(owner_title):
-    import tkinter as tk
-
-    dialog = tk.Tk()
-    dialog.title(owner_title)
-    dialog.attributes("-topmost", True)
-    return dialog
-
-
 def _icon_image(state):
     from PIL import Image, ImageDraw
 
-    color = {"active": "#23945B", "connected": "#23945B", "ready": "#23945B",
-             "paused": "#CE8319", "blocked": "#CE8319", "locked": "#CE8319",
-             "cleanup_pending": "#CE8319", "error": "#B73C37", "degraded": "#B73C37"}.get(state, "#677481")
+    color = {"playing": "#F2BD89", "request": "#F2BD89", "active": "#23945B", "connected": "#23945B",
+             "paused": "#B97016", "locked": "#B97016", "error": "#B73C37", "degraded": "#B73C37"}.get(state, "#677481")
     image = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(image)
-    draw.rounded_rectangle((8, 8, 55, 55), radius=10, fill=color, outline="#FFFFFF", width=3)
-    draw.ellipse((25, 25, 38, 38), fill="#FFFFFF")
+    ImageDraw.Draw(image).rounded_rectangle((5, 5, 58, 58), radius=11, fill=color, outline="#FFFFFF", width=2)
+    symbol = "play" if state == "playing" else "brand"
+    ink = "#222923" if state in ("playing", "request") else "#FFFFFF"
+    image.alpha_composite(glyph(symbol, 42, ink), (11, 11))
     return image
 
 
-def run(controller, store):
-    from tkinter import TclError
-
+def _tray_icon(controller, events, translate, commands, notifications):
     import pystray
+    from pystray._util import win32
 
-    kernel32 = ctypes.WinDLL("kernel32")
-    language = _function(kernel32, "GetUserDefaultUILanguage", wintypes.WORD)()
-    strings = RUSSIAN if language & 0x3FF == 0x19 else {}
-
-    def translate(value):
-        return strings.get(value, value)
-
-    events = _WinEvents(controller)
     item, menu = pystray.MenuItem, pystray.Menu
-    dialog_open = False
-    active_dialog = None
-    stopping = False
-    log_directory = Path(os.environ["LOCALAPPDATA"]) / "PocketInput" / "logs" if "LOCALAPPDATA" in os.environ else None
-    update_results = queue.SimpleQueue()
-    update_busy = None
-
-    def action(function, *, modal=False):
-        def invoke(icon, _item):
-            nonlocal active_dialog, dialog_open
-            if stopping:
-                return
-            if modal:
-                if dialog_open:
-                    if active_dialog is not None:
-                        active_dialog.lift()
-                    return
-                dialog_open = True
-            try:
-                function()
-            except (ConfigError, OSError) as error:
-                if not stopping:
-                    icon.notify(translate(display_text(error))[:240], APP_NAME)
-            except TclError:
-                if not stopping:
-                    raise
-            finally:
-                if modal:
-                    active_dialog = None
-                    dialog_open = False
-                    if stopping:
-                        icon.finish_stop()
-            if not stopping:
-                icon.refresh()
-        return invoke
-
-    def open_dialog(title):
-        nonlocal active_dialog
-        active_dialog = _dialog(title)
-        return active_dialog
-
-    def pair_phone(parent=None):
-        if parent is None:
-            dialog = open_dialog(translate("Connect a phone…"))
-        else:
-            from tkinter import Toplevel
-
-            dialog = Toplevel(parent)
-            dialog.title(translate("Connect a phone…"))
-            dialog.transient(parent)
-            dialog.grab_set()
-        show_pairing(dialog, controller, translate)
-
-    def revoke(device):
-        dialog = open_dialog(translate("Remove trust"))
-        confirmed = confirm_revoke(dialog, display_text(device.name), translate)
-        if not confirmed or stopping:
-            return
-        selected = store.load().selected
-        if selected and selected.address == device.address:
-            controller.pause()
-            store.revoke(device.address)
-            controller.reconnect()
-        else:
-            store.revoke(device.address)
-
-    def diagnostic_text():
-        return diagnostic_overview()[1]
-
-    def diagnostic_overview():
-        snapshot = controller.snapshot()
-        return status(snapshot), summary(snapshot, translate, events.warnings())
-
-    def diagnostics():
-        dialog = open_dialog(translate("Diagnostics…"))
-        show_diagnostics(
-            dialog, translate=translate, overview=diagnostic_overview, open_pairing=lambda: pair_phone(dialog),
-            log_path=log_directory / "agent.log" if log_directory is not None else None,
-            configuration_text=configuration_error,
-        )
-
-    def copy():
-        dialog = open_dialog(APP_NAME)
-        dialog.withdraw()
-        try:
-            dialog.clipboard_clear()
-            dialog.clipboard_append(diagnostic_text())
-            dialog.update()
-        finally:
-            dialog.destroy()
-        icon.notify(translate("Summary copied"), APP_NAME)
-
-    def update(operation, callback):
-        nonlocal update_busy
-        if update_busy:
-            return
-        update_busy = operation
-
-        def work():
-            try:
-                update_results.put((operation, callback(), None))
-            except (ValueError, OSError) as error:
-                update_results.put((operation, None, display_text(error)))
-
-        Thread(target=work, name="PocketInput update", daemon=True).start()
-
-    def show_update_result(icon):
-        nonlocal update_busy
-        try:
-            operation, result, error = update_results.get_nowait()
-        except queue.Empty:
-            return
-        update_busy = None
-        if operation == "auto":
-            if result:
-                icon.notify(translate("Update available"), APP_NAME)
-        elif error:
-            icon.notify(translate(error), APP_NAME)
-        elif operation == "apply" and result:
-            icon.stop()
-        else:
-            message = "Update available" if operation == "check" and result else "Agent is up to date"
-            icon.notify(translate(message), APP_NAME)
-
-    def settings():
-        try:
-            return store.load()
-        except ConfigError:
-            return None
-
-    def configuration_error():
-        try:
-            store.load()
-        except ConfigError as error:
-            return translate(display_text(error))
-        return None
-
-    def updates_configured():
-        return isinstance(store.path, Path) and store.path.with_name("update-key.hex").is_file()
-
-    def choose(device):
-        if controller.snapshot().get("pairing_pending"):
-            raise ConfigError("Finish the current pairing first.")
-        store.select(device.address)
-        controller.reconnect()
-
-    def status(snapshot):
-        state = connection_label(snapshot, translate)
-        peer = snapshot.get("peer")
-        return f"{state} · {display_text(peer)}" if peer else state
 
     def entries():
         snapshot = controller.snapshot()
-        saved = settings()
-        yield item(APP_TITLE, None, enabled=False)
-        yield item(status(snapshot), None, enabled=False)
-        if snapshot.get("pointer") not in (None, "unavailable"):
-            yield item(pointer_line(snapshot, translate), None, enabled=False)
+        locked = snapshot.get("locked") or snapshot.get("state") in ("locked", "paused")
+        yield item(translate("Open Pocket Input"), lambda *_: commands.put("open"), default=True)
+        audio = snapshot.get("audio", {})
+        if (audio.get("state") in STOPPABLE_AUDIO or
+                audio.get("state") == "no_output" and (audio.get("can_stop") or audio.get("can_open_tab_audio"))):
+            yield item(translate("Stop sending sound"), lambda *_: commands.put("stop_audio"))
+        yield item(translate("Allow input" if locked else "Pause input"),
+                   lambda *_: commands.put("unlock" if locked else "pause"), enabled=not events.blocks)
         yield menu.SEPARATOR
-        has_phone = bool(saved and saved.selected)
-        pairing_pending = bool(snapshot.get("pairing_pending"))
-        yield item(translate("Connect a phone…"), action(pair_phone, modal=True), default=not has_phone)
-        if saved and saved.devices:
-            def device_label(device):
-                return f"{device.name} ({device.address})".replace("&", "&&")
-
-            yield item(translate("Select phone"), menu(*(
-                item(device_label(device), action(lambda device=device: choose(device)),
-                     checked=lambda _, device=device: saved.selected == device, radio=True)
-                for device in saved.devices)), enabled=not pairing_pending)
-            yield item(translate("Remove trust…"), menu(*(
-                item(device_label(device), action(lambda device=device: revoke(device), modal=True))
-                for device in saved.devices)))
-        state = str(snapshot.get("state", "")).lower()
-        locked = bool(snapshot.get("locked")) or state in ("paused", "locked")
-        yield item(translate("Pause input"), action(controller.pause), enabled=not locked)
-        yield item(translate("Unlock input"), action(controller.unlock), enabled=locked and not events.blocks)
-        yield item(translate("Reconnect"), action(controller.reconnect), enabled=has_phone and not pairing_pending)
-        yield menu.SEPARATOR
-        yield item(translate("Diagnostics…"), action(diagnostics, modal=True), default=has_phone)
-        yield item(translate("Copy summary"), action(copy, modal=True))
-        if log_directory is not None and log_directory.is_dir():
-            yield item(translate("Open log folder"), action(lambda: os.startfile(log_directory)))
-        preferences = []
-        if saved:
-            preferences.append(item(translate("Text input"), menu(*(
-                item(translate(label), action(lambda method=method: store.set_inject_method(method)),
-                     checked=lambda _, method=method: saved.inject_method == method, radio=True)
-                for label, method in (("Auto", "auto"), ("Unicode", "unicode"), ("Clipboard", "clipboard"))))))
-        if getattr(sys, "frozen", False):
-            preferences.append(item(translate("Start at sign-in"), action(_toggle_startup),
-                                    checked=lambda _: _startup_enabled()))
-        if isinstance(store.path, Path) and store.path.is_file():
-            preferences.append(item(translate("Open configuration"), action(lambda: os.startfile(store.path))))
-        if preferences:
-            yield item(translate("Settings"), menu(*preferences))
-        if callable(check_updates := getattr(controller, "check_updates", None)):
-            if updates_configured():
-                label = "Checking for updates…" if update_busy == "check" else "Check for updates"
-                yield item(translate(label), action(lambda: update("check", check_updates)), enabled=not update_busy)
-                if snapshot.get("update_available") and callable(apply_update := getattr(controller, "apply_update", None)):
-                    label = "Preparing update…" if update_busy == "apply" else "Install update"
-                    yield item(translate(label), action(lambda: update("apply", apply_update)), enabled=not update_busy)
-            else:
-                yield item(translate("Updates require a release key"), None, enabled=False)
-        yield menu.SEPARATOR
-        yield item(translate("Exit"), lambda icon, _: icon.stop())
+        yield item(translate("Exit"), lambda *_: commands.put("exit"))
 
     class TrayIcon(pystray.Icon):
         def __init__(self):
-            self.last_state = ""
-            self.update_check_after = time.monotonic()
-            super().__init__("PocketInput", _icon_image(""), APP_TITLE, menu(entries))
+            self.last_state = None
+            self.balloon_page = None
+            self.ready = Event()
+            self.finished = Event()
+            self.failure = None
+            super().__init__("PocketInput", _icon_image(None), APP_TITLE, menu(entries))
             self._message_handlers.update({
                 WM_WTSSESSION_CHANGE: events.session,
                 WM_POWERBROADCAST: events.power,
@@ -413,10 +168,19 @@ def run(controller, store):
 
         def refresh(self):
             snapshot = controller.snapshot()
-            state = str(snapshot.get("state", "")).lower()
+            state = snapshot.get("state")
             if state == "active" and snapshot.get("locked"):
                 state = "locked"
-            title = f"{APP_TITLE} · {status(snapshot)}"[:60]
+            sound = snapshot.get("audio", {}).get("state")
+            if sound == "request":
+                state, detail = "request", translate("Sound request")
+            elif sound in LIVE_AUDIO:
+                state, detail = "playing", translate("Sending sound")
+            elif sound == "offered":
+                detail = translate("Waiting for the phone")
+            else:
+                detail = connection_status_line(snapshot, translate)
+            title = f"{APP_NAME} · {detail}"[:60]
             if self.title != title:
                 self.title = title
             if self.last_state != state:
@@ -424,49 +188,111 @@ def run(controller, store):
                 self.last_state = state
 
         def on_timer(self, timer, _details):
-            if timer == events.timer:
-                show_update_result(self)
-                now = time.monotonic()
-                if (not update_busy and now >= self.update_check_after
-                        and updates_configured()
-                        and callable(check := getattr(controller, "check_updates", None))):
-                    self.update_check_after = now + 24 * 60 * 60
-                    update("auto", check)
-                self.refresh()
+            if timer != events.timer:
+                return
+            while True:
+                try:
+                    message, page = notifications.get_nowait()
+                except queue.Empty:
+                    break
+                if self.balloon_page is None or page is not None:
+                    self.balloon_page = page
+                    self.notify(message[:240], APP_NAME)
+            self.refresh()
 
         def on_end_session(self, ending, details):
             events.end_session(ending, details)
             if ending:
-                self.stop()
+                commands.put("exit")
+
+        def start(self):
+            Thread(target=self.run_tray, name="PocketInput tray", daemon=True).start()
+
+        def run_tray(self):
+            try:
+                self._run()
+            except Exception as error:
+                self.failure = error
+            finally:
+                self.finished.set()
+                self.ready.set()
+                commands.put("exit")
+
+        def close(self):
+            if self.ready.wait(2) and not self.finished.is_set():
+                self._stop()
+            self.finished.wait(2)
+
+        def _mark_ready(self):
+            # Windows can create, show and service the tray HWND on the same thread.
+            self.update_menu()
+            self.visible = True
 
         def _mainloop(self):
-            events.attach(self._hwnd)
             try:
+                events.attach(self._hwnd)
+                self.ready.set()
                 self.refresh()
                 super()._mainloop()
             finally:
                 events.detach(self._hwnd)
 
+        def _on_stop(self, wparam, lparam):
+            events.detach(self._hwnd)
+            super()._on_stop(wparam, lparam)
+
         def _on_notify(self, wparam, lparam):
-            if lparam == 0x0205:
+            if lparam == win32.WM_RBUTTONUP:
                 self.update_menu()
+            elif lparam == BALLOON_CLICK:
+                pending = controller.snapshot().get("audio", {}).get("state") == "request"
+                commands.put("open_audio" if self.balloon_page == "audio" or pending else "open")
+                self.balloon_page = None
+                return
+            elif lparam in BALLOON_CLOSED:
+                self.balloon_page = None
             super()._on_notify(wparam, lparam)
 
-        def _on_stop(self, _wparam, _lparam):
-            nonlocal stopping
-            stopping = True
-            if active_dialog is not None:
-                # Tk's nested wait can hold WM_QUIT until the dialog is destroyed.
-                active_dialog.destroy()
-                return
-            self.finish_stop()
+    return TrayIcon()
 
-        def finish_stop(self):
-            events.detach(self._hwnd)
-            super()._on_stop(0, 0)
 
+def run(controller, store, *, instance=None):
+    import tkinter as tk
+
+    root = icon = None
     try:
-        icon = TrayIcon()
-        icon.run()
+        kernel32 = ctypes.WinDLL("kernel32")
+        language = _function(kernel32, "GetUserDefaultUILanguage", wintypes.WORD)()
+        strings = {**RUSSIAN, **WINDOW_RUSSIAN} if language & 0x3FF == 0x19 else {}
+
+        def translate(value):
+            return strings.get(value, value)
+
+        commands = queue.SimpleQueue()
+        notifications = queue.SimpleQueue()
+        events = _WinEvents(controller)
+        root = tk.Tk()
+        root.withdraw()
+        session = _WindowSession(root, controller, store, events, translate, commands, notifications, instance)
+        icon = _tray_icon(controller, events, translate, commands, notifications)
+        icon.start()
+        if instance is None:
+            session.open("overview")
+        else:
+            settings, _error = session.configuration()
+            if not settings or settings.selected is None:
+                session.open("overview")
+        session.pulse()
+        if not session.stopping:
+            root.mainloop()
     finally:
+        if root is not None:
+            try:
+                root.destroy()
+            except tk.TclError:
+                pass
+        if icon is not None:
+            icon.close()
         controller.close()
+    if icon.failure is not None:
+        raise OSError("Could not start the notification area icon") from icon.failure
