@@ -3,20 +3,31 @@ package dev.pocketinput
 import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
+import dev.pocketinput.hid.LinkSnapshot
 import dev.pocketinput.service.RoutedInput
 import dev.pocketinput.service.WindowsSnippingResult
 import dev.pocketinput.ui.media.ListenOnPhone
 import dev.pocketinput.ui.media.MediaRemote
+import dev.pocketinput.ui.snip.WindowsSnipProgress
 
 @Composable
-internal fun PcMediaPage(transport: RoutedInput?, id: Long, onTrackpad: () -> Unit, onBack: () -> Unit) {
-    val link = transport?.desktop
+internal fun PcMediaPage(transport: RoutedInput?, link: LinkSnapshot, onBack: () -> Unit) {
+    val desktop = transport?.desktop
     val context = LocalContext.current
-    MediaRemote(link, onSnip = {
-        when (transport?.openWindowsSnipping(id)) {
-            WindowsSnippingResult.REQUESTED -> onTrackpad()
-            WindowsSnippingResult.SHORTCUT_SENT -> Toast.makeText(context, R.string.snip_shortcut_only, Toast.LENGTH_LONG).show()
-            else -> Toast.makeText(context, R.string.workspace_snip_send_failed, Toast.LENGTH_SHORT).show()
-        }
-    }, onBack = onBack, listening = { ListenOnPhone(link) })
+    MediaRemote(
+        link = desktop,
+        canSnip = link.canSendInput,
+        onSnip = {
+            val feedback = when (transport?.openWindowsSnipping(link.sessionId)) {
+                WindowsSnippingResult.REQUESTED -> null
+                WindowsSnippingResult.SHORTCUT_SENT -> R.string.snip_shortcut_only
+                WindowsSnippingResult.BUSY -> R.string.snip_busy
+                WindowsSnippingResult.FAILED, null -> R.string.workspace_snip_send_failed
+            }
+            if (feedback != null) Toast.makeText(context, feedback, Toast.LENGTH_LONG).show()
+        },
+        snipProgress = { WindowsSnipProgress(transport) },
+        onBack = onBack,
+        listening = { ListenOnPhone(desktop) },
+    )
 }

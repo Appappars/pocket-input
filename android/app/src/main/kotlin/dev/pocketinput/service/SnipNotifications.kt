@@ -24,7 +24,14 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal enum class TileSnipRequest { STARTED, BUSY, NEEDS_AGENT, UNAVAILABLE }
+internal enum class TileSnipRequest(val message: Int) {
+    STARTED(R.string.snip_waiting),
+    SHOW_IN_APP(R.string.snip_waiting),
+    BUSY(R.string.snip_busy),
+    INPUT_BLOCKED(R.string.agent_unlock_on_pc),
+    NEEDS_AGENT(R.string.snip_tile_needs_agent),
+    UNAVAILABLE(R.string.workspace_snip_send_failed),
+}
 
 internal class SnipNotifications(
     private val context: Context,
@@ -40,44 +47,31 @@ internal class SnipNotifications(
         scope.launch {
             transport.snipState.collect { state ->
                 if (state.id == 0L || state.id != transport.tileSnipId) return@collect
-                when (state) {
+                val delivered = when (state) {
                     is SnipState.Ready -> postScreenshot(state)
                     is SnipState.Failed -> postFailure(state.reason.message)
-                    is SnipState.Cancelled -> Unit
+                    is SnipState.Cancelled -> true
                     else -> return@collect
                 }
-                transport.finishTileSnip(state.id)
+                transport.finishTileSnip(state.id, delivered)
             }
         }
     }
 
-    fun request(): Int {
-        if (!enabled()) return R.string.snip_tile_notifications_disabled
-        return when (transport.requestTileSnip()) {
-            TileSnipRequest.STARTED -> R.string.snip_waiting
-            TileSnipRequest.BUSY -> R.string.snip_busy
-            TileSnipRequest.NEEDS_AGENT -> R.string.snip_tile_needs_agent
-            TileSnipRequest.UNAVAILABLE -> R.string.snip_unavailable
-        }
-    }
+    fun request() = transport.requestTileSnip(deliverNotification = enabled())
 
     fun close() = scope.cancel()
 
-    private suspend fun postScreenshot(state: SnipState.Ready) {
-        if (!enabled()) return
+    private suspend fun postScreenshot(state: SnipState.Ready): Boolean {
+        if (!enabled()) return false
         val export = withContext(Dispatchers.IO) {
             snipFileResult { prepareSnipExport(context.cacheDir, state.file, SnipExportTarget.SHARE) }
-        }
-        if (export == null) {
-            postFailure(R.string.snip_notification_failed)
-            return
-        }
+        } ?: return false
         val thumbnail = withContext(Dispatchers.IO) {
             snipFileResult { decodeSnipBitmap(export.file, maxEdge = 512) }
         }
-        val notification = snipFileResult { screenshotNotification(export, thumbnail) }
-        if (notification == null) postFailure(R.string.snip_notification_failed)
-        else post(notification)
+        val notification = snipFileResult { screenshotNotification(export, thumbnail) } ?: return false
+        return post(notification)
     }
 
     private fun screenshotNotification(export: PreparedSnipExport, thumbnail: Bitmap?): Notification {
@@ -104,9 +98,9 @@ internal class SnipNotifications(
         return builder.build()
     }
 
-    private fun postFailure(message: Int) {
+    private fun postFailure(message: Int): Boolean {
         val details = context.getString(message)
-        post(notificationBuilder().setContentText(details).setStyle(Notification.BigTextStyle().bigText(details)).build())
+        return post(notificationBuilder().setContentText(details).setStyle(Notification.BigTextStyle().bigText(details)).build())
     }
 
     private fun notificationBuilder() = Notification.Builder(context, CHANNEL)
@@ -121,9 +115,8 @@ internal class SnipNotifications(
         return manager.areNotificationsEnabled() && importance != NotificationManager.IMPORTANCE_NONE
     }
 
-    private fun post(notification: Notification) {
-        if (enabled()) snipFileResult { manager.notify(NOTIFICATION, notification) }
-    }
+    private fun post(notification: Notification): Boolean =
+        enabled() && snipFileResult { manager.notify(NOTIFICATION, notification) } != null
 
     private companion object {
         const val CHANNEL = "windows_screenshots"

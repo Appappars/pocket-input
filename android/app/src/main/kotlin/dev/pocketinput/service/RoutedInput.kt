@@ -19,7 +19,7 @@ import kotlin.math.roundToInt
 
 
 internal enum class ControlRoute { HID, AGENT }
-internal enum class WindowsSnippingResult { REQUESTED, SHORTCUT_SENT, FAILED }
+internal enum class WindowsSnippingResult { REQUESTED, SHORTCUT_SENT, BUSY, FAILED }
 
 internal class RoutedInput(context: Context, private val update: (LinkSnapshot) -> Unit) {
     private val preferences = context.getSharedPreferences("input_route", Context.MODE_PRIVATE)
@@ -263,9 +263,10 @@ internal class RoutedInput(context: Context, private val update: (LinkSnapshot) 
     }
 
     fun openWindowsSnipping(expectedSessionId: Long): WindowsSnippingResult {
-        if (!running || !inputEnabled || drainingHid || tileSnipId != 0L || !link.canSendInput ||
+        if (!running || !inputEnabled || drainingHid || !link.canSendInput ||
             link.sessionId != expectedSessionId
         ) return WindowsSnippingResult.FAILED
+        if (isSnipInProgress()) return WindowsSnippingResult.BUSY
         val connection = activeAgent(expectedSessionId)
         if (connection?.supportsSnip == true) {
             return if (connection.requestSnip(expectedSessionId)) WindowsSnippingResult.REQUESTED
@@ -279,26 +280,31 @@ internal class RoutedInput(context: Context, private val update: (LinkSnapshot) 
         return if (accepted) WindowsSnippingResult.SHORTCUT_SENT else WindowsSnippingResult.FAILED
     }
 
-    fun requestTileSnip(): TileSnipRequest {
+    fun requestTileSnip(deliverNotification: Boolean): TileSnipRequest {
+        if (!running || route != ControlRoute.AGENT) return TileSnipRequest.NEEDS_AGENT
+        if (link.isInputBlocked) return TileSnipRequest.INPUT_BLOCKED
         val sessionId = link.sessionId
         val connection = agent.active(sessionId)
-        if (!running || route != ControlRoute.AGENT || !link.canSendInput || connection?.supportsSnip != true) {
+        if (!link.canSendInput || connection?.supportsSnip != true) {
             return TileSnipRequest.NEEDS_AGENT
         }
-        val previous = snipState.value
-        if (tileSnipId != 0L || previous is SnipState.Pending || previous is SnipState.Receiving) {
-            return TileSnipRequest.BUSY
-        }
+        if (isSnipInProgress()) return TileSnipRequest.BUSY
         if (!connection.requestSnip(sessionId, allowWhileInputDisabled = true)) {
             return TileSnipRequest.UNAVAILABLE
         }
+        if (!deliverNotification) return TileSnipRequest.SHOW_IN_APP
         tileSnipId = snipState.value.id
         return TileSnipRequest.STARTED
     }
 
-    fun finishTileSnip(id: Long) {
+    private fun isSnipInProgress(): Boolean {
+        val state = snipState.value
+        return tileSnipId != 0L || state is SnipState.Pending || state is SnipState.Receiving
+    }
+
+    fun finishTileSnip(id: Long, delivered: Boolean) {
         if (tileSnipId != id) return
-        dismissSnip(id)
+        if (delivered) dismissSnip(id)
         tileSnipId = 0L
     }
 

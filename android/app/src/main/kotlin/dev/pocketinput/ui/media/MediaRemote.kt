@@ -87,7 +87,9 @@ private class MediaRemoteState {
 @Composable
 internal fun MediaRemote(
     link: DesktopLink?,
+    canSnip: Boolean,
     onSnip: () -> Unit,
+    snipProgress: @Composable () -> Unit,
     onBack: () -> Unit,
     listening: @Composable () -> Unit,
 ) {
@@ -154,6 +156,7 @@ internal fun MediaRemote(
                           else stringResource(R.string.pc_media_device, name), onBack)
         }
         HorizontalDivider()
+        snipProgress()
         Box(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 16.dp),
@@ -209,7 +212,7 @@ internal fun MediaRemote(
                     if (feedback != null) MediaNote(feedback)
                 }
                 HorizontalDivider()
-                TextButton(onClick = onSnip, modifier = Modifier.heightIn(min = 48.dp)) {
+                TextButton(onClick = onSnip, enabled = canSnip, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text(stringResource(R.string.media_screen_snip))
                 }
                 listening()

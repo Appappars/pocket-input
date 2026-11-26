@@ -13,10 +13,8 @@
     <string name="snip_preview_failed">Couldn’t display the screenshot</string>
     <string name="snip_tile_label">Screenshot PC</string>
     <string name="snip_tile_needs_agent">Connect to the updated Windows agent over Bluetooth Classic in PocketInput.</string>
-    <string name="snip_tile_notifications_disabled">Enable screenshot notifications for PocketInput in Android settings.</string>
     <string name="snip_notification_channel">Windows screenshots</string>
     <string name="snip_notification_received">Tap to open the screenshot.</string>
-    <string name="snip_notification_failed">Couldn’t prepare the screenshot notification.</string>
     <string name="snip_read_text">Recognize text</string>
     <string name="snip_text_title">Text from screenshot</string>
     <string name="snip_show_image">Show screenshot</string>

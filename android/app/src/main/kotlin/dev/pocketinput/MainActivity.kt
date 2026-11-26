@@ -303,8 +303,7 @@ class MainActivity : ComponentActivity() {
                                 onBack = { goTo(if (settingsFromConnection) Screen.CONNECT else controlScreen) },
                             )
 
-                            Screen.MEDIA -> PcMediaPage(transport, link.sessionId,
-                                onTrackpad = { goTo(Screen.TRACKPAD) }, onBack = { goTo(controlScreen) })
+                            Screen.MEDIA -> PcMediaPage(transport, link, onBack = { goTo(controlScreen) })
                             Screen.CONNECT -> Unit
                         }
                     }

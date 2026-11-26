@@ -123,9 +123,12 @@ internal fun ControlWorkspace(
                         ime?.hide()
                         val result = onOpenWindowsSnipping()
                         shortcutNotice = result == WindowsSnippingResult.SHORTCUT_SENT
-                        if (result == null || result == WindowsSnippingResult.FAILED) {
-                            Toast.makeText(context, R.string.workspace_snip_send_failed, Toast.LENGTH_SHORT).show()
+                        val feedback = when (result) {
+                            WindowsSnippingResult.BUSY -> R.string.snip_busy
+                            WindowsSnippingResult.FAILED, null -> R.string.workspace_snip_send_failed
+                            else -> null
                         }
+                        if (feedback != null) Toast.makeText(context, feedback, Toast.LENGTH_SHORT).show()
                     },
                 )
                 if (shortcutNotice) {

@@ -213,12 +213,12 @@ class PocketInputService : Service() {
         private const val STOP_TIMEOUT_MS = 500L
         private var activeService: WeakReference<PocketInputService>? = null
 
-        internal fun requestTileSnip(): Int {
+        internal fun requestTileSnip(): TileSnipRequest {
             val service = activeService?.get()
             return if (service != null && service.foreground && !service.stopPending) {
                 service.screenshotNotifications.request()
             } else {
-                R.string.snip_tile_needs_agent
+                TileSnipRequest.NEEDS_AGENT
             }
         }
 
