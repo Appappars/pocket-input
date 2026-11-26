@@ -1,6 +1,7 @@
-"""User-initiated live playback of the default Windows render endpoint on a paired phone."""
+"""User-initiated live playback of Windows playback audio on a paired phone."""
 
 import array
+import logging
 import queue
 import struct
 import threading
@@ -8,7 +9,7 @@ import time
 
 CONTROL, STATUS, AUDIO = 0x40, 0x41, 0x42
 START, KEEP, STOP = 1, 2, 0
-WAITING, PLAYING, STOPPED, NO_OUTPUT, DECLINED, FAILED = range(1, 7)
+WAITING, PLAYING, STOPPED, NO_OUTPUT, DECLINED, FAILED, CHOOSE_TAB = range(1, 8)
 SAMPLES = 160
 RATE = 16000
 LEASE_SECONDS = 7
@@ -43,7 +44,7 @@ class MonoEncoder:
             del self.buffer[:SAMPLES]
 
 
-def capture_output(emit, cancelled, ready):
+def capture_endpoint(emit, cancelled, ready):
     import pyaudiowpatch as pa
     with pa.PyAudio() as sound:
         try:
@@ -73,6 +74,33 @@ def capture_output(emit, cancelled, ready):
                 time.sleep(0.03)
 
 
+def capture_windows_mix(emit_pcm, cancelled, ready):
+    from .windows_audio_mix import capture_mix
+    capture_mix(emit_pcm, cancelled, ready)
+
+
+def capture_output(emit, cancelled, ready, mix=capture_windows_mix, endpoint=capture_endpoint):
+    encoder = MonoEncoder(2, 44100)
+    opened = False
+
+    def on_pcm(block):
+        for packet in encoder.packets(block):
+            emit(packet)
+
+    def on_open():
+        nonlocal opened
+        opened = True
+        ready()
+
+    try:
+        mix(on_pcm, cancelled, on_open)
+    except (OSError, AttributeError, ImportError):
+        if opened:
+            raise
+        if not cancelled():
+            endpoint(emit, cancelled, ready)
+
+
 def audio_consent(cancelled, accepted):
     """Keep the local Stop button visible for the lifetime of the stream."""
     import tkinter as tk
@@ -97,8 +125,40 @@ def audio_consent(cancelled, accepted):
                 return
             allow.destroy()
             cancel.configure(text="Остановить" if ru else "Stop")
-            label.configure(text="Звук ПК передаётся на телефон" if ru else "Playing PC audio on the phone")
-            accepted()
+            choose_tab = accepted()
+            if choose_tab is None:
+                root.quit()
+                return
+            root.attributes("-topmost", False)
+            label.configure(text=("Если видео играет без звука на телефоне, выберите его вкладку в Chrome или Edge."
+                                  if ru else "If the video is silent on your phone, choose its tab in Chrome or Edge."))
+            def open_browser(browser=None):
+                import subprocess
+                import webbrowser
+                try:
+                    url = choose_tab()
+                    if browser is not None:
+                        subprocess.Popen([str(browser), url])
+                    elif not webbrowser.open(url):
+                        raise OSError()
+                except (OSError, RuntimeError):
+                    label.configure(text=("Не удалось открыть браузер. Попробуйте ещё раз." if ru else
+                                          "Could not open the browser. Try again."))
+            from pathlib import Path
+            import os
+            picker = tk.Menubutton(controls, text="Выбрать вкладку браузера" if ru else "Choose browser tab",
+                                   relief="raised", indicatoron=True, takefocus=True)
+            menu = tk.Menu(picker, tearoff=False)
+            menu.add_command(label="Браузер по умолчанию" if ru else "Default browser", command=open_browser)
+            for name, relative in (("Google Chrome", "Google/Chrome/Application/chrome.exe"),
+                                   ("Microsoft Edge", "Microsoft/Edge/Application/msedge.exe")):
+                for folder in ("LOCALAPPDATA", "ProgramFiles", "ProgramFiles(x86)"):
+                    base = os.environ.get(folder)
+                    if base and (path := Path(base) / relative).is_file():
+                        menu.add_command(label=name, command=lambda path=path: open_browser(path))
+                        break
+            picker.configure(menu=menu)
+            picker.pack(side="left", padx=5)
         allow = tk.Button(controls, text="Разрешить" if ru else "Allow", command=start)
         allow.pack(side="left", padx=5)
         root.protocol("WM_DELETE_WINDOW", root.quit)
@@ -174,6 +234,9 @@ class DesktopAudio:
         stop = self.stop
         packets = self.audio
         sequence = 0
+        source_lock = threading.Lock()
+        tab_selected = threading.Event()
+        tab = None
         source = None
         outcome = DECLINED
         consent_until = self.clock() + 60
@@ -192,16 +255,48 @@ class DesktopAudio:
                 except queue.Empty:
                     pass
             packets.put_nowait(packet)
+        def emit_system(block):
+            with source_lock:
+                if not tab_selected.is_set():
+                    emit(block)
+
         def stream():
-            nonlocal outcome
             try:
-                self.capture(emit, cancelled, lambda: self._status(identity, PLAYING))
-            except NoRenderEndpoint:
-                outcome = NO_OUTPUT
-            except Exception:
-                outcome = FAILED
-            finally:
-                stop.set()
+                self.capture(emit_system, lambda: cancelled() or tab_selected.is_set(),
+                             lambda: self._status(identity, PLAYING))
+            except (NoRenderEndpoint, OSError) as error:
+                logging.getLogger(__name__).info("Windows audio source unavailable (%s)", type(error).__name__)
+            except Exception as error:
+                logging.getLogger(__name__).warning("Windows audio source failed (%s)", type(error).__name__)
+            with source_lock:
+                if not cancelled() and not tab_selected.is_set():
+                    self._status(identity, CHOOSE_TAB)
+
+        def open_tab():
+            nonlocal tab
+            from .tab_audio import TabAudio
+            if cancelled():
+                raise RuntimeError("Audio session ended")
+            if tab is not None:
+                tab.close()
+            encoder = MonoEncoder(1, RATE)
+            def emit_tab(pcm):
+                with source_lock:
+                    if cancelled():
+                        return
+                    if not tab_selected.is_set():
+                        tab_selected.set()
+                        while not packets.empty():
+                            try:
+                                packets.get_nowait()
+                            except queue.Empty:
+                                break
+                        self._status(identity, PLAYING)
+                    for block in encoder.packets(pcm):
+                        emit(block)
+            tab = TabAudio(emit_tab, cancelled)
+            return tab.open()
+
         def accept():
             nonlocal source, outcome
             with self.consent_lock:
@@ -210,6 +305,7 @@ class DesktopAudio:
                     self.awaiting_local.clear()
                     source = threading.Thread(target=stream, daemon=True, name="WASAPI loopback")
                     source.start()
+                    return open_tab
         self._status(identity, WAITING)
         try:
             if not cancelled() and self.quiet():
@@ -219,6 +315,8 @@ class DesktopAudio:
         finally:
             stop.set()
             self.awaiting_local.clear()
+            if tab is not None:
+                tab.close()
             if source is not None:
                 source.join(timeout=0.7)
             self._status(identity, outcome)

@@ -43,6 +43,8 @@ def main():
         import pyaudiowpatch
         from winrt.windows.media.control import GlobalSystemMediaTransportControlsSessionManager
         from .desktop_audio import MonoEncoder
+        from .tab_audio import PAGE
+        from .windows_audio_mix import WaveFormat
         from . import bluetooth
         from .pairing import QR_PREFIX
         from .pairing_dialog import qr_image
@@ -54,7 +56,8 @@ def main():
                   f"RFCOMM address ABI {len(bluetooth._rfcomm_address('12:34:56:78:90:AB'))} bytes; "
                   f"BLE {BleakClientWinRT.__name__}; signing {Ed25519PublicKey.__name__}; "
                   f"tray {Icon.__module__}; pairing QR {qr_width}px; "
-                  f"media {GlobalSystemMediaTransportControlsSessionManager.__name__}; audio {pyaudiowpatch.paInt16}")
+                  f"media {GlobalSystemMediaTransportControlsSessionManager.__name__}; audio {pyaudiowpatch.paInt16}; "
+                  f"WASAPI format {ct.sizeof(WaveFormat)} bytes; browser audio page {PAGE.stat().st_size} bytes")
         if options.diagnose_output:
             options.diagnose_output.write_text(result + "\n", encoding="utf-8")
         else:

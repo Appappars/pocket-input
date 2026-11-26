@@ -1,12 +1,14 @@
 import struct
 import threading
 import time
+from http.client import HTTPConnection
+from urllib.parse import urlsplit
 
 import pytest
 
 from pocketinput.desktop_audio import (
-    AUDIO, CONTROL, DECLINED, KEEP, NO_OUTPUT, PLAYING, START, STATUS, STOP, STOPPED, WAITING,
-    DesktopAudio, MonoEncoder, NoRenderEndpoint,
+    AUDIO, CHOOSE_TAB, CONTROL, DECLINED, KEEP, PLAYING, START, STATUS, STOP, STOPPED, WAITING,
+    DesktopAudio, MonoEncoder, NoRenderEndpoint, capture_output,
 )
 from pocketinput.desktop_services import DesktopServices
 from pocketinput.protocol import ProtocolError
@@ -30,14 +32,22 @@ def test_declined_local_permission_never_opens_an_audio_device():
     assert service.poll() is None
 
 
-def test_missing_default_render_endpoint_is_reported_after_consent():
+def test_missing_windows_audio_prompts_for_a_browser_tab_after_consent():
+    failed = threading.Event()
     def capture(*_):
+        failed.set()
         raise NoRenderEndpoint
-    service = DesktopAudio(lambda: True, consent=lambda _, allow: allow(), capture=capture)
+    def consent(cancelled, allow):
+        allow()
+        assert failed.wait(1)
+        while service.status.qsize() < 2 and not cancelled():
+            time.sleep(0.002)
+    service = DesktopAudio(lambda: True, consent=consent, capture=capture)
     command(service, START)
     service.worker.join(1)
     status(service, WAITING)
-    status(service, NO_OUTPUT)
+    status(service, CHOOSE_TAB)
+    status(service, STOPPED)
 
 
 @pytest.mark.parametrize("end", ["stop", "lost_lease", "session_closed", "locked"])
@@ -127,3 +137,79 @@ def test_new_request_cannot_read_previous_audio_before_consent():
     assert service.poll() is None
     prompt.set()
     service.worker.join(1)
+
+
+def test_system_mix_preserves_browser_samples_without_opening_a_render_device():
+    seen = []
+    ready = []
+    def mix(submit, cancelled, opened):
+        opened()
+        submit(struct.pack("<hh", 8000, 8000) * 441)
+    capture_output(seen.append, lambda: False, lambda: ready.append(True), mix=mix,
+                   endpoint=lambda *_: pytest.fail("unexpected endpoint access"))
+    assert ready == [True] and len(seen) == 1
+    assert len(seen[0]) == 160 and seen[0][0] != 255
+
+
+@pytest.mark.parametrize("opened,stopped,expected", [(False, False, 1), (False, True, 0), (True, False, 0)])
+def test_render_fallback_is_only_opened_for_an_unsupported_live_request(opened, stopped, expected):
+    attempted = []
+    def mix(submit, cancelled, ready):
+        if opened:
+            ready()
+        raise OSError("source unavailable")
+    def run():
+        capture_output(None, lambda: stopped, lambda: None, mix=mix, endpoint=lambda *_: attempted.append(True))
+    if opened:
+        with pytest.raises(OSError):
+            run()
+    else:
+        run()
+    assert len(attempted) == expected
+
+
+def test_browser_tab_takes_over_the_live_audio_session_and_stops_with_the_phone():
+    opened, native_ready, native_stopped = (threading.Event() for _ in range(3))
+    browser = []
+    def consent(cancelled, allow):
+        choose_tab = allow()
+        assert native_ready.wait(1)
+        browser.append(urlsplit(choose_tab()))
+        opened.set()
+        while not cancelled():
+            time.sleep(0.002)
+    def system(emit, cancelled, ready):
+        ready()
+        emit(bytes([17]) * 160)
+        native_ready.set()
+        while not cancelled():
+            time.sleep(0.002)
+        native_stopped.set()
+
+    service = DesktopAudio(lambda: True, consent=consent, capture=system)
+    command(service, START)
+    try:
+        assert opened.wait(2)
+        status(service, WAITING)
+        status(service, PLAYING)
+        url = browser[0]
+        client = HTTPConnection(url.hostname, url.port, timeout=1)
+        try:
+            tone = struct.pack("<h", 10000) * 1600
+            client.request("POST", "/audio", body=tone, headers={
+                "Origin": f"http://{url.netloc}", "X-Pocket-Token": url.fragment,
+            })
+            assert client.getresponse().status == 204
+        finally:
+            client.close()
+        assert native_stopped.wait(1)
+        status(service, PLAYING)
+        expected = list(MonoEncoder(1, 16000).packets(tone))
+        for index, block in enumerate(expected, 1):
+            assert service.poll() == (AUDIO, struct.pack("<HH", 123, index) + block)
+        assert service.poll() is None
+    finally:
+        command(service, STOP)
+        service.worker.join(2)
+    assert not service.worker.is_alive()
+    status(service, STOPPED)
