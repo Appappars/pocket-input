@@ -1,136 +1,85 @@
-# PocketInput 🖱⌨
+# Pocket Input
 
-Turn an Android phone into a Bluetooth mouse and keyboard for Windows. Use the system HID connection or run the portable Windows agent for Unicode input and a motion-controlled pointer.
+Pocket Input превращает Android-телефон в пульт для компьютера с Windows. По Bluetooth можно управлять курсором и печатать с телефона. Windows-агент добавляет указку, обмен с буфером Windows, снимки экрана и передачу звука с компьютера на телефон.
 
-[![Kotlin](https://img.shields.io/badge/Kotlin-2.0-7F52FF?logo=kotlin)](https://kotlinlang.org)
-[![API](https://img.shields.io/badge/API%2028+-44CC11?logo=android)](https://developer.android.com)
-[![License](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+## Скачать
 
----
+В выпуске [Pocket Input 0.7.1](https://github.com/Appappars/pocket-input/releases/tag/v0.7.1) доступны два файла.
 
-## Features
+| Файл | Куда установить |
+| --- | --- |
+| `Pocket-Input-0.7.1-release.apk` | Телефон с Android 9 или новее и Bluetooth. |
+| `PocketInput-Agent-0.3.1.exe` | Компьютер с Windows 10 или 11 и Bluetooth. Агент запускается из скачанного файла. |
 
-| | |
-|---|---|
-| **Trackpad** | Tap, drag & drop, right-click (long press), two-finger scroll, pinch zoom, edge auto-move while dragging |
-| **Keyboard** | Phone IME, control keys and shortcuts. Agent mode sends Unicode text, including Cyrillic, CJK and emoji. |
-| **PC screenshots** | Capture a region from the remote or the Android Quick Settings tile. Save or share the PNG and copy Russian or English text from it offline. |
-| **Share to PC** | Send one image, link or text from Android’s Share menu to the Windows clipboard. |
-| **PC player** | Select a Windows player, control supported playback actions, adjust the named PC output or start a separate, PC-approved audio stream to the phone. |
-| **Gesture tuning** | Adjust double-tap window, hold-to-drag delay, long-press threshold, tap slop — all from settings |
-| **Diagnostics** | See your report rate (Hz), queue delay, send failures, connection history — measure, don't guess |
-| **Scroll** | Invert, adjust gain, fine-grained control |
-| **Modifiers** | Tap Ctrl/Shift/Alt/Win to arm for the next key, double-tap to latch |
-| **Themes** | Light and dark |
-| **HID** | Standard Bluetooth keyboard and mouse. The PC uses its built-in HID driver. |
-| **Windows agent** | Desktop window for Bluetooth input, PC audio and screenshots, with an IMU pointer and one-monitor calibration. |
+У APK из выпуска 0.4.0 на GitHub другая подпись. Если на телефоне установлена именно та сборка, сначала сохраните нужные данные и удалите старую версию. Затем установите APK 0.7.1 и заново подключите телефон к агенту.
 
-## How it works
+Этот выпуск Windows-агента устанавливается вручную. Закройте работающий агент через меню в трее и запустите новый EXE. Для встроенного обновления нужны подписанный манифест выпуска и доверенный ключ. Подробнее в [документации Windows-агента](agent/README.md#signed-windows-releases).
 
-PocketInput uses Android's [`BluetoothHidDevice`](https://developer.android.com/reference/android/bluetooth/BluetoothHidDevice) API (API 28+) to register as a composite HID device. Your PC sees a standard Bluetooth keyboard and mouse.
+## Подключить телефон
 
-```
-Phone touch → gesture machine → ordered HID queue → Bluetooth sendReport → Windows RAWINPUT
-```
+1. Сопрягите телефон и компьютер в системных настройках Bluetooth.
+2. Запустите Windows-агент и выберите **Подключить телефон…**. Укажите телефон и нажмите **Показать QR-код**.
+3. На телефоне откройте **Подключение** → **Агент Windows** → **Сканировать QR-код Windows**. Для подключения без камеры нажмите **Показать код для ручного ввода** на ПК и **Ввести ключ вручную** на телефоне. Код действует три минуты.
+4. После подключения откройте на телефоне **Ввод**, **Доска** или **Указка**. На компьютере сверните окно агента в трей. Чтобы приостановить удалённый ввод, нажмите `Ctrl+Alt+Pause` на компьютере.
 
-The gesture recogniser is a **pure Kotlin state machine** (JVM-tested, no Android dependency). The UI thread only enqueues deltas — the actual send runs on a separate `ScheduledThreadPoolExecutor`, so a held key never blocks cursor motion.
+Если нужны только мышь и клавиатура, на совместимом телефоне выберите **Bluetooth HID** в разделе **Подключение**. Добавьте телефон в настройках Bluetooth Windows. В этом режиме Windows использует системный драйвер мыши и клавиатуры, а символы зависят от выбранной на ПК раскладки.
 
-### Design highlights
+## Возможности
 
-- **Ordered queue with scheduling.** A click is press → ~40 ms pause → release — scheduled as deadlines on a serial executor, so cursor motion keeps flowing during the pause.
-- **Coalescing.** Adjacent motion deltas merge before the 125 Hz send tick; button events between them are preserved.
-- **Historical sample replay.** The gesture machine used to receive one touch position per frame (~60 Hz). It now reads `PointerInputChange.historical` to recover the panel's full 120–480 Hz sample rate.
-- **Pure gesture state machine.** `IDLE / TAP / POINTER / DRAG / TWO_FINGER / SWIPE` modes, 32+ JVM tests.
+| Функция | Что можно делать |
+| --- | --- |
+| **Ввод** | Использовать трекпад, перетаскивание, прокрутку, сочетания клавиш и клавиатуру телефона. Агент передаёт Unicode, включая кириллицу и эмодзи. |
+| **Доска** | Прокручивать и масштабировать содержимое на ПК, снимать область рабочего стола и получать PNG на телефоне. Снимок можно сохранить или отправить. Русский и английский текст на снимке распознаётся без интернета. |
+| **Указка** | Наводить курсор движением телефона, калибровать указку по меткам на мониторе или пользоваться аэромышью. Пространственная указка с камерой требует совместимого с ARCore телефона. |
+| **Обмен** | Отправлять текст, ссылку или изображение из меню Android **Поделиться** в буфер обмена Windows. |
+| **Звук** | Управлять поддерживаемыми плеерами Windows и слушать на телефоне звук основного выхода компьютера или выбранной вкладки Chrome или Edge. |
 
-## Connecting to the Windows agent
+Для прослушивания нажмите **Передать звук** в окне Windows и подтвердите запрос на телефоне. Передача может продолжаться при заблокированном экране телефона. Остановить её можно из уведомления Android, окна Windows или трея.
 
-1. Pair the phone and PC in Bluetooth settings if you have not already done so.
-2. Run `PocketInput-Agent.exe`. In the main window, choose **Connect a phone**, select the paired phone, and click **Show QR code**.
-3. In Pocket Input on the phone, select **Windows agent** and **Scan QR code**. For camera-free setup, show the manual code on Windows and enter it in the Android app.
-4. Wait for an active connection, then open the trackpad, keyboard or pointer. The code expires after three minutes. New pairing requires the QR-capable app and agent. Existing saved pairs can reconnect directly.
+Если у компьютера нет устройства воспроизведения, выберите **Выбрать вкладку** для звука браузера или **Звук всех программ** для системного звука. Для второго варианта нужен виртуальный выход. Windows-агент содержит оригинальный установщик VB-CABLE от VB-Audio. VB-CABLE распространяется на условиях donationware. Поддержать разработчика можно на [сайте VB-Audio](https://vb-audio.com/Cable/).
 
-Keep Pocket Input visible on the phone while controlling the PC. The agent runs as the signed-in user. **Ctrl+Alt+Pause** pauses input from Windows. Open **Overview** for connection and input controls, **Phones** to manage pairing, and **Diagnostics** for the connection summary. Closing the main window keeps the connection in the tray.
+Основное соединение с агентом использует Bluetooth Classic (RFCOMM). Для трекпада, клавиатуры и аэромыши на совместимых устройствах доступен резервный Bluetooth LE. Для наведения по экрану, обмена, снимков и передачи звука нужен Bluetooth Classic. При блокировке Windows агент приостанавливает ввод и останавливает звук. Windows может отклонить ввод в приложение, запущенное с повышенными правами.
 
-To listen on the phone, select **Send sound** on the Windows overview and accept the request on Android. You can remember this permission for the paired PC. Audio continues with the phone screen locked or the app removed from Recents. Stop it from the Android notification or the Windows window or tray.
+## Сборка и тесты
 
-The Windows agent has a local allowlist. Bluetooth RFCOMM is the primary channel. BLE GATT is available for trackpad and keyboard on compatible paired devices.
+### Android
 
-## Requirements
+Установите JDK 21 и Android SDK с платформой `android-34` и Build Tools `34.0.0`. Настройте `JAVA_HOME` и `ANDROID_HOME`. Проект использует Gradle Wrapper.
 
-- **Phone:** Android 9 (API 28)+ with Bluetooth LE
-- **PC:** Bluetooth. The portable agent targets Windows 10 or 11.
-- **Pairing:** Start from the PC — "Add Bluetooth device" while the app shows the connection screen
+Из корня репозитория в PowerShell выполните команды:
 
-HID sends physical key positions. Its text follows the active Windows keyboard layout.
-
-## Building
-
-```bash
-export JAVA_HOME="path/to/jdk-21"
-export ANDROID_HOME="path/to/android-sdk"
-
-# Build and test
-cd android
-./gradlew :app:assembleDebug :app:testDebugUnitTest
+```powershell
+Set-Location android
+.\gradlew.bat :app:assembleDebug :app:testDebugUnitTest
 ```
 
-Debug APK: `android/app/build/outputs/apk/debug/app-debug.apk`
+На Linux и macOS запустите `./gradlew` с теми же задачами. Отладочный APK появится в `android/app/build/outputs/apk/debug/app-debug.apk`.
 
-Requires:
-- JDK 21
-- Android SDK 34 (`platforms;android-34`, `build-tools;34.0.0`)
-- Gradle 8.10
+### Windows-агент
 
-### Windows
-
-Run these commands from the repository root in a Windows Python environment:
+Откройте PowerShell в корне репозитория. Для сборки нужен Python 3.11 или новее.
 
 ```powershell
 python -m pip install -e './agent[dev]'
 python -m pytest agent/tests
 python -m pocketinput --diagnose
-python -m PyInstaller --onefile --windowed --name PocketInput-Agent --collect-submodules winrt --hidden-import pystray._win32 --collect-data pocketinput --recursive-copy-metadata pocketinput-agent agent/launch.py
+python -m PyInstaller --onefile --windowed --name PocketInput-Agent --collect-submodules winrt --collect-data winrt --hidden-import pystray._win32 --collect-data pocketinput --recursive-copy-metadata pocketinput-agent agent/launch.py
 ```
 
-The last command creates `dist/PocketInput-Agent.exe`. For build checks and signed release publishing, see [Windows agent notes](agent/README.md).
-The [implementation plan](spec/PC-AGENT-PLAN.md) and [Bluetooth contract](spec/PC-AGENT-WIRE.md) define the agent scope and supersede the corresponding sections of the original design.
+Готовый файл появится в `dist/PocketInput-Agent.exe`. Проверка собранного EXE и формат подписанного выпуска описаны в [документации Windows-агента](agent/README.md).
 
-## Measuring latency on the PC
+## Исходники
 
-`tools/hid_latency.py` captures RAWINPUT events and reports:
+| Каталог | Содержимое |
+| --- | --- |
+| [android/](android/) | Приложение на Kotlin с Jetpack Compose, обработка жестов и Bluetooth. |
+| [agent/](agent/) | Windows-агент на Python, системный ввод Win32, интерфейс, звук и захват экрана. |
+| [spec/](spec/) | Спецификации функций и [протокол обмена](spec/PC-AGENT-WIRE.md). |
+| [docs/](docs/) | Отчёты о проверках и измерениях. |
+| [tools/](tools/) | Вспомогательные скрипты Windows. |
 
-- Report rate (Hz)
-- Median / p95 / p99 interval
-- Stall/pause breakdown (intervals >1 s are counted as finger pauses)
-- Full CSV export
+Для измерения частоты ввода, медианы и задержек p95/p99 запустите на Windows `python tools/hid_latency.py --seconds 30 --csv out.csv`.
 
-```bash
-python tools/hid_latency.py --seconds 30 --csv out.csv
-```
+## Лицензия
 
-## Roadmap
-
-| Phase | What | Status |
-|---|---|---|
-| **0** | Bluetooth HID registration, basic mouse + keyboard | ✅ Done |
-| **1** | Full trackpad + keyboard app UI, IME integration, gesture settings, diagnostics | ✅ Done |
-| **2** | Windows agent with authenticated Bluetooth and Unicode | Development builds available, hardware verification pending |
-| **3** | IMU pointer with four-corner calibration and one-point recentering | Development builds available, hardware verification pending |
-| **4** | ARCore 6DoF pointer | Planned for a later mobile release |
-
-## Project structure
-
-```
-pocket-input/
-├── android/          # Android app (Kotlin + Compose)
-├── agent/            # Windows agent (Python and Win32)
-├── spec/             # Design specification (Russian)
-├── docs/             # Measurement reports, design docs
-└── tools/            # Windows utilities:
-    ├── hid_latency.py    # RAWINPUT latency measurement
-    └── pc-power-*.ps1    # Windows power tuning for Bluetooth HID
-```
-
-## License
-
-MIT
+Код Pocket Input распространяется по [лицензии MIT](LICENSE). Условия распространения драйвера приведены на [сайте VB-Audio](https://vb-audio.com/Services/licensing.htm). Лицензии компонентов распознавания текста перечислены в [OCR NOTICE](android/app/src/main/assets/ocr/NOTICE).
